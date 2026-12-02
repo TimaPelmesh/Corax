@@ -140,6 +140,67 @@ body {
 .wikirag-workspace {
   height: 100%;
   min-height: 0;
+  background:
+    radial-gradient(1200px 480px at 12% -10%, color-mix(in srgb, var(--color-primary) 10%, transparent), transparent 60%),
+    radial-gradient(900px 420px at 100% 0%, color-mix(in srgb, var(--color-info-fg) 8%, transparent), transparent 55%);
+}
+
+.wikirag-shell {
+  backdrop-filter: blur(10px);
+}
+
+.wikirag-chat-main {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--color-bg) 55%, transparent) 0%,
+      transparent 18%,
+      transparent 78%,
+      color-mix(in srgb, var(--color-bg) 40%, transparent) 100%
+    );
+}
+
+.wikirag-chat-scroll {
+  scroll-behavior: smooth;
+}
+
+.wikirag-assistant-card {
+  animation: wikirag-msg-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wikirag-turn {
+  animation: wikirag-msg-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wikirag-suggestion {
+  animation: wikirag-msg-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wikirag-composer-dock {
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--color-bg) 75%, transparent) 35%);
+}
+
+.wikirag-trace--live {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-primary) 18%, transparent);
+}
+
+.wikirag-trace-orb {
+  animation: wikirag-progress-pulse 1.25s ease-in-out infinite;
+}
+
+.wikirag-trace-step {
+  animation: wikirag-trace-step-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes wikirag-trace-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 :where(button, a, input, select, textarea):focus:not(:focus-visible) {
@@ -1470,7 +1531,12 @@ body {
   .risk-card-enter,
   .wikirag-word-in,
   .wikirag-caret,
-  .wikirag-progress-live {
+  .wikirag-progress-live,
+  .wikirag-trace-orb,
+  .wikirag-trace-step,
+  .wikirag-assistant-card,
+  .wikirag-turn,
+  .wikirag-suggestion {
     animation: none !important;
   }
 }

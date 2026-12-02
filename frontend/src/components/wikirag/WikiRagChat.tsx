@@ -263,7 +263,7 @@ export function WikiRagChat({
       ) : null}
 
       <aside
-        className={`absolute inset-y-0 left-0 z-30 flex w-[min(17rem,86vw)] shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 transition-transform lg:static lg:z-auto lg:w-64 lg:translate-x-0 ${
+        className={`absolute inset-y-0 left-0 z-30 flex w-[min(17rem,86vw)] shrink-0 flex-col border-r border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_96%,transparent)] p-2.5 backdrop-blur-md transition-transform lg:static lg:z-auto lg:w-[15.5rem] lg:translate-x-0 ${
           sessionsOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -271,7 +271,7 @@ export function WikiRagChat({
           <button
             type="button"
             onClick={addSession}
-            className="inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-primary)]/25 bg-[var(--color-primary-muted)] px-2.5 text-[12px] font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)] hover:text-white"
+            className="inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--color-primary)]/20 bg-[var(--color-primary-muted)] px-2.5 text-[12px] font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)] hover:text-white"
           >
             <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M8 3.2v9.6M3.2 8h9.6" strokeLinecap="round" />
@@ -343,23 +343,28 @@ export function WikiRagChat({
         </button>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col px-3.5 py-3 sm:px-5">
-      <header className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border)] pb-2.5">
+      <div className="wikirag-chat-main flex min-w-0 flex-1 flex-col">
+      <header className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_92%,transparent)] px-3.5 py-2.5 backdrop-blur-md sm:px-5">
         <button
           type="button"
           onClick={() => setSessionsOpen(true)}
-          className="rounded-lg p-1.5 text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] lg:hidden"
+          className="rounded-xl p-1.5 text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] lg:hidden"
           aria-label={t('wikirag.chat.newChat')}
         >
           <IconMenu className="h-4 w-4" />
         </button>
-        <p className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--color-fg)]">
-          {active?.title || fallbackTitle}
-        </p>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] font-semibold tracking-tight text-[var(--color-fg)]">
+            {active?.title || fallbackTitle}
+          </p>
+          <p className="truncate text-[11px] text-[var(--color-fg-subtle)]">
+            Wiki · агент по парку CORAX
+          </p>
+        </div>
         <button
           type="button"
           onClick={() => setPromptOpen((open) => !open)}
-          className={`shrink-0 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+          className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
             promptOpen
               ? 'border-[var(--color-primary)] bg-[var(--color-primary-muted)] text-[var(--color-primary)]'
               : 'border-[var(--color-border)] text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]'
@@ -367,14 +372,14 @@ export function WikiRagChat({
         >
           {t('settingsLlm.systemPrompt')}
         </button>
-        <span className="shrink-0 rounded-md bg-[var(--color-primary)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+        <span className="hidden shrink-0 rounded-full bg-[var(--color-primary-muted)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--color-primary)] sm:inline">
           {t('wikirag.chat.askMode')}
         </span>
         {onOpenKnowledge ? (
           <button
             type="button"
             onClick={onOpenKnowledge}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-2 py-1 text-[11px] font-semibold text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--color-border)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-fg-muted)] transition hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]"
           >
             <IconFolder className="h-3.5 w-3.5 text-[var(--color-primary)]" />
             <span className="hidden sm:inline">{t('wikirag.library.title')}</span>
@@ -387,7 +392,7 @@ export function WikiRagChat({
           <button
             type="button"
             onClick={onClose}
-            className="shrink-0 rounded-md p-1 text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]"
+            className="shrink-0 rounded-xl p-1.5 text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]"
             aria-label={t('wikirag.chat.collapse')}
           >
             <IconClose className="h-4 w-4" />
@@ -401,12 +406,25 @@ export function WikiRagChat({
         </div>
       ) : null}
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto py-3 pr-0.5 [scrollbar-gutter:stable]">
-        <div className="mx-auto w-full max-w-4xl space-y-3.5">
+      <div
+        ref={scrollRef}
+        className="wikirag-chat-scroll min-h-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-6 [scrollbar-gutter:stable]"
+      >
+        <div className="mx-auto w-full max-w-3xl space-y-5">
         {visibleTurns.length === 0 && !sending ? (
-          <div className="mx-auto max-w-2xl space-y-4 px-0.5 pt-[min(12vh,6rem)]">
-            <p className="text-[13px] leading-relaxed text-[var(--color-fg-muted)]">{t('wikirag.chat.emptyHint')}</p>
-            <div className="flex flex-col items-stretch gap-1.5">
+          <div className="wikirag-empty mx-auto max-w-2xl space-y-6 pt-[min(10vh,5rem)]">
+            <div className="space-y-2 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--color-primary-muted)] text-[var(--color-primary)] shadow-sm">
+                <span className="text-lg font-semibold">◈</span>
+              </div>
+              <h2 className="text-[1.35rem] font-semibold tracking-tight text-[var(--color-fg)]">
+                Wiki Ассистент
+              </h2>
+              <p className="mx-auto max-w-md text-[13px] leading-relaxed text-[var(--color-fg-muted)]">
+                {t('wikirag.chat.emptyHint')}
+              </p>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
               {[
                 t('wikirag.chat.sample1'),
                 t('wikirag.chat.sample2'),
@@ -416,7 +434,7 @@ export function WikiRagChat({
                 <button
                   key={hint}
                   type="button"
-                  className="rounded-xl border border-[var(--color-border)]/70 bg-[var(--color-bg-muted)]/50 px-3 py-2 text-left text-[12px] text-[var(--color-fg-muted)] transition hover:border-[var(--color-primary)]/40 hover:text-[var(--color-fg)]"
+                  className="wikirag-suggestion rounded-2xl border border-[var(--color-border)]/80 bg-[var(--color-surface)] px-3.5 py-3 text-left text-[12.5px] leading-snug text-[var(--color-fg-muted)] shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--color-primary)]/35 hover:text-[var(--color-fg)] hover:shadow-md"
                   onClick={() => setInput(hint)}
                 >
                   {hint}
@@ -439,56 +457,83 @@ export function WikiRagChat({
             return (
               <div
                 key={`${activeId}-${turnIdx}-${turn.role}`}
-                className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
+                className={`wikirag-turn flex ${isUser ? 'justify-end' : 'justify-start'}`}
               >
                 <div
                   className={`min-w-0 ${
                     isUser
-                      ? 'max-w-[82%] rounded-2xl rounded-br-md bg-[var(--color-primary-muted)] px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--color-fg)]'
+                      ? 'max-w-[min(36rem,88%)]'
                       : turn.error
-                        ? 'max-w-[88%] rounded-2xl rounded-bl-md border border-[var(--color-border)] bg-[var(--color-bg-muted)] px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--color-fg-muted)]'
-                        : 'w-full px-0.5'
+                        ? 'max-w-[min(42rem,94%)]'
+                        : 'w-full'
                   }`}
                 >
-                  {isUser || turn.error ? (
-                    <p className="whitespace-pre-wrap">{display}</p>
+                  {isUser ? (
+                    <div className="wikirag-msg-in rounded-[1.35rem] rounded-br-md bg-[var(--color-primary)] px-4 py-2.5 text-[13.5px] leading-relaxed text-white shadow-sm">
+                      <p className="whitespace-pre-wrap">{display}</p>
+                    </div>
+                  ) : turn.error ? (
+                    <div className="wikirag-msg-in rounded-2xl border border-red-500/25 bg-red-500/5 px-4 py-3 text-[13px] leading-relaxed text-[var(--color-fg-muted)]">
+                      <p className="whitespace-pre-wrap">{display}</p>
+                    </div>
                   ) : (
-                    <div className="wikirag-msg-in rounded-2xl rounded-bl-md bg-[var(--color-bg-muted)]/55 px-3.5 py-2.5">
-                      {streamingThis && turn.trace?.length ? (
-                        <WikiRagAgentTrace steps={turn.trace} streaming defaultOpen />
+                    <div className="wikirag-msg-in wikirag-assistant-card space-y-3">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--color-primary-muted)] text-[13px] font-semibold text-[var(--color-primary)]">
+                          ◈
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[12px] font-semibold text-[var(--color-fg)]">CORAX Wiki</p>
+                          <p className="text-[10.5px] text-[var(--color-fg-subtle)]">
+                            {streamingThis ? 'в работе' : 'ответ по базе и тулам'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {turn.trace?.length ? (
+                        <WikiRagAgentTrace
+                          steps={turn.trace}
+                          streaming={streamingThis}
+                          defaultOpen={streamingThis}
+                        />
                       ) : null}
+
                       {streamingThis && !display && !turn.trace?.length && turn.progressLabel ? (
-                        <p className="wikirag-progress-live text-[12px] text-[var(--color-fg-subtle)]">
+                        <p className="wikirag-progress-live text-[12.5px] text-[var(--color-fg-subtle)]">
                           {turn.progressLabel}
                         </p>
-                      ) : display || !streamingThis ? (
-                        <WikiRagStreamAnswer text={display} streaming={streamingThis} />
                       ) : null}
-                      {!streamingThis && turn.trace?.length ? (
-                        <WikiRagAgentTrace steps={turn.trace} defaultOpen={false} />
+
+                      {display || !streamingThis ? (
+                        <div className="wikirag-answer-body rounded-2xl border border-[var(--color-border)]/70 bg-[var(--color-surface)] px-4 py-3.5 shadow-sm">
+                          <WikiRagStreamAnswer text={display} streaming={streamingThis} />
+                        </div>
                       ) : null}
-                      <WikiRagTokenRate
-                        provider={turn.meta?.llm?.provider || turn.meta?.provider}
-                        streaming={streamingThis}
-                        streamTokens={turn.streamTokens}
-                        streamChars={turn.streamChars}
-                        streamStartedAt={turn.streamStartedAt}
-                        tokensPerSecond={turn.tokensPerSecond}
-                      />
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <WikiRagTokenRate
+                          provider={turn.meta?.llm?.provider || turn.meta?.provider}
+                          streaming={streamingThis}
+                          streamTokens={turn.streamTokens}
+                          streamChars={turn.streamChars}
+                          streamStartedAt={turn.streamStartedAt}
+                          tokensPerSecond={turn.tokensPerSecond}
+                        />
+                        {turn.parsed?.sources?.length ? (
+                          <button
+                            type="button"
+                            onClick={() => setSourcesFor(turnIdx)}
+                            className="inline-flex items-center gap-2 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-fg-muted)] transition hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]"
+                          >
+                            {t('wikirag.chat.sources')}
+                            <span className="rounded-full bg-[var(--color-primary-muted)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--color-primary)]">
+                              {turn.parsed.sources.length}
+                            </span>
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
                   )}
-                  {!isUser && turn.parsed?.sources?.length ? (
-                    <button
-                      type="button"
-                      onClick={() => setSourcesFor(turnIdx)}
-                      className="mt-2.5 inline-flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]"
-                    >
-                      {t('wikirag.chat.sources')}
-                      <span className="rounded-md bg-[var(--color-primary-muted)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--color-primary)]">
-                        {turn.parsed.sources.length}
-                      </span>
-                    </button>
-                  ) : null}
                 </div>
               </div>
             )
@@ -497,16 +542,16 @@ export function WikiRagChat({
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-[var(--color-border)] pt-2.5">
-        <div className="mx-auto w-full max-w-4xl">
-        <div className="wikirag-composer flex items-end gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-muted)]/40 px-2.5 py-2 transition-[border-color,box-shadow,background-color] focus-within:border-[var(--color-primary)] focus-within:bg-[var(--color-surface)] focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_18%,transparent)]">
+      <div className="wikirag-composer-dock shrink-0 px-3.5 pb-3.5 pt-1 sm:px-6">
+        <div className="mx-auto w-full max-w-3xl">
+        <div className="wikirag-composer flex items-end gap-2 rounded-[1.4rem] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 shadow-[0_10px_40px_-18px_rgba(15,23,42,0.35)] transition-[border-color,box-shadow,transform] focus-within:border-[var(--color-primary)] focus-within:shadow-[0_12px_42px_-16px_color-mix(in_srgb,var(--color-primary)_45%,transparent)]">
           <textarea
             ref={textareaRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             rows={1}
             placeholder={t('wikirag.chat.promptPlaceholder')}
-            className="wikirag-composer-input max-h-[140px] min-h-[44px] flex-1 resize-none border-0 bg-transparent px-1.5 py-2 text-[13px] leading-relaxed outline-none ring-0 placeholder:text-[var(--color-fg-subtle)] focus:outline-none focus:ring-0 focus-visible:outline-none"
+            className="wikirag-composer-input max-h-[140px] min-h-[44px] flex-1 resize-none border-0 bg-transparent px-1.5 py-2 text-[14px] leading-relaxed outline-none ring-0 placeholder:text-[var(--color-fg-subtle)] focus:outline-none focus:ring-0 focus-visible:outline-none"
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
@@ -519,7 +564,7 @@ export function WikiRagChat({
             disabled={sending || !input.trim()}
             onClick={send}
             onMouseDown={(e) => e.preventDefault()}
-            className="mb-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--color-primary)] text-white shadow-sm outline-none transition hover:bg-[var(--color-primary-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/35 disabled:cursor-not-allowed disabled:opacity-35"
+            className="mb-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--color-primary)] text-white shadow-sm outline-none transition hover:bg-[var(--color-primary-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/35 disabled:cursor-not-allowed disabled:opacity-35"
             aria-label={t('wikirag.chat.send')}
             title={t('wikirag.chat.send')}
           >

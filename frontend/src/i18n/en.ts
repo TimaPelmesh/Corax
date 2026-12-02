@@ -1912,7 +1912,8 @@ export const en: MessageTree = {
       closeChat: 'Close chat',
       newChat: 'New',
       clear: 'Clear',
-      emptyHint: 'Answers from the knowledge base: up to 10 chunks, one computer per chunk, only facts that were retrieved.',
+      emptyHint:
+        'Ask about the fleet, software, risks or docs — the agent runs tools, rechecks facts and shows its work live.',
       promptPlaceholder: 'Question…',
       you: 'You',
       ai: 'AI',

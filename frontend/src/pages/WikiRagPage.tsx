@@ -621,34 +621,36 @@ export function WikiRagPage() {
     <div className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
       <div className="wikirag-workspace min-h-0 flex-1">
         <section
-          className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm"
+          className="wikirag-shell flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-[1.35rem] border border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_94%,transparent)] shadow-[0_18px_50px_-28px_rgba(15,23,42,0.35)]"
           aria-label={t('wikirag.page.chatAria')}
         >
-          <div className="flex shrink-0 gap-1 border-b border-[var(--color-border)] px-3 py-2">
-            <button
-              type="button"
-              aria-pressed={lane === 'ask'}
-              onClick={() => setLane('ask')}
-              className={`rounded-lg px-3 py-1.5 text-[12px] font-semibold ${
-                lane === 'ask'
-                  ? 'bg-[var(--color-primary-muted)] text-[var(--color-primary)]'
-                  : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)]'
-              }`}
-            >
-              {t('wikirag.research.laneAsk')}
-            </button>
-            <button
-              type="button"
-              aria-pressed={lane === 'research'}
-              onClick={() => setLane('research')}
-              className={`rounded-lg px-3 py-1.5 text-[12px] font-semibold ${
-                lane === 'research'
-                  ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
-                  : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)]'
-              }`}
-            >
-              {t('wikirag.research.laneResearch')}
-            </button>
+          <div className="flex shrink-0 items-center gap-1 border-b border-[var(--color-border)]/80 px-3 py-2.5">
+            <div className="inline-flex rounded-full bg-[var(--color-bg-muted)]/80 p-1">
+              <button
+                type="button"
+                aria-pressed={lane === 'ask'}
+                onClick={() => setLane('ask')}
+                className={`rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition ${
+                  lane === 'ask'
+                    ? 'bg-[var(--color-surface)] text-[var(--color-primary)] shadow-sm'
+                    : 'text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
+                }`}
+              >
+                {t('wikirag.research.laneAsk')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={lane === 'research'}
+                onClick={() => setLane('research')}
+                className={`rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition ${
+                  lane === 'research'
+                    ? 'bg-[var(--color-surface)] text-amber-800 shadow-sm dark:text-amber-200'
+                    : 'text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
+                }`}
+              >
+                {t('wikirag.research.laneResearch')}
+              </button>
+            </div>
           </div>
           <div className="min-h-0 flex-1">
             {lane === 'ask' ? (
