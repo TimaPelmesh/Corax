@@ -211,6 +211,34 @@ export function fmtRuShortDateTime(iso: string | null | undefined, locale: 'ru' 
   }
 }
 
+/** Actual closed_at wins; otherwise planned_close_at (highlighted as planned). */
+export function RequestCloseDateCell({
+  closedAt,
+  plannedCloseAt,
+  locale,
+  className = '',
+}: {
+  closedAt?: string | null
+  plannedCloseAt?: string | null
+  locale: 'ru' | 'en'
+  className?: string
+}) {
+  const isPlannedOnly = !closedAt && Boolean(plannedCloseAt)
+  const text = fmtRuShortDateTime(closedAt ?? plannedCloseAt, locale)
+  return (
+    <span
+      className={
+        isPlannedOnly
+          ? `inline-flex rounded-md bg-[var(--color-info-bg)] px-1.5 py-0.5 font-medium text-[var(--color-info-fg)] ring-1 ring-[var(--color-info-border)] ${className}`
+          : `font-medium text-[var(--color-fg)] ${className}`
+      }
+      title={isPlannedOnly ? translateStatic('requests.database.table.plannedCloseHint') : undefined}
+    >
+      {text}
+    </span>
+  )
+}
+
 export function requestStatusLabel(value: string): string {
   switch (value) {
     case 'open':

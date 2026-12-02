@@ -510,6 +510,112 @@ export function IconDisk({ className, title }: Props) {
   )
 }
 
+export function IconCpu({ className, title }: Props) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden={!title} role="presentation">
+      {title ? <title>{title}</title> : null}
+      <rect x="7" y="7" width="10" height="10" rx="1.6" {...soft} />
+      <rect x="7" y="7" width="10" height="10" rx="1.6" {...s} />
+      <rect x="9.4" y="9.4" width="5.2" height="5.2" rx="0.8" {...s} />
+      <path
+        d="M9 4.4v2.6M12 4.4v2.6M15 4.4v2.6M9 17v2.6M12 17v2.6M15 17v2.6M4.4 9h2.6M4.4 12h2.6M4.4 15h2.6M17 9h2.6M17 12h2.6M17 15h2.6"
+        {...s}
+        strokeWidth={sw * 0.9}
+      />
+    </svg>
+  )
+}
+
+export function IconGpu({ className, title }: Props) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden={!title} role="presentation">
+      {title ? <title>{title}</title> : null}
+      <rect x="3.2" y="6.2" width="17.6" height="11.6" rx="1.8" {...soft} />
+      <rect x="3.2" y="6.2" width="17.6" height="11.6" rx="1.8" {...s} />
+      <circle cx="10.2" cy="12" r="3.1" {...s} />
+      <circle cx="10.2" cy="12" r="1.15" fill="currentColor" stroke="none" />
+      <path d="M14.8 9.1h3.6M14.8 12h3.6M14.8 14.9h3.6" {...s} strokeWidth={sw * 0.9} />
+      <path d="M6.2 4.8v1.4M9.2 4.8v1.4M12.2 4.8v1.4" {...s} strokeWidth={sw * 0.85} opacity={0.8} />
+    </svg>
+  )
+}
+
+export function IconRam({ className, title }: Props) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden={!title} role="presentation">
+      {title ? <title>{title}</title> : null}
+      <rect x="3.4" y="7.2" width="17.2" height="9.6" rx="1.5" {...soft} />
+      <rect x="3.4" y="7.2" width="17.2" height="9.6" rx="1.5" {...s} />
+      <path d="M6 7.2v9.6M9.2 7.2v9.6M12.4 7.2v9.6M15.6 7.2v9.6M18.8 7.2v9.6" {...s} opacity={0.55} />
+      <path d="M5.2 16.8h1.2M8.4 16.8h1.2M11.6 16.8h1.2M14.8 16.8h1.2M18 16.8h1.2" {...s} />
+    </svg>
+  )
+}
+
+export function IconOs({ className, title }: Props) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden={!title} role="presentation">
+      {title ? <title>{title}</title> : null}
+      <rect x="3.5" y="4.5" width="17" height="12.5" rx="1.8" {...soft} />
+      <rect x="3.5" y="4.5" width="17" height="12.5" rx="1.8" {...s} />
+      <path d="M3.5 8.2h17" {...s} opacity={0.7} />
+      <circle cx="6.2" cy="6.35" r="0.7" fill="currentColor" stroke="none" />
+      <circle cx="8.3" cy="6.35" r="0.7" fill="currentColor" stroke="none" opacity={0.7} />
+      <path d="M8.5 19.4h7M12 17v2.4" {...s} />
+    </svg>
+  )
+}
+
+export function IconPeripheral({ className, title }: Props) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden={!title} role="presentation">
+      {title ? <title>{title}</title> : null}
+      <rect x="7.2" y="3.6" width="9.6" height="11.2" rx="2.4" {...soft} />
+      <rect x="7.2" y="3.6" width="9.6" height="11.2" rx="2.4" {...s} />
+      <path d="M12 8.1v3.4" {...s} />
+      <path d="M10.2 14.8h3.6M11 14.8v2.2M13 14.8v2.2" {...s} />
+      <path d="M9.4 19.6h5.2" {...s} opacity={0.75} />
+    </svg>
+  )
+}
+
+export function IconMotherboard({ className, title }: Props) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden={!title} role="presentation">
+      {title ? <title>{title}</title> : null}
+      <rect x="3.6" y="3.6" width="16.8" height="16.8" rx="2" {...soft} />
+      <rect x="3.6" y="3.6" width="16.8" height="16.8" rx="2" {...s} />
+      <rect x="6.2" y="6.2" width="5.2" height="5.2" rx="0.9" {...s} />
+      <rect x="13.2" y="6.4" width="4.2" height="2.4" rx="0.6" {...s} />
+      <rect x="13.2" y="10.2" width="4.2" height="2.4" rx="0.6" {...s} />
+      <path d="M6.4 14.6h11.2M6.4 17.2h7.4" {...s} strokeWidth={sw * 0.9} />
+    </svg>
+  )
+}
+
+export function IconManufacturer({ className, title }: Props) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden={!title} role="presentation">
+      {title ? <title>{title}</title> : null}
+      <path d="M4.4 19.4V9.2L12 4.6l7.6 4.6v9.6" {...soft} />
+      <path d="M4.4 19.4V9.2L12 4.6l7.6 4.6v9.6" {...s} />
+      <path d="M9.2 19.4v-5.2h5.6v5.2" {...s} />
+      <path d="M7.4 11.2h2M14.6 11.2h2M7.4 14h2" {...s} strokeWidth={sw * 0.85} opacity={0.75} />
+    </svg>
+  )
+}
+
+export function IconCopy({ className, title }: Props) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden={!title} role="presentation">
+      {title ? <title>{title}</title> : null}
+      <rect x="8.2" y="8.2" width="11.2" height="11.2" rx="1.8" {...soft} />
+      <rect x="8.2" y="8.2" width="11.2" height="11.2" rx="1.8" {...s} />
+      <path d="M15.8 8.1V6.4A1.8 1.8 0 0 0 14 4.6H6.4A1.8 1.8 0 0 0 4.6 6.4V14a1.8 1.8 0 0 0 1.8 1.8h1.7" {...s} />
+    </svg>
+  )
+}
+
 export function IconPencil({ className, title }: Props) {
   return (
     <svg className={className} viewBox="0 0 24 24" aria-hidden={!title} role="presentation">

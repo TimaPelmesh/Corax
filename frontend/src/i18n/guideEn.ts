@@ -265,7 +265,7 @@ export const GUIDE_EN: GuideCopy = {
     },
     {
       id: 'software',
-      title: 'Software catalog',
+      title: 'Fleet profile',
       summary: 'Fleet-wide software and hardware slices.',
       steps: [
         {
@@ -277,7 +277,7 @@ export const GUIDE_EN: GuideCopy = {
           body: 'Pick a slice (software, devices, OS…) and drill into host lists when needed.',
         },
       ],
-      links: [{ to: '/software', label: 'Software' }],
+      links: [{ to: '/software', label: 'Fleet profile' }],
     },
     {
       id: 'printers',

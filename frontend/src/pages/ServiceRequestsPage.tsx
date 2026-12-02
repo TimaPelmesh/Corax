@@ -44,6 +44,7 @@ import {
   toDatetimeLocalValue,
   fromDatetimeLocalValue,
   fmtRuShortDateTime,
+  RequestCloseDateCell,
   requestStatusLabel,
   requestPriorityLabel,
   durationPresetLabel,
@@ -194,6 +195,7 @@ export function ServiceRequestsPage() {
   const [requestLocation, setRequestLocation] = useState('')
   const [openedAtLocal, setOpenedAtLocal] = useState(defaultOpenedLocal())
   const [plannedCloseLocal, setPlannedCloseLocal] = useState('')
+  const [usePlannedClose, setUsePlannedClose] = useState(false)
   const [closedAtLocal, setClosedAtLocal] = useState('')
   const [closedSameAsPlanned, setClosedSameAsPlanned] = useState(true)
   const [assigneeIds, setAssigneeIds] = useState<number[]>([])
@@ -742,6 +744,7 @@ export function ServiceRequestsPage() {
       if (!mins) return
       e.preventDefault()
       if (ticketFormOpen) {
+        setUsePlannedClose(true)
         setPlannedCloseLocal((prev) => addMinutesToLocalDatetimeValue(openedAtLocal, mins) || prev)
       }
       if (tab === 'templates') {
@@ -772,6 +775,7 @@ export function ServiceRequestsPage() {
     setRequestLocation('')
     setOpenedAtLocal(defaultOpenedLocal())
     setPlannedCloseLocal('')
+    setUsePlannedClose(false)
     setClosedAtLocal('')
     setClosedSameAsPlanned(true)
     setAssigneeIds(myIdentityIds.length ? [...myIdentityIds] : [])
@@ -812,16 +816,19 @@ export function ServiceRequestsPage() {
     const isClosedLike = status === 'done' || status === 'cancelled'
     if (status === 'open') {
       setPlannedCloseLocal('')
+      setUsePlannedClose(false)
       setClosedAtLocal('')
       setClosedSameAsPlanned(true)
     } else if (isClosedLike) {
       const closeVal = closed || planned || defaultOpenedLocal()
       const datesMatch = !planned || !closed || planned === closed
       setPlannedCloseLocal(datesMatch ? closeVal : planned)
+      setUsePlannedClose(true)
       setClosedAtLocal(datesMatch ? closeVal : closed)
       setClosedSameAsPlanned(datesMatch)
     } else {
       setPlannedCloseLocal(planned)
+      setUsePlannedClose(Boolean(planned.trim()))
       setClosedAtLocal('')
       setClosedSameAsPlanned(true)
     }
@@ -897,7 +904,13 @@ export function ServiceRequestsPage() {
       const isOpenLike = createStatus === 'open' || createStatus === 'in_progress'
       const isClosedLike = createStatus === 'done' || createStatus === 'cancelled'
       const plannedValue =
-        createStatus === 'open' ? '' : plannedCloseLocal.trim()
+        createStatus === 'open'
+          ? ''
+          : createStatus === 'in_progress'
+            ? usePlannedClose
+              ? plannedCloseLocal.trim()
+              : ''
+            : plannedCloseLocal.trim()
       const closedLocalValue = isClosedLike
         ? closedSameAsPlanned
           ? plannedCloseLocal
@@ -1356,7 +1369,8 @@ export function ServiceRequestsPage() {
     setTitle(template.title)
     setDescription(template.description ?? '')
     setShowDescription(Boolean(template.description))
-    setCreateStatus(isRequestStatus(template.status) ? template.status : 'open')
+    const status = isRequestStatus(template.status) ? template.status : 'open'
+    setCreateStatus(status)
     setPriority(isRequestPriority(template.priority) ? template.priority : 'normal')
     setAssigneeIds(Array.isArray(template.assignee_ids) ? template.assignee_ids : [])
     setComputerId(template.computer_id ? String(template.computer_id) : '')
@@ -1365,14 +1379,28 @@ export function ServiceRequestsPage() {
     setOpenedAtLocal(
       template.opened_at ? toDatetimeLocalValue(template.opened_at) : defaultOpenedLocal(),
     )
-    const planned = template.planned_close_at
+    const plannedRaw = template.planned_close_at
       ? toDatetimeLocalValue(template.planned_close_at)
-      : defaultPlannedCloseLocal()
+      : ''
     const closed = template.closed_at ? toDatetimeLocalValue(template.closed_at) : ''
-    const closeVal = closed || planned
-    setPlannedCloseLocal(planned)
-    setClosedAtLocal(closeVal)
-    setClosedSameAsPlanned(!closed || !planned || closed === planned)
+    if (status === 'open') {
+      setPlannedCloseLocal('')
+      setUsePlannedClose(false)
+      setClosedAtLocal('')
+      setClosedSameAsPlanned(true)
+    } else if (status === 'in_progress') {
+      setPlannedCloseLocal(plannedRaw)
+      setUsePlannedClose(Boolean(plannedRaw.trim()))
+      setClosedAtLocal('')
+      setClosedSameAsPlanned(true)
+    } else {
+      const planned = plannedRaw || defaultPlannedCloseLocal()
+      const closeVal = closed || planned
+      setPlannedCloseLocal(planned)
+      setUsePlannedClose(true)
+      setClosedAtLocal(closeVal)
+      setClosedSameAsPlanned(!closed || !planned || closed === planned)
+    }
     setEditingRequestId(null)
     setTicketFormOpen(true)
     toast.info(t('requests.messages.templateApplied', { title: template.title }))
@@ -1888,18 +1916,19 @@ export function ServiceRequestsPage() {
                               setCreateStatus(next)
                               if (next === 'open') {
                                 setPlannedCloseLocal('')
+                                setUsePlannedClose(false)
                                 setClosedAtLocal('')
                                 setClosedSameAsPlanned(true)
                               } else if (next === 'in_progress') {
                                 setClosedAtLocal('')
                                 setClosedSameAsPlanned(true)
-                                if (!plannedCloseLocal.trim()) {
-                                  setPlannedCloseLocal(defaultPlannedCloseLocal())
-                                }
+                                // Keep an existing planned date if editing; otherwise leave optional.
+                                setUsePlannedClose(Boolean(plannedCloseLocal.trim()))
                               } else if (next === 'done' || next === 'cancelled') {
                                 const closeVal =
                                   plannedCloseLocal.trim() || closedAtLocal.trim() || defaultOpenedLocal()
                                 setClosedSameAsPlanned(true)
+                                setUsePlannedClose(true)
                                 setPlannedCloseLocal(closeVal)
                                 setClosedAtLocal(closeVal)
                               }
@@ -1940,9 +1969,35 @@ export function ServiceRequestsPage() {
                             className={CREATE_FORM_INPUT_CLS}
                           />
                         </label>
-                        {createStatus !== 'open' ? (
+                        {createStatus === 'in_progress' ? (
+                          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-muted)]/50 px-3 py-2">
+                            <input
+                              type="checkbox"
+                              className="rounded border-[var(--color-border)]"
+                              checked={usePlannedClose}
+                              onChange={(e) => {
+                                const on = e.target.checked
+                                setUsePlannedClose(on)
+                                if (on && !plannedCloseLocal.trim()) {
+                                  setPlannedCloseLocal(defaultPlannedCloseLocal())
+                                }
+                                if (!on) setPlannedCloseLocal('')
+                              }}
+                            />
+                            <span className="text-xs text-[var(--color-fg)]">
+                              {t('requests.create.enablePlannedClose')}
+                            </span>
+                          </label>
+                        ) : null}
+                        {createStatus === 'done' ||
+                        createStatus === 'cancelled' ||
+                        (createStatus === 'in_progress' && usePlannedClose) ? (
                           <label className="block">
-                            <span className={CREATE_FORM_LABEL_CLS}>{t('requests.create.plannedCloseAt')}</span>
+                            <span className={CREATE_FORM_LABEL_CLS}>
+                              {createStatus === 'in_progress'
+                                ? t('requests.create.plannedCloseAt')
+                                : t('requests.create.closeDate')}
+                            </span>
                             <input
                               type="datetime-local"
                               value={plannedCloseLocal}
@@ -1960,7 +2015,10 @@ export function ServiceRequestsPage() {
                                   })}
                                   onClick={() => {
                                     const v = addMinutesToLocalDatetimeValue(openedAtLocal, preset.minutes)
-                                    if (v) setPlannedCloseLocal(v)
+                                    if (v) {
+                                      setUsePlannedClose(true)
+                                      setPlannedCloseLocal(v)
+                                    }
                                   }}
                                 >
                                   +{durationPresetLabel(preset.minutes)}
@@ -1969,7 +2027,10 @@ export function ServiceRequestsPage() {
                               <button
                                 type="button"
                                 className="rounded-full bg-[var(--color-bg-muted)] px-2.5 py-0.5 text-[11px] font-medium"
-                                onClick={() => setPlannedCloseLocal('')}
+                                onClick={() => {
+                                  setPlannedCloseLocal('')
+                                  if (createStatus === 'in_progress') setUsePlannedClose(false)
+                                }}
                               >
                                 {t('requests.categoryPicker.reset')}
                               </button>
@@ -2457,9 +2518,11 @@ export function ServiceRequestsPage() {
                                 <span className="font-medium text-[var(--color-fg)]">{fmtRuShortDateTime(row.opened_at ?? row.created_at, locale)}</span>
                               </td>
                               <td className="app-hide-xs whitespace-nowrap px-3 py-3 text-xs text-[var(--color-fg-muted)]">
-                                <span className="font-medium text-[var(--color-fg)]">
-                                  {fmtRuShortDateTime(row.closed_at ?? row.planned_close_at, locale)}
-                                </span>
+                                <RequestCloseDateCell
+                                  closedAt={row.closed_at}
+                                  plannedCloseAt={row.planned_close_at}
+                                  locale={locale}
+                                />
                               </td>
                               <td className="whitespace-nowrap px-3 py-3 text-xs">
                                 <span
@@ -2965,7 +3028,11 @@ export function ServiceRequestsPage() {
                             {fmtRuShortDateTime(row.opened_at ?? row.created_at, locale)}
                           </td>
                           <td className="app-hide-xs whitespace-nowrap px-3 py-2.5 text-xs text-[var(--color-fg-muted)]">
-                            {fmtRuShortDateTime(row.closed_at ?? row.planned_close_at, locale)}
+                            <RequestCloseDateCell
+                              closedAt={row.closed_at}
+                              plannedCloseAt={row.planned_close_at}
+                              locale={locale}
+                            />
                           </td>
                           <td className="whitespace-nowrap px-3 py-2.5 text-xs">
                             {requestPriorityLabel(row.priority)}

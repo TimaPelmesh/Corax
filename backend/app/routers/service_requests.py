@@ -46,7 +46,12 @@ from app.wikirag_lm import (
     normalize_lm_base_url,
     _sanitize_model_output,
 )
-from app.service_request_tickets import ensure_ticket_no, is_service_request_closed, stamp_closed_at_if_needed
+from app.service_request_tickets import (
+    clear_closed_at_if_open,
+    ensure_ticket_no,
+    is_service_request_closed,
+    stamp_closed_at_if_needed,
+)
 from app.search_index import delete_search_document, index_service_request
 
 router = APIRouter(prefix="/service-requests", tags=["service-requests"])
@@ -354,6 +359,7 @@ async def create_service_request(
     )
     db.add(row)
     await db.flush()
+    clear_closed_at_if_open(row)
     stamp_closed_at_if_needed(row, was_closed=False)
     await ensure_ticket_no(db, row)
     for uid in body.assignee_ids:
@@ -778,6 +784,7 @@ async def patch_service_request(
         await db.execute(delete(service_request_assignees).where(service_request_assignees.c.request_id == request_id))
         for uid in patch["assignee_ids"] or []:
             await db.execute(service_request_assignees.insert().values(request_id=request_id, user_id=uid))
+    clear_closed_at_if_open(row)
     stamp_closed_at_if_needed(row, was_closed=was_closed)
     await ensure_ticket_no(db, row)
     if was_closed and not is_service_request_closed(row):

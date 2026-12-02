@@ -265,7 +265,7 @@ export const GUIDE_RU: GuideCopy = {
     },
     {
       id: 'software',
-      title: 'ПО и каталог',
+      title: 'Состав парка',
       summary: 'Сводка по софту и железу по всему парку.',
       steps: [
         {
@@ -277,7 +277,7 @@ export const GUIDE_RU: GuideCopy = {
           body: 'Выберите срез (ПО, устройства, ОС…), при необходимости откройте список хостов с этим ПО.',
         },
       ],
-      links: [{ to: '/software', label: 'Каталог ПО' }],
+      links: [{ to: '/software', label: 'Состав парка' }],
     },
     {
       id: 'printers',

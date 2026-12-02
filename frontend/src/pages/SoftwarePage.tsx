@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { Link } from 'react-router-dom'
 import {
   api,
@@ -9,7 +9,20 @@ import {
 } from '../api'
 import { useAuth } from '../AuthContext'
 import { ComputerDetailModal } from '../components/ComputerDetailModal'
-import { IconDetails } from '../components/icons'
+import {
+  IconCopy,
+  IconCpu,
+  IconDetails,
+  IconDisk,
+  IconGpu,
+  IconManufacturer,
+  IconMotherboard,
+  IconOs,
+  IconPcs,
+  IconPeripheral,
+  IconRam,
+  IconSoftware,
+} from '../components/icons'
 import { Skeleton, TableSkeleton } from '../components/Skeleton'
 import { useT } from '../i18n/LocaleContext'
 import { peekCache, putCache } from '../lib/viewCache'
@@ -17,7 +30,7 @@ import { useToast } from '../ToastContext'
 import { catalogFilterKey } from './knowledgeZabbixModel'
 
 function kindBtnClass(active: boolean) {
-  return `w-full rounded-md px-2.5 py-1.5 text-left text-[13px] transition ${
+  return `flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] transition ${
     active
       ? 'bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] font-medium text-[var(--color-primary)]'
       : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]'
@@ -30,8 +43,37 @@ function filterKey(f: CatalogFilterItem) {
 
 const SOFTWARE_ROW_PX = 36
 
+const KIND_ICONS: Record<CatalogKind, ComponentType<{ className?: string }>> = {
+  software: IconSoftware,
+  peripheral: IconPeripheral,
+  os: IconOs,
+  cpu: IconCpu,
+  gpu: IconGpu,
+  ram: IconRam,
+  physical_disk: IconDisk,
+  manufacturer: IconManufacturer,
+  motherboard: IconMotherboard,
+  system_model: IconPcs,
+}
+
 function softwareCacheKey(kind: string, query: string) {
   return `software:${kind}:${query.trim()}`
+}
+
+async function copyPlainText(text: string) {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text)
+    return
+  }
+  const area = document.createElement('textarea')
+  area.value = text
+  area.setAttribute('readonly', '')
+  area.style.position = 'fixed'
+  area.style.left = '-9999px'
+  document.body.appendChild(area)
+  area.select()
+  document.execCommand('copy')
+  document.body.removeChild(area)
 }
 
 function useRowWindow(count: number) {
@@ -85,17 +127,19 @@ export function SoftwarePage() {
   const hostsPanelRef = useRef<HTMLDivElement>(null)
   const hostsListRef = useRef<HTMLDivElement>(null)
 
-  const catalogSections = useMemo<Array<{ kind: CatalogKind; label: string }>>(
+  const catalogSections = useMemo<
+    Array<{ kind: CatalogKind; label: string; Icon: ComponentType<{ className?: string }> }>
+  >(
     () => [
-      { kind: 'software', label: t('software.kinds.software') },
-      { kind: 'peripheral', label: t('software.kinds.peripheral') },
-      { kind: 'os', label: t('software.kinds.os') },
-      { kind: 'cpu', label: t('software.kinds.cpu') },
-      { kind: 'gpu', label: t('software.kinds.gpu') },
-      { kind: 'ram', label: t('software.kinds.ram') },
-      { kind: 'physical_disk', label: t('software.kinds.physical_disk') },
-      { kind: 'manufacturer', label: t('software.kinds.manufacturer') },
-      { kind: 'motherboard', label: t('software.kinds.motherboard') },
+      { kind: 'software', label: t('software.kinds.software'), Icon: IconSoftware },
+      { kind: 'peripheral', label: t('software.kinds.peripheral'), Icon: IconPeripheral },
+      { kind: 'os', label: t('software.kinds.os'), Icon: IconOs },
+      { kind: 'cpu', label: t('software.kinds.cpu'), Icon: IconCpu },
+      { kind: 'gpu', label: t('software.kinds.gpu'), Icon: IconGpu },
+      { kind: 'ram', label: t('software.kinds.ram'), Icon: IconRam },
+      { kind: 'physical_disk', label: t('software.kinds.physical_disk'), Icon: IconDisk },
+      { kind: 'manufacturer', label: t('software.kinds.manufacturer'), Icon: IconManufacturer },
+      { kind: 'motherboard', label: t('software.kinds.motherboard'), Icon: IconMotherboard },
     ],
     [t],
   )
@@ -196,6 +240,41 @@ export function SoftwarePage() {
     )
   }, [hosts])
 
+  async function copyCatalogResults() {
+    if (!rows.length) return
+    const text = rows
+      .map((r) => (r.version ? `${r.name}\t${r.version}\t${r.count}` : `${r.name}\t${r.count}`))
+      .join('\n')
+    try {
+      await copyPlainText(text)
+      toast.ok(t('software.copiedResults', { count: rows.length }))
+    } catch {
+      toast.error(t('software.copyFailed'))
+    }
+  }
+
+  async function copyHostsList() {
+    if (!sortedHosts?.length) return
+    const text = sortedHosts
+      .map((pc) => {
+        const meta = [
+          pc.os_summary || pc.os_name,
+          pc.cpu,
+          pc.ram_gb != null ? t('computers.ramValue', { value: pc.ram_gb }) : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+        return meta ? `${pc.hostname}\t${meta}` : pc.hostname
+      })
+      .join('\n')
+    try {
+      await copyPlainText(text)
+      toast.ok(t('software.copiedHosts', { count: sortedHosts.length }))
+    } catch {
+      toast.error(t('software.copyFailed'))
+    }
+  }
+
   useEffect(() => {
     if (hostsLoading || hosts === null) return
     if (hostsListRef.current) hostsListRef.current.scrollTop = 0
@@ -231,17 +310,22 @@ export function SoftwarePage() {
             className="flex gap-1 overflow-x-auto p-1.5 lg:flex-col lg:gap-0.5 lg:overflow-auto"
             aria-label={t('software.filtersRail')}
           >
-            {catalogSections.map((s) => (
-              <button
-                key={s.kind}
-                type="button"
-                onClick={() => setKind(s.kind)}
-                className={`${kindBtnClass(kind === s.kind)} shrink-0 whitespace-nowrap lg:w-full lg:whitespace-normal`}
-                aria-pressed={kind === s.kind}
-              >
-                {s.label}
-              </button>
-            ))}
+            {catalogSections.map((s) => {
+              const Icon = s.Icon
+              const active = kind === s.kind
+              return (
+                <button
+                  key={s.kind}
+                  type="button"
+                  onClick={() => setKind(s.kind)}
+                  className={`${kindBtnClass(active)} shrink-0 whitespace-nowrap lg:w-full lg:whitespace-normal`}
+                  aria-pressed={active}
+                >
+                  <Icon className="h-4 w-4 shrink-0 opacity-90" />
+                  <span className="min-w-0 truncate">{s.label}</span>
+                </button>
+              )
+            })}
           </nav>
           {filters.length ? (
             <div className="mt-auto flex min-h-0 flex-col gap-1.5 border-t border-[var(--color-border)] p-2">
@@ -258,21 +342,25 @@ export function SoftwarePage() {
                 </button>
               </div>
               <div className="flex max-h-40 flex-col gap-1 overflow-auto">
-                {filters.map((f) => (
-                  <button
-                    key={filterKey(f)}
-                    type="button"
-                    onClick={() => removeFilter(f)}
-                    className="flex w-full items-center gap-1.5 rounded-md bg-[var(--color-bg-muted)] px-2 py-1 text-left text-xs text-[var(--color-fg)] hover:bg-[color-mix(in_srgb,var(--color-primary)_10%,var(--color-bg-muted))]"
-                    title={t('software.removeFilter')}
-                  >
-                    <span className="shrink-0 text-[var(--color-fg-subtle)]">{kindLabel(f.kind)}</span>
-                    <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                    <span aria-hidden className="text-[var(--color-fg-subtle)]">
-                      ×
-                    </span>
-                  </button>
-                ))}
+                {filters.map((f) => {
+                  const FilterIcon = KIND_ICONS[f.kind] ?? IconSoftware
+                  return (
+                    <button
+                      key={filterKey(f)}
+                      type="button"
+                      onClick={() => removeFilter(f)}
+                      className="flex w-full items-center gap-1.5 rounded-md bg-[var(--color-bg-muted)] px-2 py-1 text-left text-xs text-[var(--color-fg)] hover:bg-[color-mix(in_srgb,var(--color-primary)_10%,var(--color-bg-muted))]"
+                      title={t('software.removeFilter')}
+                    >
+                      <FilterIcon className="h-3.5 w-3.5 shrink-0 text-[var(--color-fg-subtle)]" />
+                      <span className="shrink-0 text-[var(--color-fg-subtle)]">{kindLabel(f.kind)}</span>
+                      <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                      <span aria-hidden className="text-[var(--color-fg-subtle)]">
+                        ×
+                      </span>
+                    </button>
+                  )
+                })}
               </div>
             </div>
           ) : null}
@@ -288,9 +376,21 @@ export function SoftwarePage() {
               placeholder={t('software.searchPlaceholder')}
               className="app-input min-w-0 w-full flex-1 !min-h-9"
             />
-            <span className="shrink-0 text-xs tabular-nums text-[var(--color-fg-subtle)]">
-              {loading ? t('software.refreshing') : t('software.rowsCount', { count: rows.length })}
-            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="text-xs tabular-nums text-[var(--color-fg-subtle)]">
+                {loading ? t('software.refreshing') : t('software.rowsCount', { count: rows.length })}
+              </span>
+              <button
+                type="button"
+                disabled={!rows.length || loading}
+                onClick={() => void copyCatalogResults()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 text-xs font-medium text-[var(--color-fg)] transition hover:bg-[var(--color-bg-muted)] disabled:cursor-not-allowed disabled:opacity-45"
+                title={t('software.copyResults')}
+              >
+                <IconCopy className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t('software.copyResults')}</span>
+              </button>
+            </div>
           </div>
           <div ref={rowWindow.ref} className="app-table-shell min-h-0 flex-1 overflow-auto overscroll-contain">
             {loading && rows.length === 0 ? (
@@ -369,12 +469,25 @@ export function SoftwarePage() {
         <section ref={hostsPanelRef} className="app-panel flex min-h-0 flex-col overflow-hidden !p-0">
           <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] px-3 py-2.5">
             <h2 className="text-[13px] font-medium text-[var(--color-fg)]">{t('software.installedOnTitle')}</h2>
-            {filters.length ? (
-              <span className="text-xs tabular-nums text-[var(--color-fg-subtle)]">
-                {hostsLoading ? '…' : hostsTotal}
-                {filters.length > 1 ? ` · ${t('software.filtersAnd')}` : ''}
-              </span>
-            ) : null}
+            <div className="flex items-center gap-2">
+              {filters.length ? (
+                <span className="text-xs tabular-nums text-[var(--color-fg-subtle)]">
+                  {hostsLoading ? '…' : hostsTotal}
+                  {filters.length > 1 ? ` · ${t('software.filtersAnd')}` : ''}
+                </span>
+              ) : null}
+              {sortedHosts?.length ? (
+                <button
+                  type="button"
+                  onClick={() => void copyHostsList()}
+                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-[var(--color-fg-muted)] transition hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]"
+                  title={t('software.copyHosts')}
+                >
+                  <IconCopy className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{t('software.copyHosts')}</span>
+                </button>
+              ) : null}
+            </div>
           </div>
 
           {!filters.length ? (

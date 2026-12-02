@@ -51,3 +51,10 @@ def stamp_closed_at_if_needed(row: ServiceRequest, was_closed: bool) -> None:
     if was_closed or not is_service_request_closed(row) or row.closed_at is not None:
         return
     row.closed_at = datetime.now(timezone.utc)
+
+
+def clear_closed_at_if_open(row: ServiceRequest) -> None:
+    """Открыта / в работе — фактической даты закрытия быть не должно."""
+    if row.status in _CLOSED_STATUSES:
+        return
+    row.closed_at = None
