@@ -2438,8 +2438,6 @@ export function ServiceRequestsPage() {
             </p>
           </AppModal>
 
-            : null}
-
             {loading ? (
               <p className="flex w-full items-center justify-center rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-surface-muted)] py-14 text-center text-sm text-[var(--color-fg-muted)]">
                 {t('requests.database.loading')}
@@ -2653,7 +2651,6 @@ export function ServiceRequestsPage() {
                 </div>
               </div>
             ) : null}
-          </div>
         </div>
         ) : null}
 
