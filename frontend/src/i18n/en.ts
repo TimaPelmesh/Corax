@@ -2783,11 +2783,14 @@ export const en: MessageTree = {
     testSearchResult: '{message} Found: {found}{sampleDn}',
     sampleDn: ' · DN: {dn}',
     syncSummary:
-      'LDAP import: created {created}, skipped {skipped}. New accounts - sync adds people to the ticket directory only (no CORAX sign-in). Panel accounts are created by an administrator in "Users".',
+      'LDAP import: created {created}, updated in directory {skipped}. New accounts are ticket-directory only (no CORAX sign-in). Panel accounts are created by an administrator in "Users" and can be soft-linked to the directory.',
+    syncCollisions:
+      'Username already used by a CORAX account (left untouched): {count}. Use another directory login or link manually: {names}',
     syncScanned: 'Fetched from LDAP: {count}.',
     syncMissingUsernameAttr: 'Missing username attribute ({attr}): {count}.',
     entryPassword: ' — password: ',
-    entryExists: ' — already exists',
+    entryExists: ' — already in directory',
+    entryCollision: ' — username taken by CORAX account (skipped)',
     enable: 'Enable LDAP',
     advanced: 'Directory fields',
     anonymousBind: 'Anonymous bind',

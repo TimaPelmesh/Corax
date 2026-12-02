@@ -1138,6 +1138,32 @@ def _migrate_ldap_users_directory_only(sync_conn) -> None:
     )
 
 
+def _migrate_restore_bootstrap_admin_after_ldap_collision(sync_conn) -> None:
+    """
+    Старый LDAP sync превращал локальную панель-учётку в directory stub при
+    совпадении логина с AD (часто bootstrap admin). Хеш пароля не трогался —
+    достаточно вернуть флаги панели.
+    """
+    if "users" not in _table_names(sync_conn):
+        return
+    cols = _column_names(sync_conn, "users")
+    if "is_ldap" not in cols:
+        return
+    from app.config import settings
+
+    uname = (settings.bootstrap_admin_username or "admin").strip()
+    if not uname:
+        return
+    sync_conn.execute(
+        text(
+            "UPDATE users SET is_ldap = FALSE, role = 'editor', is_superuser = TRUE, "
+            "is_active = TRUE "
+            "WHERE lower(username) = lower(:u) AND is_ldap = TRUE"
+        ),
+        {"u": uname},
+    )
+
+
 def _migrate_purge_orphan_computer_children(sync_conn) -> None:
     """Удаляет ПО/периферию/диски без родительского ПК."""
     orphan_filter = "computer_id NOT IN (SELECT id FROM computers)"
@@ -2525,6 +2551,7 @@ _MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("2026-11-24_calendar_day_marks_month_days", _migrate_calendar_day_marks_month_days),
     ("2026-11-24_calendar_day_marks_color", _migrate_calendar_day_marks_color),
     ("2026-11-24_glpi_mirror_bot", _migrate_glpi_mirror_bot),
+    ("2026-12-02_restore_admin_after_ldap_collision", _migrate_restore_bootstrap_admin_after_ldap_collision),
 ]
 
 

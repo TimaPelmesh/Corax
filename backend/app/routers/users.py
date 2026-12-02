@@ -505,13 +505,15 @@ async def ldap_sync(
 
     created_count = 0
     skipped_count = 0
+    collision_count = 0
     scanned_count = len(ldap_entries)
     missing_username_attr = 0
     result_entries: list[dict] = []
+    collision_usernames: list[str] = []
 
-    existing_rows = (
-        await db.execute(select(User).where(User.is_active.is_(True)))
-    ).scalars().all()
+    # Include inactive rows: username is globally unique, so collisions must not
+    # create a second account or convert a soft-deleted/local panel login.
+    existing_rows = (await db.execute(select(User))).scalars().all()
     existing_by_name: dict[str, User] = {
         u.username.strip().lower(): u for u in existing_rows if u.username
     }
@@ -528,6 +530,22 @@ async def ldap_sync(
         phone = _attr_value(e, "telephoneNumber") or _attr_value(e, "mobile")
         existing = existing_by_name.get(username_key)
         if existing is not None:
+            # Never convert a CORAX panel account into an LDAP directory stub.
+            # Same login in AD and Corax (e.g. both "admin") must skip — otherwise
+            # is_ldap/role wipe panel access and the session looks like a bad token.
+            if not _is_directory_user(existing):
+                collision_count += 1
+                collision_usernames.append(username)
+                result_entries.append(
+                    {
+                        "username": username,
+                        "created": False,
+                        "one_time_password": None,
+                        "skipped_reason": "local_account_collision",
+                    }
+                )
+                continue
+
             if full_name and existing.full_name != full_name:
                 existing.full_name = full_name
             if email and existing.email != email:
@@ -536,10 +554,20 @@ async def ldap_sync(
                 existing.phone = phone
             if not existing.is_ldap:
                 existing.is_ldap = True
-            existing.role = "directory"
+            if _normalized_role(existing) != "directory":
+                existing.role = "directory"
             existing.is_superuser = False
+            if not existing.is_active:
+                existing.is_active = True
             skipped_count += 1
-            result_entries.append({"username": username, "created": False, "one_time_password": None})
+            result_entries.append(
+                {
+                    "username": username,
+                    "created": False,
+                    "one_time_password": None,
+                    "skipped_reason": None,
+                }
+            )
             continue
 
         one_time_password = secrets.token_urlsafe(9)
@@ -558,7 +586,12 @@ async def ldap_sync(
         existing_by_name[username_key] = user
         created_count += 1
         result_entries.append(
-            {"username": username, "created": True, "one_time_password": one_time_password}
+            {
+                "username": username,
+                "created": True,
+                "one_time_password": one_time_password,
+                "skipped_reason": None,
+            }
         )
 
     await db.commit()
@@ -566,6 +599,8 @@ async def ldap_sync(
     return {
         "created_count": created_count,
         "skipped_count": skipped_count,
+        "collision_count": collision_count,
+        "collision_usernames": collision_usernames[:50],
         "entries": result_entries,
         "scanned_count": scanned_count,
         "missing_username_attr": missing_username_attr,

@@ -198,6 +198,14 @@ export function SettingsLdapPage() {
               skipped: syncResult.skipped_count,
             })}
           </div>
+          {(syncResult.collision_count ?? 0) > 0 ? (
+            <div className="mt-1 text-xs text-[var(--color-fg)]">
+              {t('settingsLdap.syncCollisions', {
+                count: syncResult.collision_count ?? 0,
+                names: (syncResult.collision_usernames ?? []).join(', ') || '—',
+              })}
+            </div>
+          ) : null}
           {typeof syncResult.scanned_count === 'number' || typeof syncResult.missing_username_attr === 'number' ? (
             <div className="mt-1 text-xs text-[var(--color-fg-muted)]">
               {typeof syncResult.scanned_count === 'number' ? (
@@ -216,13 +224,15 @@ export function SettingsLdapPage() {
           {syncResult.entries.length ? (
             <div className="mt-2 max-h-40 overflow-y-auto rounded-lg bg-[var(--color-surface-muted)] p-3 font-mono text-xs text-[var(--color-fg)]">
               {syncResult.entries.slice(0, 200).map((e) => (
-                <div key={`${e.username}-${String(e.created)}`}>
+                <div key={`${e.username}-${String(e.created)}-${e.skipped_reason ?? ''}`}>
                   {e.username}
                   {e.created && e.one_time_password ? (
                     <span className="text-[var(--color-fg)]">
                       {t('settingsLdap.entryPassword')}
                       <strong>{e.one_time_password}</strong>
                     </span>
+                  ) : e.skipped_reason === 'local_account_collision' ? (
+                    <span className="text-[var(--color-fg-muted)]">{t('settingsLdap.entryCollision')}</span>
                   ) : (
                     <span className="text-[var(--color-fg-muted)]">{t('settingsLdap.entryExists')}</span>
                   )}

@@ -2782,11 +2782,14 @@ export const ru = {
     testSearchResult: '{message} Найдено: {found}{sampleDn}',
     sampleDn: ' · DN: {dn}',
     syncSummary:
-      'Импорт из LDAP: создано {created}, пропущено {skipped}. Новые учётки - синхронизация добавляет людей в справочник заявок (без входа в CORAX). Учётки панели создаёт администратор в «Пользователи».',
+      'Импорт из LDAP: создано {created}, обновлено в справочнике {skipped}. Новые учётки — только справочник заявок (без входа в CORAX). Учётки панели создаёт администратор в «Пользователи» и при необходимости связывает со справочником.',
+    syncCollisions:
+      'Совпадение логина с учёткой CORAX (не тронуты): {count}. Создайте запись справочника под другим логином или свяжите вручную: {names}',
     syncScanned: 'Получено из LDAP: {count}.',
     syncMissingUsernameAttr: 'Без атрибута логина ({attr}): {count}.',
     entryPassword: ' — пароль: ',
-    entryExists: ' — уже есть',
+    entryExists: ' — уже в справочнике',
+    entryCollision: ' — логин занят учёткой CORAX (пропущено)',
     enable: 'Включить LDAP',
     advanced: 'Поля каталога',
     anonymousBind: 'Anonymous bind',

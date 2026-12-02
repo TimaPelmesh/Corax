@@ -4,7 +4,7 @@ import re
 import secrets
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ldap_config import EffectiveLdapConfig
@@ -98,39 +98,42 @@ async def authenticate_via_ldap(db: AsyncSession, cfg: EffectiveLdapConfig, user
     except Exception:
         return None
 
-    # 3) Upsert local user.
-    r = await db.execute(select(User).where(User.username == uname))
+    # 3) Upsert directory person only — never hijack a CORAX panel account
+    # that already owns this username (e.g. local bootstrap "admin").
+    r = await db.execute(select(User).where(func.lower(User.username) == uname.lower()))
     user = r.scalar_one_or_none()
-    if user is None:
-        one_time = secrets.token_urlsafe(12)
-        user = User(
-            username=uname,
-            email=email,
-            full_name=full_name,
-            hashed_password=_hash_password(one_time),
-            is_superuser=False,
-            role="directory",
-            is_active=True,
-            is_ldap=True,
-        )
-        db.add(user)
-        await db.commit()
-        await db.refresh(user)
+    if user is not None:
+        is_directory = bool(user.is_ldap) or (user.role or "").strip().lower() == "directory"
+        if not is_directory:
+            return None
+        changed = False
+        if full_name and user.full_name != full_name:
+            user.full_name = full_name
+            changed = True
+        if email and user.email != email:
+            user.email = email
+            changed = True
+        if not user.is_active:
+            user.is_active = True
+            changed = True
+        if changed:
+            await db.commit()
+            await db.refresh(user)
         return user
 
-    # Refresh profile fields if present in LDAP.
-    changed = False
-    if full_name and user.full_name != full_name:
-        user.full_name = full_name
-        changed = True
-    if email and user.email != email:
-        user.email = email
-        changed = True
-    if not user.is_active:
-        user.is_active = True
-        changed = True
-    if changed:
-        await db.commit()
-        await db.refresh(user)
+    one_time = secrets.token_urlsafe(12)
+    user = User(
+        username=uname,
+        email=email,
+        full_name=full_name,
+        hashed_password=_hash_password(one_time),
+        is_superuser=False,
+        role="directory",
+        is_active=True,
+        is_ldap=True,
+    )
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
     return user
 

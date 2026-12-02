@@ -430,11 +430,14 @@ export type LdapSyncEntry = {
   username: string
   created: boolean
   one_time_password: string | null
+  skipped_reason?: string | null
 }
 
 export type LdapSyncResult = {
   created_count: number
   skipped_count: number
+  collision_count?: number
+  collision_usernames?: string[]
   entries: LdapSyncEntry[]
   scanned_count?: number
   missing_username_attr?: number
