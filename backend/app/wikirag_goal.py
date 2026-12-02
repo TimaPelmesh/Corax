@@ -26,12 +26,14 @@ from app.wikirag_tools import RagSource, needs_live_inventory_tools
 StepKind = Literal["goal", "plan", "tool", "observe", "critique", "answer"]
 StepStatus = Literal["running", "done", "failed"]
 
-_MAX_ASK_ITERS = 5
+_MAX_ASK_ITERS = 6
 _REFUSAL_RE = re.compile(
     r"(в\s+контексте\s+нет|нет\s+информац|не\s+найден[оа]?|не\s+могу\s+найт|"
     r"данных\s+нет|информаци[яи]\s+отсутств)",
     re.IGNORECASE,
 )
+_HOST_FACT_RE = re.compile(r"\b[A-Za-z0-9][A-Za-z0-9_-]{2,31}\b")
+_DIGIT_FACT_RE = re.compile(r"\d+")
 
 StepCb = Callable[[dict[str, Any]], Awaitable[None] | None]
 
@@ -110,8 +112,11 @@ def build_goal(question: str, focus: QuestionFocus | None = None) -> AgentGoal:
         crit = ["выборка ПК с ОС/RAM/hostname", "вывод с конкретными hostname"]
         text = "Собрать факты по железу/ОС парка и ответить сравнением или списком."
     elif f == "software":
-        crit = ["совпадения ПО по ПК или явный ноль"]
-        text = "Найти ПК с нужным ПО и перечислить hostname."
+        crit = ["каталог/совпадения ПО с числом ПК", "hostname или явный ноль"]
+        text = "Найти нужное ПО в каталоге парка и перечислить hostname/счётчики."
+    elif f == "risks":
+        crit = ["health/категории рисков", "топ ПК или findings"]
+        text = "Снять обзор рисков парка и ответить по критичным findings/ПК."
     elif f == "tickets":
         crit = ["выборка заявок со статусами"]
         text = "Найти релевантные заявки и кратко разобрать."
@@ -131,7 +136,14 @@ def _obs_summary(tool: str, facts: str) -> tuple[str, bool]:
     lines = [ln for ln in body.splitlines() if ln.strip().startswith("- ")]
     n = len(lines)
     head = next((ln for ln in body.splitlines() if "Под фильтр" in ln or "Всего" in ln), "")
-    useful = n > 0 or ("Принтеров в снимке" in body) or ("ОС в парке" in body) or len(body) > 120
+    useful = (
+        n > 0
+        or ("Принтеров в снимке" in body)
+        or ("ОС в парке" in body)
+        or ("Fleet health=" in body)
+        or ("tool:search_software_catalog" in body and "Совпадений нет" not in body)
+        or len(body) > 120
+    )
     if head:
         return f"{tool}: {head.strip()} · строк={n}", useful
     return f"{tool}: {n} строк фактов" if n else f"{tool}: {len(body)} симв.", useful
@@ -150,8 +162,12 @@ def critique_enough(goal: AgentGoal, observations: list[AgentObservation]) -> tu
         return True, "Есть выборка принтеров — можно отвечать."
     if focus == "os_hardware" and ("search_computers" in tools or "query_corax" in tools):
         return True, "Есть выборка/сводка по ПК — можно отвечать."
-    if focus == "software" and ("search_computers" in tools or "query_corax" in tools):
+    if focus == "software" and (
+        "search_software_catalog" in tools or "search_computers" in tools or "query_corax" in tools
+    ):
         return True, "Есть данные по ПО — можно отвечать."
+    if focus == "risks" and "get_risk_overview" in tools:
+        return True, "Есть обзор рисков — можно отвечать."
     if focus == "tickets" and "search_tickets" in tools:
         return True, "Есть заявки — можно отвечать."
     if focus == "network" and ("get_network_device" in tools or "query_corax" in tools):
@@ -204,15 +220,40 @@ def decide_next_action(
             return once("query_corax", "Сводка парка (ОС / железо)")
         if "search_computers" not in used:
             return once("search_computers", "Фильтрованная выборка ПК")
+        if "get_risk_overview" not in used and any(
+            k in q.lower() for k in ("риск", "слаб", "уязв", "антивирус")
+        ):
+            return once("get_risk_overview", "Сверяю с центром рисков")
         if "search_wiki" not in used and iteration >= 2:
             return once("search_wiki", "Доп. чанки WikiRAG")
         return None
 
     if focus == "software":
+        if "search_software_catalog" not in used:
+            return PlannedAction(
+                tool="search_software_catalog",
+                args={"query": q, "limit": 25},
+                title="Смотрю каталог ПО по парку",
+                detail="search_software_catalog",
+            )
         if "search_computers" not in used:
             return once("search_computers", "ПК с нужным ПО")
         if "query_corax" not in used:
             return once("query_corax", "Сводка по ПО")
+        return None
+
+    if focus == "risks":
+        if "get_risk_overview" not in used:
+            return PlannedAction(
+                tool="get_risk_overview",
+                args={"query": q, "limit": 12},
+                title="Снимаю обзор центра рисков",
+                detail="get_risk_overview",
+            )
+        if "search_computers" not in used and iteration >= 1:
+            return once("search_computers", "Уточняю ПК из findings")
+        if "search_wiki" not in used and iteration >= 2:
+            return once("search_wiki", "Доп. Wiki по рискам")
         return None
 
     if focus == "tickets":
@@ -229,13 +270,15 @@ def decide_next_action(
             return once("search_wiki", "Wiki по сети")
         return None
 
-    # general
+    # general — roam park then wiki
     if needs_live_inventory_tools(q, focus) and "query_corax" not in used:
         return once("query_corax", "Живой снимок CORAX")
     if "search_wiki" not in used:
         return once("search_wiki", "Поиск по векторной базе WikiRAG")
     if "search_computers" not in used and iteration >= 1:
         return once("search_computers", "Выборка ПК на всякий случай")
+    if "get_risk_overview" not in used and iteration >= 2:
+        return once("get_risk_overview", "Контрольный обзор рисков")
     return None
 
 
@@ -257,13 +300,140 @@ def build_scratchpad_messages(
         f"Уже сделано:\n" + "\n".join(done_lines) + "\n\n"
         f"Факты:\n{facts}\n\n"
         f"Вопрос: {goal.question}\n\n"
-        "Ответь по фактам: сначала вывод (1–2 предложения), затем 2–5 строк с hostname/цифрами. "
-        "Не пиши «в контексте нет», если в «Факты» есть строки данных."
+        "Ответь строго по фактам.\n"
+        "1) Вывод (1–2 предложения).\n"
+        "2) 2–6 строк с hostname/цифрами/% из фактов.\n"
+        "3) Если делал сравнение — одна строка «проверено по: …».\n"
+        "Не пиши «в контексте нет», если в «Факты» есть строки данных. Не выдумывай сущности."
     )
     return [
         {"role": "system", "content": system},
         {"role": "user", "content": user},
     ]
+
+
+def _answer_misses_fact_anchors(answer: str, observations: list[AgentObservation]) -> bool:
+    """True when facts contain concrete tokens but the answer ignores them."""
+    useful = [o for o in observations if o.useful and o.facts]
+    if not useful:
+        return False
+    blob = "\n".join(o.facts for o in useful)
+    fact_hosts = {m.group(0).lower() for m in _HOST_FACT_RE.finditer(blob)}
+    # Drop common non-host tokens from tool headers.
+    noise = {
+        "tool",
+        "search",
+        "computers",
+        "printers",
+        "software",
+        "catalog",
+        "risk",
+        "overview",
+        "query",
+        "corax",
+        "wiki",
+        "focus",
+        "windows",
+        "linux",
+        "toner",
+        "score",
+        "healthy",
+        "critical",
+        "medium",
+        "findings",
+        "open",
+        "health",
+        "fleet",
+    }
+    fact_hosts = {h for h in fact_hosts if h not in noise and not h.isdigit()}
+    ans = (answer or "").lower()
+    if fact_hosts and not any(h in ans for h in list(fact_hosts)[:40]):
+        # Only flag when facts look like an inventory dump with host-like tokens.
+        if sum(1 for o in useful if o.tool.startswith("search_") or o.tool.startswith("get_")) >= 1:
+            return True
+    if _DIGIT_FACT_RE.search(blob) and not _DIGIT_FACT_RE.search(ans):
+        return True
+    return False
+
+
+async def _generate_and_improve_answer(
+    *,
+    goal: AgentGoal,
+    observations: list[AgentObservation],
+    system_prompt: str | None,
+    base_url: str | None,
+    model: str | None,
+    response_mode: str,
+    emit_step,
+) -> tuple[str, str | None]:
+    """Final answer + one deterministic improve pass when refusal/weak/misses facts."""
+    messages = build_scratchpad_messages(goal, observations, system_prompt=system_prompt)
+    content = ""
+    last_model: str | None = None
+    try:
+        final = await lm_studio_chat_raw(
+            messages,
+            base_url=base_url,
+            model=model,
+            mode="rag",
+            response_mode=response_mode,
+            tools=None,
+        )
+        content = final.content or ""
+        last_model = final.model
+    except Exception as e:
+        content = f"Не удалось получить ответ модели: {e}"
+        return content, last_model
+
+    useful_any = any(o.useful for o in observations)
+    needs_improve = useful_any and (
+        _looks_like_refusal(content)
+        or is_weak_or_truncated_answer(content, question=goal.question)
+        or _answer_misses_fact_anchors(content, observations)
+    )
+    if not needs_improve:
+        return content, last_model
+
+    reason = (
+        "отказ при наличии фактов"
+        if _looks_like_refusal(content)
+        else "слабый/обрывок"
+        if is_weak_or_truncated_answer(content, question=goal.question)
+        else "ответ не опирается на факты"
+    )
+    await emit_step(
+        "critique",
+        f"Улучшаю ответ ({reason})",
+        detail="Повторная генерация с жёсткой сверкой по scratchpad",
+        iteration=len(observations),
+    )
+    messages.append({"role": "assistant", "content": content[:4000]})
+    messages.append(
+        {
+            "role": "user",
+            "content": (
+                "Перепиши ответ лучше и короче.\n"
+                "Запрещено писать «в контексте нет».\n"
+                "Обязательно используй конкретные hostname/цифры/% из блока «Факты».\n"
+                "Сначала вывод, затем факты, затем «проверено по: …»."
+            ),
+        }
+    )
+    try:
+        improved = await lm_studio_chat_raw(
+            messages,
+            base_url=base_url,
+            model=model,
+            mode="rag",
+            response_mode=response_mode,
+            tools=None,
+        )
+        if (improved.content or "").strip():
+            content = improved.content
+            last_model = improved.model or last_model
+    except Exception:
+        pass
+    return content, last_model
 
 
 def _looks_like_refusal(text: str) -> bool:
@@ -461,59 +631,29 @@ async def run_goal_agent_loop(
         if not useful and action.tool in used[:-1]:
             break
 
-    # Final answer from scratchpad
+    # Final answer from scratchpad (+ one improve pass when needed)
     ans_run = trace.add("answer", "Формирую ответ…", status="running", iteration=len(observations))
     await _emit(ans_run)
-    messages = build_scratchpad_messages(goal, observations, system_prompt=system_prompt)
-    content = ""
+
+    async def _emit_named(kind: StepKind, title: str, detail: str = "", iteration: int = 0) -> None:
+        step = trace.add(kind, title, detail=detail, iteration=iteration)
+        await _emit(step)
+
     try:
-        final = await lm_studio_chat_raw(
-            messages,
+        content, last_model = await _generate_and_improve_answer(
+            goal=goal,
+            observations=observations,
+            system_prompt=system_prompt,
             base_url=base_url,
             model=model,
-            mode="rag",
             response_mode=response_mode,
-            tools=None,
+            emit_step=_emit_named,
         )
-        content = final.content or ""
-        last_model = final.model
     except Exception as e:
         content = f"Не удалось получить ответ модели: {e}"
         ans_run.status = "failed"
         ans_run.detail = str(e)[:200]
         await _emit(ans_run)
-
-    # Refusal with some facts → one forced retry answer
-    if _looks_like_refusal(content) and any(o.useful for o in observations):
-        retry = trace.add(
-            "critique",
-            "Отказ при наличии фактов — переспрашиваю",
-            detail="Повтор финального ответа по scratchpad",
-            iteration=len(observations),
-        )
-        await _emit(retry)
-        messages.append(
-            {
-                "role": "user",
-                "content": (
-                    "В фактах уже есть данные. Запрещено писать «в контексте нет». "
-                    "Перечисли конкретные сущности из блока «Факты»."
-                ),
-            }
-        )
-        try:
-            final = await lm_studio_chat_raw(
-                messages,
-                base_url=base_url,
-                model=model,
-                mode="rag",
-                response_mode=response_mode,
-                tools=None,
-            )
-            content = final.content or content
-            last_model = final.model or last_model
-        except Exception:
-            pass
 
     ans_run.status = "done"
     ans_run.title = "Ответ готов"
@@ -636,55 +776,30 @@ async def _iter_goal_live(
     yield ("step", a.to_dict())
     yield ("progress", {"stage": "generate", "label": "Собирает ответ…"})
 
-    messages = build_scratchpad_messages(goal, observations, system_prompt=system_prompt)
-    content = ""
+    pending_steps: list[dict[str, Any]] = []
+
+    async def _emit_named(kind: StepKind, title: str, detail: str = "", iteration: int = 0) -> None:
+        step = trace.add(kind, title, detail=detail, iteration=iteration)
+        pending_steps.append(step.to_dict())
+
     try:
-        final = await lm_studio_chat_raw(
-            messages,
+        content, last_model = await _generate_and_improve_answer(
+            goal=goal,
+            observations=observations,
+            system_prompt=system_prompt,
             base_url=base_url,
             model=model,
-            mode="rag",
             response_mode=response_mode,
-            tools=None,
+            emit_step=_emit_named,
         )
-        content = final.content or ""
-        last_model = final.model
     except Exception as e:
         content = f"Не удалось получить ответ модели: {e}"
         a.status = "failed"
         a.detail = str(e)[:200]
         yield ("step", a.to_dict())
 
-    if _looks_like_refusal(content) and any(o.useful for o in observations):
-        r = trace.add(
-            "critique",
-            "Отказ при наличии фактов — переспрашиваю",
-            detail="Повтор финального ответа",
-            iteration=len(observations),
-        )
-        yield ("step", r.to_dict())
-        messages.append(
-            {
-                "role": "user",
-                "content": (
-                    "В фактах уже есть данные. Запрещено писать «в контексте нет». "
-                    "Перечисли конкретные сущности из блока «Факты»."
-                ),
-            }
-        )
-        try:
-            final = await lm_studio_chat_raw(
-                messages,
-                base_url=base_url,
-                model=model,
-                mode="rag",
-                response_mode=response_mode,
-                tools=None,
-            )
-            content = final.content or content
-            last_model = final.model or last_model
-        except Exception:
-            pass
+    for step_payload in pending_steps:
+        yield ("step", step_payload)
 
     a.status = "done"
     a.title = "Ответ готов"

@@ -21,6 +21,8 @@ def test_tool_schemas_cover_vector_and_inventory():
     names = {t["function"]["name"] for t in wikirag_tool_schemas()}
     assert "search_wiki" in names
     assert "search_computers" in names
+    assert "search_software_catalog" in names
+    assert "get_risk_overview" in names
     assert "search_tickets" in names
     assert "search_printers" in names
     assert "get_computer" in names

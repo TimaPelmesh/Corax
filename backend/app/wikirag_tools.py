@@ -21,7 +21,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models import Computer, NetworkDevice, Printer, WikiRagDocument
+from app.models import Computer, InstalledSoftware, NetworkDevice, Printer, WikiRagDocument
 from app.wikirag_corax import (
     _is_weakest_pc_question,
     _load_snapshot,
@@ -248,7 +248,7 @@ def _pc_aggregates(pcs: list[Computer], *, term: str | None = None) -> list[str]
 
 def needs_live_inventory_tools(question: str, focus: QuestionFocus | str) -> bool:
     """Park-wide / filter / ticket / network / printers — RAG top-k alone is too narrow."""
-    if focus in {"os_hardware", "software", "tickets", "network", "printers"}:
+    if focus in {"os_hardware", "software", "tickets", "network", "printers", "risks"}:
         return True
     return bool(_PARK_WIDE_RE.search(question or ""))
 
@@ -786,6 +786,180 @@ async def tool_get_network_device(db: AsyncSession, needles: list[str]) -> tuple
     return "\n".join(lines), sources
 
 
+def _software_query_terms(question: str) -> list[str]:
+    stop = {
+        "какие",
+        "какой",
+        "какая",
+        "установлен",
+        "установлено",
+        "установлена",
+        "программа",
+        "программы",
+        "софт",
+        "по",
+        "на",
+        "пк",
+        "компьютер",
+        "компьютерах",
+        "где",
+        "кто",
+        "сколько",
+        "список",
+        "найди",
+        "покажи",
+        "версия",
+        "версии",
+        "каталог",
+        "парк",
+        "corax",
+        "the",
+        "and",
+        "with",
+        "from",
+        "software",
+        "installed",
+    }
+    terms: list[str] = []
+    for tok in re.findall(r"[A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9._+-]{1,40}", question or ""):
+        low = tok.lower()
+        if low in stop or len(low) < 2:
+            continue
+        if low.isdigit() and len(low) < 3:
+            continue
+        terms.append(tok)
+    # Prefer longer / more specific tokens first.
+    terms.sort(key=lambda t: (-len(t), t.lower()))
+    return terms[:6]
+
+
+async def tool_search_software_catalog(
+    db: AsyncSession,
+    question: str,
+    *,
+    name: str | None = None,
+    limit: int | None = None,
+) -> tuple[str, list[RagSource]]:
+    """Aggregate installed software across the fleet (name → PC count)."""
+    from sqlalchemy import func
+
+    show_n = max(1, min(int(limit or 25), 60))
+    needle = (name or "").strip()
+    if not needle:
+        terms = _software_query_terms(question)
+        needle = terms[0] if terms else ""
+
+    cnt = func.count(func.distinct(InstalledSoftware.computer_id)).label("pc_cnt")
+    stmt = (
+        select(InstalledSoftware.name, cnt)
+        .join(Computer, Computer.id == InstalledSoftware.computer_id)
+        .group_by(InstalledSoftware.name)
+        .order_by(cnt.desc(), InstalledSoftware.name.asc())
+        .limit(show_n)
+    )
+    if needle:
+        stmt = stmt.where(InstalledSoftware.name.ilike(f"%{needle}%"))
+    rows = (await db.execute(stmt)).all()
+    lines = [
+        "### tool:search_software_catalog",
+        f"Запрос ПО: {needle or '(топ по парку)'}. Показано: {len(rows)}.",
+    ]
+    sources: list[RagSource] = [
+        RagSource(
+            kind="corax_tool",
+            label=f"Каталог ПО ({len(rows)})",
+            source_table="installed_software",
+            excerpt=f"q={needle or '*'}; n={len(rows)}",
+        )
+    ]
+    if not rows:
+        lines.append("Совпадений нет.")
+        return _clip_tool_text("\n".join(lines)), sources
+    for soft_name, pc_cnt in rows:
+        lines.append(f"- {soft_name}: {int(pc_cnt)} ПК")
+    # If a specific title dominates, also list a few hostnames.
+    top_name = str(rows[0][0] or "").strip()
+    if top_name and needle and needle.lower() in top_name.lower():
+        hosts = (
+            await db.execute(
+                select(Computer.hostname)
+                .join(InstalledSoftware, InstalledSoftware.computer_id == Computer.id)
+                .where(InstalledSoftware.name == top_name)
+                .order_by(Computer.hostname.asc())
+                .limit(12)
+            )
+        ).scalars().all()
+        if hosts:
+            lines.append(f"Hostname с «{top_name}»: " + ", ".join(h for h in hosts if h))
+    return _clip_tool_text("\n".join(lines)), sources
+
+
+async def tool_get_risk_overview(
+    db: AsyncSession,
+    question: str,
+    *,
+    limit: int | None = None,
+) -> tuple[str, list[RagSource]]:
+    """Live Risk Center overview — health score, categories, top findings."""
+    from app.wikirag_corax import _load_risk_overview
+
+    overview = await _load_risk_overview(db)
+    show_n = max(3, min(int(limit or 12), 25))
+    sources = [
+        RagSource(
+            kind="corax_tool",
+            label="Центр рисков",
+            source_table="risks",
+            excerpt=(question or "")[:160],
+        )
+    ]
+    if overview is None:
+        return "### tool:get_risk_overview\nСнимок рисков недоступен.", sources
+
+    lines = [
+        "### tool:get_risk_overview",
+        (
+            f"Fleet health={overview.fleet_health_score}/100; "
+            f"avg risk={overview.average_risk_score:.1f}; "
+            f"ПК={overview.computers_total} "
+            f"(critical={overview.computers_critical}, high={overview.computers_high}, "
+            f"medium={overview.computers_medium}, healthy={overview.computers_healthy})"
+        ),
+        (
+            f"Антивирус: protected={overview.antivirus_protected}, "
+            f"attention={overview.antivirus_attention}, unknown={overview.antivirus_unknown}"
+        ),
+        (
+            f"Findings open={overview.findings_open}, "
+            f"acked={overview.findings_acknowledged}, ignored={overview.findings_ignored}"
+        ),
+    ]
+    if overview.categories:
+        lines.append("Категории:")
+        for cat in overview.categories[:8]:
+            lines.append(
+                f"- {cat.label}: findings={cat.finding_count}, "
+                f"ПК={cat.affected_computers}, points={cat.risk_points}"
+            )
+    top_pcs = sorted(overview.computers or [], key=lambda c: (-int(c.risk_score), c.hostname or ""))[:show_n]
+    if top_pcs:
+        lines.append(f"Топ ПК по риску (до {show_n}):")
+        for pc in top_pcs:
+            title = ""
+            if pc.top_findings:
+                title = f" · {pc.top_findings[0].title}"
+            lines.append(
+                f"- {pc.hostname}: score={pc.risk_score} ({pc.level}), "
+                f"findings={pc.finding_count}, AV={pc.antivirus_status}{title}"
+            )
+    open_findings = [f for f in (overview.findings or []) if f.status == "open"][:show_n]
+    if open_findings:
+        lines.append("Открытые findings:")
+        for f in open_findings:
+            lines.append(f"- [{f.severity}] {f.hostname}: {f.title} (score={f.score})")
+    return _clip_tool_text("\n".join(lines)), sources
+
+
 async def tool_query_corax(db: AsyncSession, question: str) -> tuple[str, list[RagSource]]:
     data = await _load_snapshot(db)
     focus = classify_wikirag_question(question)
@@ -890,6 +1064,13 @@ async def tool_query_corax(db: AsyncSession, question: str) -> tuple[str, list[R
         parts.append("Детальная выборка — в tool:search_printers.")
         return "\n".join(parts), sources
 
+    if focus == "risks":
+        parts.append(
+            f"Парк: {len(computers)} ПК. Детальный обзор рисков — в tool:get_risk_overview "
+            "(health, категории, findings)."
+        )
+        return "\n".join(parts), sources
+
     # general: short park stats
     parts.append(
         f"Парк: {len(computers)} ПК, тегов={len(data.get('tags') or [])}, "
@@ -913,12 +1094,26 @@ async def run_wikirag_tools(
 
     focus = classify_wikirag_question(q)
     # Для «топ слабых / железо» сначала живой рейтинг CORAX — wiki CSV только как дополнение.
-    if include_corax and focus in {"os_hardware", "network", "tickets", "software", "printers"}:
+    if include_corax and focus in {"os_hardware", "network", "tickets", "software", "printers", "risks"}:
         corax_block, corax_sources = await tool_query_corax(db, q)
         if corax_block:
             pack.tools_used.append("query_corax")
             blocks.append(corax_block)
             pack.sources.extend(corax_sources)
+
+    if include_corax and focus == "software":
+        soft_block, soft_sources = await tool_search_software_catalog(db, q)
+        if soft_block:
+            pack.tools_used.append("search_software_catalog")
+            blocks.append(soft_block)
+            pack.sources.extend(soft_sources)
+
+    if include_corax and focus == "risks":
+        risk_block, risk_sources = await tool_get_risk_overview(db, q)
+        if risk_block:
+            pack.tools_used.append("get_risk_overview")
+            blocks.append(risk_block)
+            pack.sources.extend(risk_sources)
 
     # Focused live selections: keep the model's attention on a filtered subset.
     if include_corax and focus in {"os_hardware", "software", "general"} and needs_live_inventory_tools(q, focus):

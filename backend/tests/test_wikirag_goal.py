@@ -79,6 +79,34 @@ def test_decide_next_action_printers_then_stop():
     assert nxt is None
 
 
+def test_decide_next_action_software_uses_catalog_first():
+    goal = build_goal("где установлен Chrome", focus="software")
+    first = decide_next_action(goal, [], [], iteration=1)
+    assert first is not None
+    assert first.tool == "search_software_catalog"
+
+
+def test_decide_next_action_risks_uses_overview():
+    goal = build_goal("какие риски по парку", focus="risks")
+    first = decide_next_action(goal, [], [], iteration=1)
+    assert first is not None
+    assert first.tool == "get_risk_overview"
+
+
+def test_critique_enough_for_software_catalog():
+    goal = build_goal("Chrome на ПК", focus="software")
+    obs = [
+        AgentObservation(
+            tool="search_software_catalog",
+            summary="ok",
+            facts="### tool:search_software_catalog\n- Google Chrome: 12 ПК",
+            useful=True,
+        )
+    ]
+    ok, _ = critique_enough(goal, obs)
+    assert ok is True
+
+
 def test_scratchpad_contains_goal_observe_facts():
     goal = build_goal("список принтеров", focus="printers")
     obs = [

@@ -1705,10 +1705,13 @@ async def export_index(
 
 
 def _index_settings_out() -> WikiRagIndexSettingsOut:
+    from app.wikirag_agent import WIKIRAG_AGENT_SYSTEM
     from app.wikirag_lm import WIKIRAG_SYSTEM_RAG
 
     configured = get_lm_context_tokens()
     custom = get_system_prompt()
+    # Ask path is the goal-agent by default — expose agent rules as the editable default.
+    default_prompt = WIKIRAG_AGENT_SYSTEM if getattr(settings, "wiki_rag_use_tools", True) else WIKIRAG_SYSTEM_RAG
     return WikiRagIndexSettingsOut(
         auto_index=get_auto_index(),
         embed_model=get_embed_model(),
@@ -1717,8 +1720,8 @@ def _index_settings_out() -> WikiRagIndexSettingsOut:
         llm_servers_configured=llm_servers_configured(),
         lm_context_tokens=configured,
         effective_lm_context_tokens=ollama_num_ctx(),
-        system_prompt=custom or WIKIRAG_SYSTEM_RAG,
-        system_prompt_default=WIKIRAG_SYSTEM_RAG,
+        system_prompt=custom or default_prompt,
+        system_prompt_default=default_prompt,
     )
 
 

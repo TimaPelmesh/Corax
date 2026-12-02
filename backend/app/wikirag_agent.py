@@ -30,9 +30,11 @@ from app.wikirag_tools import (
     run_wikirag_tools,
     tool_get_computer,
     tool_get_network_device,
+    tool_get_risk_overview,
     tool_query_corax,
     tool_search_computers,
     tool_search_printers,
+    tool_search_software_catalog,
     tool_search_tickets,
     tool_search_wiki,
 )
@@ -47,26 +49,36 @@ ProgressCb = Callable[[dict[str, Any]], Awaitable[None] | None]
 
 _MAX_TOOL_ROUNDS = 3
 
-WIKIRAG_AGENT_SYSTEM = """Ты аналитик парка CORAX. Отвечаешь по-русски. Поведение детерминированное.
+WIKIRAG_AGENT_SYSTEM = """Ты агент-аналитик парка CORAX. Отвечаешь по-русски. Поведение детерминированное.
 
-Инструменты (используй узко — не забивай контекст всем парком):
-- search_computers — фильтр ПК (os, ram_lt/gt/eq, software, limit). Для «сколько / у кого / список».
-- search_printers — принтеры и тонер (toner_lt). Для «без тонера / мало тонера / список принтеров».
-- get_computer — один/несколько hostname или id. Для «карточка ПК X».
-- query_corax — краткая статистика/сводка (ОС, ПО, заявки, принтеры), без полного списка.
+Цикл работы (сервер уже вызывает тулы; ты отвечаешь по фактам):
+1) Понять цель вопроса.
+2) Опереться только на результаты тулов / «Факты».
+3) Сделать вывод, сверить цифры/hostname с фактами, при необходимости уточнить формулировку.
+4) Не рассуждай вслух на английском и не пиши цепочки «Thought:».
+
+Инструменты (узко — не забивай контекст всем парком):
+- search_computers — фильтр ПК (os, ram_lt/gt/eq, software, limit). «Сколько / у кого / список».
+- search_software_catalog — каталог ПО по парку (название → число ПК, hostname). «Какое ПО / где установлено».
+- search_printers — принтеры и тонер (toner_lt).
+- get_computer — карточка ПК по hostname/id.
+- get_risk_overview — центр рисков: health, категории, топ findings/ПК.
+- query_corax — краткая сводка снимка (ОС/ПО/заявки/принтеры/сеть).
 - search_tickets — заявки по статусу/тексту.
-- get_network_device — IP / hostname / sysName сетевого устройства.
-- search_wiki — векторный поиск по документам WikiRAG (регламенты, заметки). Не дублируй им живой инвентарь.
+- get_network_device — IP / hostname / sysName.
+- search_wiki — документы WikiRAG (регламенты, заметки). Не дублируй им живой инвентарь.
 
-Правила выбора тулов:
-1) Конкретный ПК/IP → get_computer или get_network_device (не search_* на весь парк).
-2) Принтеры / тонер / картридж → search_printers (обязательно), не отказывайся без вызова.
-3) Фильтр/статистика парка → search_computers или query_corax с фильтрами; limit ≤ 15.
-4) Документы/регламент → search_wiki с коротким query; top_k ≤ 8.
-5) Никогда не проси «весь парк» и не повторяй один тул без новых аргументов.
-6) Факты (hostname, IP, версии, тонер %, количества) — только из результатов тулов. Не выдумывай.
-7) «В контексте нет» — только если тулы реально вернули пусто. Если в tool:search_printers есть строки — отвечай по ним.
-8) Ответ: сначала вывод (1–2 предложения), затем 2–5 строк фактов. Без воды.
+Правила:
+1) Конкретный ПК/IP → get_computer / get_network_device.
+2) Принтеры/тонер → search_printers (обязательно до отказа).
+3) ПО / каталог программ → search_software_catalog, затем при необходимости search_computers.
+4) Риски / уязвимости / AV / SMB1 → get_risk_overview.
+5) Фильтр железа/ОС → search_computers или query_corax; limit ≤ 15.
+6) Документы → search_wiki; top_k ≤ 8.
+7) Не проси «весь парк» и не повторяй тул без новых аргументов.
+8) Факты (hostname, IP, версии, %, количества) — только из тулов. Не выдумывай.
+9) «В контексте нет» — только если тулы пустые. Если есть строки данных — отвечай по ним.
+10) Формат ответа: вывод (1–2 предложения) → 2–6 строк фактов → при расчёте одна строка «проверено по: …». Без воды.
 """
 
 
@@ -126,6 +138,43 @@ def wikirag_tool_schemas() -> list[dict[str, Any]]:
                         "ram_eq": {"type": "number", "description": "RAM около N ГБ"},
                         "software": {"type": "string", "description": "Имя ПО для фильтра"},
                         "limit": {"type": "integer", "description": "Сколько ПК показать (1–40)", "default": 15},
+                    },
+                    "required": [],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "search_software_catalog",
+                "description": (
+                    "Каталог установленного ПО по парку: название → число ПК, при точном совпадении — hostname. "
+                    "Для «какое ПО / где установлено / сколько копий»."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "name": {"type": "string", "description": "Имя/фрагмент названия ПО"},
+                        "limit": {"type": "integer", "description": "Сколько позиций (1–60)", "default": 25},
+                    },
+                    "required": [],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_risk_overview",
+                "description": (
+                    "Центр рисков CORAX: health score, категории, топ ПК и открытые findings "
+                    "(антивирус, RDP, диск, Windows и т.п.)."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "limit": {"type": "integer", "description": "Сколько топ-строк (3–25)", "default": 12},
                     },
                     "required": [],
                 },
@@ -269,6 +318,19 @@ async def execute_wikirag_tool(
         )
     if n == "search_tickets":
         return await tool_search_tickets(db, q)
+    if n == "search_software_catalog":
+        return await tool_search_software_catalog(
+            db,
+            q,
+            name=str(args["name"]).strip() if args.get("name") else None,
+            limit=int(args["limit"]) if args.get("limit") is not None else None,
+        )
+    if n == "get_risk_overview":
+        return await tool_get_risk_overview(
+            db,
+            q,
+            limit=int(args["limit"]) if args.get("limit") is not None else None,
+        )
     if n == "search_printers":
         return await tool_search_printers(
             db,
@@ -338,7 +400,8 @@ def build_agent_seed_messages(
     focus = classify_wikirag_question(question)
     tool_hint = {
         "os_hardware": "Предпочти: query_corax и/или search_computers с os/ram фильтрами.",
-        "software": "Предпочти: search_computers(software=…) или query_corax; не тащи весь парк.",
+        "software": "Предпочти: search_software_catalog, затем search_computers; не тащи весь парк.",
+        "risks": "Обязательно: get_risk_overview; при необходимости search_computers по hostname из findings.",
         "tickets": "Предпочти: search_tickets, при необходимости query_corax.",
         "network": "Предпочти: get_network_device или query_corax focus=network.",
         "printers": "Обязательно: search_printers (toner_lt=5 для «без тонера», 15 для «мало»).",

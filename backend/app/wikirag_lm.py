@@ -18,16 +18,19 @@ from app.wikirag_context_budget import (
 )
 
 ChatMode = Literal["simple", "rag"]
-QuestionFocus = Literal["os_hardware", "software", "tickets", "network", "printers", "general"]
+QuestionFocus = Literal["os_hardware", "software", "tickets", "network", "printers", "risks", "general"]
 
-WIKIRAG_SYSTEM_RAG = """Ты аналитик парка CORAX. Отвечаешь по-русски по блоку «Контекст».
+WIKIRAG_SYSTEM_RAG = """Ты аналитик парка CORAX. Отвечаешь по-русски по блоку «Контекст» и результатам тулов.
+Поведение детерминированное: факты → вывод → короткая проверка.
+
 Правила:
-- Hostname, IP, версии, даты и количества бери только из контекста. Не выдумывай их.
-- Контекст уже отфильтрован тулами (выборка/статистика/карточка). Не проси «весь парк» и не пересказывай лишнее.
-- «Кому ставить», «кого обновить», «одна лицензия», «что приоритетнее» — это расчёт, а не готовая фраза в базе. Сравни факты и назови конкретный выбор. Коротко покажи, что сравнил: ОС, железо, кто уже обновлён.
-- «В контексте нет информации» пиши только если нет самих данных для расчёта: нет ПК, версий или лицензий. Не отказывайся, когда вывод можно посчитать из уже данных цифр.
-- «Подумай», «сам реши», «ты исследователь», «ты следователь» — просьба сделать этот расчёт, а не искать сотрудника с такой должностью.
-- Сначала вывод, затем 2–5 строк расчёта. Без регламентов и без советов, как пополнить базу.
+1) Hostname, IP, версии, даты, %, количества — только из контекста/тулов. Не выдумывай и не «догадывайся».
+2) Контекст уже отфильтрован. Не проси «весь парк» и не пересказывай лишнее.
+3) «Кому ставить / кого обновить / что приоритетнее» — это расчёт по фактам: сравни ОС/железо/версии и назови конкретный выбор.
+4) «В контексте нет» — только если данных реально нет. Если есть строки hostname/%/цифры — отвечай по ним.
+5) «Подумай / сам реши / исследуй» — сделай расчёт и проверку, не ищи должность.
+6) Формат: 1) вывод (1–2 предложения); 2) 2–6 строк фактов; 3) при сомнении — одна строка «проверено по: …».
+7) Без воды, без регламентов «как пополнить базу», без английских рассуждений вслух.
 """
 
 WIKIRAG_OS_GUIDANCE = ""
@@ -60,14 +63,23 @@ def ollama_num_ctx() -> int:
     return best or _AUTO_CTX_FALLBACK
 
 
+def sampling_temperature(*, mode: ChatMode) -> float:
+    """Ask/RAG держим почти жадным; small-talk чуть свободнее."""
+    return 0.05 if mode == "rag" else 0.2
+
+
 def _ollama_options(*, max_tokens: int, mode: ChatMode) -> dict[str, Any]:
     """options для Ollama: без num_ctx модель часто остаётся на 4096 → мусор на больших RAG-промптах."""
-    return {
+    opts: dict[str, Any] = {
         "num_predict": max_tokens,
-        "temperature": 0.2 if mode == "rag" else 0.25,
+        "temperature": sampling_temperature(mode=mode),
+        "top_p": 0.9 if mode == "rag" else 0.95,
         "num_ctx": ollama_num_ctx(),
-        "repeat_penalty": 1.08,
+        "repeat_penalty": 1.05 if mode == "rag" else 1.08,
     }
+    if mode == "rag":
+        opts["seed"] = 42
+    return opts
 
 
 def completion_max_tokens(
@@ -387,6 +399,22 @@ def classify_wikirag_question(question: str) -> QuestionFocus:
         )
     ):
         return "printers"
+    if any(
+        k in low
+        for k in (
+            "риск",
+            "риски",
+            "уязвим",
+            "threat",
+            "security finding",
+            "центр риск",
+            "fleet health",
+            "без антивирус",
+            "rdp открыт",
+            "smb1",
+        )
+    ):
+        return "risks"
     # ПО раньше «установ*», иначе «у кого установлено Chrome» уходит в os_hardware.
     if any(
         k in low
@@ -399,6 +427,8 @@ def classify_wikirag_question(question: str) -> QuestionFocus:
             "установлено",
             "по на",
             "какое по",
+            "каталог по",
+            "состав парка",
             "dr.web",
             "dr web",
             "антивирус",
@@ -991,10 +1021,13 @@ async def lm_studio_chat_raw(
         for attempt in range(4):
             payload: dict[str, Any] = {
                 "messages": attempt_messages,
-                "temperature": 0.25 if mode == "rag" else 0.3,
+                "temperature": sampling_temperature(mode=mode),
+                "top_p": 0.9 if mode == "rag" else 0.95,
                 "max_tokens": max_tokens,
                 "stream": False,
             }
+            if mode == "rag":
+                payload["seed"] = 42
             if provider == "ollama":
                 payload["options"] = _ollama_options(max_tokens=max_tokens, mode=mode)
             if picked_model:
@@ -1235,10 +1268,13 @@ async def lm_studio_chat_stream(
 
     payload: dict[str, Any] = {
         "messages": messages,
-        "temperature": 0.25 if mode == "rag" else 0.3,
+        "temperature": sampling_temperature(mode=mode),
+        "top_p": 0.9 if mode == "rag" else 0.95,
         "max_tokens": max_tokens,
         "stream": True,
     }
+    if mode == "rag":
+        payload["seed"] = 42
     if provider == "ollama":
         # Без num_ctx Ollama часто сидит на 4096, а CORAX шлёт большой RAG — ответ превращается в кашу.
         payload["options"] = _ollama_options(max_tokens=max_tokens, mode=mode)
