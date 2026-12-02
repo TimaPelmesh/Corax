@@ -1143,9 +1143,9 @@ export function ServiceRequestsPage() {
       const assigneeTotal = statsAssigneeDetail.reduce((s, r) => s + r.count, 0)
       const assigneeTable =
         assigneeRows.length > 0
-          ? `<section class="sec">
+          ? `<section class="sec" style="margin-top:12px">
         <h2>${escapeHtml(t('requests.stats.assigneeBoard'))}</h2>
-        <table class="tbl">
+        <div class="panel"><table class="tbl">
           <thead><tr>
             <th>${escapeHtml(t('requests.stats.assigneeName'))}</th>
             <th class="num">${escapeHtml(t('requests.stats.assigneeTickets'))}</th>
@@ -1161,7 +1161,7 @@ export function ServiceRequestsPage() {
               return `<tr><td>${escapeHtml(r.name)}</td><td class="num">${r.count}</td><td class="num">${pct}%</td><td class="num">${r.done}</td><td class="num">${r.active}</td><td class="num">${escapeHtml(avg)}</td></tr>`
             })
             .join('')}</tbody>
-        </table>
+        </table></div>
       </section>`
           : ''
       const chartHtml =
@@ -1170,7 +1170,7 @@ export function ServiceRequestsPage() {
           : `<p class="muted">${escapeHtml(t('requests.stats.pdfChartMissing'))}</p>`
       const narrativeHtml =
         execIncludeNarrative && statsKpi.total > 0
-          ? `<ul class="narrative">${narrative.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>`
+          ? `<div class="narrative"><p>${narrative.map((n) => escapeHtml(n)).join(' ')}</p></div>`
           : ''
       const audienceLine = execReportAudience.trim() ? escapeHtml(execReportAudience.trim()) : ''
       const authorLine = execReportAuthor.trim()
@@ -1190,12 +1190,12 @@ export function ServiceRequestsPage() {
       const asgShare = topAsg && assigneeTotal > 0 ? Math.round((topAsg.count / assigneeTotal) * 100) : 0
       const trendRows = statsSeries.items.slice(-12)
       const trendTable = trendRows.length
-        ? `<table class="tbl compact">
+        ? `<div class="panel"><table class="tbl compact">
         <thead><tr><th>${escapeHtml(t('requests.stats.pdfColPeriod'))}</th><th class="num">${escapeHtml(t('requests.stats.pdfColCount'))}</th></tr></thead>
         <tbody>${trendRows
           .map((row) => `<tr><td>${escapeHtml(row.key)}</td><td class="num">${row.total}</td></tr>`)
           .join('')}</tbody>
-      </table>`
+      </table></div>`
         : ''
       const mixSecond = [categoryDonut, requesterDonut].filter(Boolean).join('')
       const peopleBlock = `${assigneeBars ? `<section class="sec">${assigneeBars}</section>` : ''}${assigneeTable}`
@@ -1206,57 +1206,126 @@ export function ServiceRequestsPage() {
     <meta charset="utf-8" />
     <title>${escapeHtml(title)}</title>
     <style>
-      @page { size: A4 portrait; margin: 10mm 10mm 12mm; }
+      @page { size: A4 portrait; margin: 12mm 12mm 14mm; }
       * { box-sizing: border-box; }
-      body { margin: 0; font-family: "Onest", "Segoe UI", Arial, sans-serif; color: #0f172a; background: #fff; }
-      .sheet { min-height: 268mm; page-break-after: always; break-after: page; padding-bottom: 6mm; }
+      body {
+        margin: 0;
+        color: #0f172a;
+        background: #fff;
+        font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .sheet { min-height: 262mm; page-break-after: always; break-after: page; }
       .sheet:last-child { page-break-after: auto; break-after: auto; }
-      .cover { background: #0f172a; color: #f8fafc; padding: 16px 18px 14px; border-radius: 6px; }
-      .cover-top { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
-      .brand-mark { font-size: 11px; letter-spacing: 0.38em; font-weight: 700; }
-      .cover-date { font-size: 10px; color: #94a3b8; }
-      .cover h1 { margin: 8px 0 0; font-size: 22px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.15; color: #fff; }
-      .kind { margin: 4px 0 0; font-size: 11px; color: #93c5fd; letter-spacing: 0.04em; }
-      .dates { margin: 8px 0 0; font-size: 14px; font-weight: 600; letter-spacing: -0.02em; }
-      .meta { margin: 6px 0 0; font-size: 11px; color: #cbd5e1; line-height: 1.5; }
-      .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
-      .kpi { border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 10px; }
-      .kpi .value { font-size: 20px; font-weight: 650; letter-spacing: -0.04em; line-height: 1; }
-      .kpi .label { margin-top: 4px; font-size: 10px; color: #64748b; }
-      .kpi .sub { margin-top: 2px; font-size: 9.5px; color: #94a3b8; }
-      .page-title { margin: 0 0 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #1e3a5f; }
-      .sec h2, .chart-card h2 { margin: 0 0 8px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #1e3a5f; }
-      .narrative { margin: 10px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.5; color: #334155; }
-      .narrative li + li { margin-top: 3px; }
-      .pair { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 12px; align-items: start; margin-top: 10px; }
-      .chart img { width: 100%; max-height: 86mm; object-fit: contain; display: block; border: 1px solid #e2e8f0; border-radius: 6px; }
-      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
-      .chart-card { border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px; page-break-inside: avoid; }
-      .donut-row { display: flex; align-items: center; gap: 10px; }
+      .cover {
+        position: relative;
+        overflow: hidden;
+        border-radius: 18px;
+        padding: 22px 24px 20px;
+        color: #f8fafc;
+        background:
+          radial-gradient(120% 90% at 100% 0%, rgba(96,165,250,0.28), transparent 48%),
+          linear-gradient(145deg, #0b1220 0%, #13233f 55%, #0f172a 100%);
+      }
+      .cover::after {
+        content: "";
+        position: absolute;
+        right: -18px; bottom: -28px;
+        width: 150px; height: 150px;
+        border-radius: 999px;
+        border: 18px solid rgba(148,163,184,0.12);
+      }
+      .cover-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+      .brand-mark {
+        display: inline-flex; align-items: center; gap: 8px;
+        font-size: 11px; letter-spacing: 0.34em; font-weight: 700;
+      }
+      .brand-dot { width: 8px; height: 8px; border-radius: 999px; background: #60a5fa; box-shadow: 0 0 0 4px rgba(96,165,250,0.18); }
+      .cover-date { font-size: 10.5px; color: #94a3b8; }
+      .cover h1 {
+        margin: 14px 0 0; max-width: 92%;
+        font-size: 26px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.12; color: #fff;
+      }
+      .kind { margin: 8px 0 0; font-size: 11px; color: #93c5fd; letter-spacing: 0.08em; text-transform: uppercase; }
+      .dates { margin: 12px 0 0; font-size: 15px; font-weight: 650; letter-spacing: -0.02em; }
+      .meta { margin: 8px 0 0; font-size: 11px; color: #cbd5e1; line-height: 1.55; }
+      .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 16px; }
+      .kpi {
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 12px 12px 11px;
+        background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+        box-shadow: 0 1px 0 rgba(15,23,42,0.03);
+      }
+      .kpi.accent { border-color: #bfdbfe; background: linear-gradient(180deg, #eff6ff 0%, #ffffff 72%); }
+      .kpi.warn { border-color: #fed7aa; background: linear-gradient(180deg, #fff7ed 0%, #ffffff 72%); }
+      .kpi .value { font-size: 22px; font-weight: 720; letter-spacing: -0.045em; line-height: 1; color: #0f172a; }
+      .kpi .label { margin-top: 6px; font-size: 10.5px; color: #64748b; font-weight: 600; }
+      .kpi .sub { margin-top: 3px; font-size: 9.5px; color: #94a3b8; }
+      .page-title {
+        margin: 0 0 12px; padding-bottom: 6px;
+        font-size: 11px; font-weight: 750; letter-spacing: 0.12em; text-transform: uppercase; color: #1e3a5f;
+        border-bottom: 1px solid #e2e8f0;
+      }
+      .sec h2, .chart-card h2 {
+        margin: 0 0 10px;
+        font-size: 11px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: #1e3a5f;
+      }
+      .narrative {
+        margin: 14px 0 0; padding: 12px 14px;
+        border-radius: 14px; border: 1px solid #e2e8f0; background: #f8fafc;
+        font-size: 12.5px; line-height: 1.55; color: #334155;
+      }
+      .narrative p { margin: 0; }
+      .pair { display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 14px; align-items: start; margin-top: 4px; }
+      .chart img {
+        width: 100%; max-height: 88mm; object-fit: contain; display: block;
+        border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; padding: 6px;
+      }
+      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+      .chart-card {
+        border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px;
+        background: #fff; page-break-inside: avoid;
+        box-shadow: 0 1px 0 rgba(15,23,42,0.03);
+      }
+      .donut-row { display: flex; align-items: center; gap: 12px; }
       .legend { flex: 1; min-width: 0; }
-      .leg { display: flex; align-items: center; gap: 6px; font-size: 10.5px; margin: 0 0 4px; }
-      .dot { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+      .leg { display: flex; align-items: center; gap: 7px; font-size: 10.5px; margin: 0 0 5px; }
+      .dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
       .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .nmr { color: #64748b; white-space: nowrap; }
-      .row { margin: 0 0 6px; }
+      .nmr { color: #64748b; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .row { margin: 0 0 7px; }
       .row-top { display: flex; justify-content: space-between; gap: 12px; font-size: 11px; }
-      .row-top span:last-child { color: #64748b; white-space: nowrap; }
-      .bar { margin-top: 3px; height: 5px; background: #f1f5f9; border-radius: 99px; overflow: hidden; }
+      .row-top span:last-child { color: #64748b; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .bar { margin-top: 4px; height: 6px; background: #f1f5f9; border-radius: 99px; overflow: hidden; }
       .bar i { display: block; height: 100%; border-radius: 99px; }
-      .tbl { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 10px; }
-      .tbl.compact { font-size: 10.5px; margin-top: 0; }
-      .tbl th { text-align: left; font-size: 9.5px; letter-spacing: 0.04em; text-transform: uppercase; color: #64748b; border-bottom: 1.5px solid #0f172a; padding: 5px 6px; }
-      .tbl td { border-bottom: 1px solid #e2e8f0; padding: 5px 6px; }
+      .panel {
+        margin-top: 14px; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden;
+        background: #fff;
+      }
+      .tbl { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; }
+      .tbl.compact { font-size: 10.5px; }
+      .tbl th {
+        text-align: left; font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase;
+        color: #64748b; background: #f8fafc; border-bottom: 1px solid #e2e8f0; padding: 8px 10px;
+      }
+      .tbl td { border-bottom: 1px solid #eef2f7; padding: 8px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .tbl tr:last-child td { border-bottom: 0; }
       .tbl .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .muted { color: #64748b; font-size: 12px; }
-      .foot { margin-top: 14px; font-size: 9.5px; color: #94a3b8; letter-spacing: 0.22em; text-transform: uppercase; }
+      .foot {
+        margin-top: 18px; padding-top: 10px; border-top: 1px solid #e2e8f0;
+        display: flex; justify-content: space-between; gap: 12px;
+        font-size: 9.5px; color: #94a3b8; letter-spacing: 0.18em; text-transform: uppercase;
+      }
     </style>
   </head>
   <body>
     <section class="sheet">
       <header class="cover">
         <div class="cover-top">
-          <div class="brand-mark">CORAX</div>
+          <div class="brand-mark"><span class="brand-dot"></span>CORAX</div>
           <div class="cover-date">${escapeHtml(nowText)}</div>
         </div>
         <h1>${escapeHtml(title)}</h1>
@@ -1270,27 +1339,28 @@ export function ServiceRequestsPage() {
         </div>
       </header>
       <div class="kpis">
-        <div class="kpi"><div class="value">${statsKpi.total}</div><div class="label">${escapeHtml(t('requests.stats.inPeriod'))}</div></div>
+        <div class="kpi accent"><div class="value">${statsKpi.total}</div><div class="label">${escapeHtml(t('requests.stats.inPeriod'))}</div></div>
         <div class="kpi"><div class="value">${statsKpi.done}</div><div class="label">${escapeHtml(t('requests.stats.done'))}</div><div class="sub">${escapeHtml(t('requests.stats.pdfOfAll', { pct: statsKpi.completionRate }))}</div></div>
         <div class="kpi"><div class="value">${statsKpi.cancelled}</div><div class="label">${escapeHtml(t('requests.stats.cancelled'))}</div></div>
         <div class="kpi"><div class="value">${statsKpi.active}</div><div class="label">${escapeHtml(t('requests.stats.active'))}</div></div>
-        <div class="kpi"><div class="value">${statsKpi.overdue}</div><div class="label">${escapeHtml(t('requests.stats.overdue'))}</div><div class="sub">${escapeHtml(t('requests.stats.pdfOfAll', { pct: statsKpi.overdueRate }))}</div></div>
+        <div class="kpi warn"><div class="value">${statsKpi.overdue}</div><div class="label">${escapeHtml(t('requests.stats.overdue'))}</div><div class="sub">${escapeHtml(t('requests.stats.pdfOfAll', { pct: statsKpi.overdueRate }))}</div></div>
         <div class="kpi"><div class="value">${escapeHtml(avgText)}</div><div class="label">${escapeHtml(t('requests.stats.avgClose'))}</div></div>
         <div class="kpi"><div class="value">${statsKpi.slaHitRate}%</div><div class="label">${escapeHtml(t('requests.stats.slaHit'))}</div></div>
         <div class="kpi"><div class="value">${escapeHtml(perDay)}</div><div class="label">${escapeHtml(t('requests.stats.pdfTicketsPerDay'))}</div></div>
       </div>
       ${narrativeHtml}
-      <h2 class="page-title" style="margin-top:14px">${escapeHtml(t('requests.stats.pdfBusinessLead'))}</h2>
-      <table class="tbl">
-        <thead><tr><th>${escapeHtml(t('requests.stats.pdfBusinessLead'))}</th><th class="num">${escapeHtml(t('requests.stats.pdfColCount'))}</th></tr></thead>
-        <tbody>
-          <tr><td>${escapeHtml(t('requests.stats.pdfDaysInPeriod'))}</td><td class="num">${daySpan}</td></tr>
-          <tr><td>${escapeHtml(t('requests.stats.pdfOpenCount'))}</td><td class="num">${openN}</td></tr>
-          <tr><td>${escapeHtml(t('requests.stats.pdfInProgressCount'))}</td><td class="num">${progN}</td></tr>
-          <tr><td>${escapeHtml(t('requests.stats.pdfHighPriority'))}</td><td class="num">${highN} · ${highRate}%</td></tr>
-          <tr><td>${escapeHtml(t('requests.stats.pdfConcentration'))}</td><td class="num">${asgShare}%</td></tr>
-        </tbody>
-      </table>
+      <div class="panel" style="margin-top:16px">
+        <table class="tbl">
+          <thead><tr><th>${escapeHtml(t('requests.stats.pdfBusinessLead'))}</th><th class="num">${escapeHtml(t('requests.stats.pdfColCount'))}</th></tr></thead>
+          <tbody>
+            <tr><td>${escapeHtml(t('requests.stats.pdfDaysInPeriod'))}</td><td class="num">${daySpan}</td></tr>
+            <tr><td>${escapeHtml(t('requests.stats.pdfOpenCount'))}</td><td class="num">${openN}</td></tr>
+            <tr><td>${escapeHtml(t('requests.stats.pdfInProgressCount'))}</td><td class="num">${progN}</td></tr>
+            <tr><td>${escapeHtml(t('requests.stats.pdfHighPriority'))}</td><td class="num">${highN} · ${highRate}%</td></tr>
+            <tr><td>${escapeHtml(t('requests.stats.pdfConcentration'))}</td><td class="num">${asgShare}%</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
     <section class="sheet">
       <h2 class="page-title">${escapeHtml(t('requests.stats.pdfPageDynamics'))}</h2>
@@ -1306,9 +1376,9 @@ export function ServiceRequestsPage() {
     <section class="sheet">
       <h2 class="page-title">${escapeHtml(t('requests.stats.pdfPageMix'))}</h2>
       ${mixSecond ? `<section class="grid2">${mixSecond}</section>` : ''}
-      <h2 class="page-title" style="margin-top:16px">${escapeHtml(t('requests.stats.pdfPagePeople'))}</h2>
+      <h2 class="page-title" style="margin-top:18px">${escapeHtml(t('requests.stats.pdfPagePeople'))}</h2>
       ${peopleBlock}
-      <div class="foot">Corax</div>
+      <div class="foot"><span>Corax</span><span>${escapeHtml(nowText)}</span></div>
     </section>
   </body>
 </html>`
@@ -2613,10 +2683,10 @@ export function ServiceRequestsPage() {
 
         {tab === 'stats' ? (
           <div className="mx-auto flex w-full min-w-0 flex-col gap-5 lg:col-span-12">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between print:hidden">
+            <div className="flex flex-col gap-4 print:hidden">
               <div className="min-w-0">
                 {statsFrom.trim() || statsTo.trim() ? (
-                  <p className="text-[13px] font-semibold text-[var(--color-fg-subtle)]">
+                  <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--color-fg-subtle)]">
                     {statsPeriodLabel}
                   </p>
                 ) : null}
@@ -2627,220 +2697,241 @@ export function ServiceRequestsPage() {
                   {t('requests.stats.loadedHint', { count: rows.length })}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void downloadExecutivePdf()}
-                  className="rounded-xl bg-[var(--color-primary)] px-3.5 py-2 text-sm font-semibold text-white shadow-sm"
-                  title={t('requests.stats.presentationPdfTitle')}
-                >
-                  {t('requests.stats.presentationPdf')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-2 text-sm font-medium hover:bg-[var(--color-bg-muted)]"
-                >
-                  {t('requests.database.printPdf')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void downloadPdf()}
-                  className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-2 text-sm font-medium hover:bg-[var(--color-bg-muted)]"
-                  title={t('requests.stats.tablePdfTitle')}
-                >
-                  {t('requests.stats.tablePdf')}
-                </button>
-              </div>
-            </div>
 
-            <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 print:hidden sm:p-5">
-              <div className="mb-4 text-[13px] font-semibold text-[var(--color-fg-subtle)]">
-                {t('requests.stats.filters')}
-              </div>
-              <div className="grid gap-4 lg:grid-cols-12">
-                <label className="block lg:col-span-4">
-                  <span className="mb-1.5 block text-xs text-[var(--color-fg-muted)]">{t('requests.stats.period')}</span>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="date"
-                      value={statsFrom}
-                      onChange={(e) => setStatsFrom(e.target.value)}
-                      className="min-w-0 flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-sm"
-                      title={t('requests.stats.from')}
-                    />
-                    <span className="text-[var(--color-fg-subtle)]">—</span>
-                    <input
-                      type="date"
-                      value={statsTo}
-                      onChange={(e) => setStatsTo(e.target.value)}
-                      className="min-w-0 flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-sm"
-                      title={t('requests.stats.to')}
-                    />
+              <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
+                <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:p-5">
+                  <div className="mb-3 text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--color-fg-subtle)]">
+                    {t('requests.stats.filters')}
                   </div>
-                </label>
-                <div className="lg:col-span-4">
-                  <div className="mb-1.5 text-xs text-[var(--color-fg-muted)]">{t('requests.stats.basis')}</div>
-                  <div className="flex rounded-lg bg-[var(--color-bg-muted)] p-0.5">
-                    {(
-                      [
-                        ['opened', t('requests.stats.basisOpened')],
-                        ['last_change', t('requests.stats.basisLastChange')],
-                        ['closed', t('requests.stats.basisClosed')],
-                      ] as const
-                    ).map(([id, label]) => (
+                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    <label className="block md:col-span-2 xl:col-span-1">
+                      <span className="mb-1.5 block text-xs text-[var(--color-fg-muted)]">{t('requests.stats.period')}</span>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="date"
+                          value={statsFrom}
+                          onChange={(e) => setStatsFrom(e.target.value)}
+                          className="min-w-0 flex-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-sm"
+                          title={t('requests.stats.from')}
+                        />
+                        <span className="text-[var(--color-fg-subtle)]">—</span>
+                        <input
+                          type="date"
+                          value={statsTo}
+                          onChange={(e) => setStatsTo(e.target.value)}
+                          className="min-w-0 flex-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-sm"
+                          title={t('requests.stats.to')}
+                        />
+                      </div>
+                    </label>
+                    <div>
+                      <div className="mb-1.5 text-xs text-[var(--color-fg-muted)]">{t('requests.stats.basis')}</div>
+                      <div className="flex rounded-xl bg-[var(--color-bg-muted)] p-1">
+                        {(
+                          [
+                            ['opened', t('requests.stats.basisOpened')],
+                            ['last_change', t('requests.stats.basisLastChange')],
+                            ['closed', t('requests.stats.basisClosed')],
+                          ] as const
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setStatsBasis(id)}
+                            className={`min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
+                              statsBasis === id
+                                ? 'bg-[var(--color-surface)] text-[var(--color-fg)] shadow-sm'
+                                : 'text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="mb-1.5 text-xs text-[var(--color-fg-muted)]">{t('requests.stats.grouping')}</div>
+                      <div className="flex rounded-xl bg-[var(--color-bg-muted)] p-1">
+                        {(
+                          [
+                            ['day', t('requests.stats.groupDay')],
+                            ['week', t('requests.stats.groupWeek')],
+                          ] as const
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setStatsGroup(id)}
+                            className={`min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
+                              statsGroup === id
+                                ? 'bg-[var(--color-surface)] text-[var(--color-fg)] shadow-sm'
+                                : 'text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="mb-1.5 text-xs text-[var(--color-fg-muted)]">{t('requests.stats.chart')}</div>
+                      <div className="flex rounded-xl bg-[var(--color-bg-muted)] p-1">
+                        {(
+                          [
+                            ['total', t('requests.stats.chartTotal')],
+                            ['status', t('requests.stats.chartStatus')],
+                          ] as const
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setStatsChartMode(id)}
+                            className={`min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
+                              statsChartMode === id
+                                ? 'bg-[var(--color-surface)] text-[var(--color-fg)] shadow-sm'
+                                : 'text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-end gap-2 md:col-span-2">
                       <button
-                        key={id}
                         type="button"
-                        onClick={() => setStatsBasis(id)}
-                        className={`min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-xs font-medium transition ${
-                          statsBasis === id
-                            ? 'bg-[var(--color-surface)] text-[var(--color-fg)] shadow-sm'
-                            : 'text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
+                        onClick={() => setStatsOnlyWithPlanned((v) => !v)}
+                        className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                          statsOnlyWithPlanned
+                            ? 'bg-[var(--color-fg)] text-[var(--color-surface)]'
+                            : 'bg-[var(--color-bg-muted)] text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
                         }`}
                       >
-                        {label}
+                        {t('requests.stats.onlyWithDeadline')}
                       </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="lg:col-span-4">
-                  <div className="mb-1.5 text-xs text-[var(--color-fg-muted)]">{t('requests.stats.grouping')}</div>
-                  <div className="flex rounded-lg bg-[var(--color-bg-muted)] p-0.5">
-                    {(
-                      [
-                        ['day', t('requests.stats.groupDay')],
-                        ['week', t('requests.stats.groupWeek')],
-                      ] as const
-                    ).map(([id, label]) => (
                       <button
-                        key={id}
                         type="button"
-                        onClick={() => setStatsGroup(id)}
-                        className={`min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-xs font-medium transition ${
-                          statsGroup === id
-                            ? 'bg-[var(--color-surface)] text-[var(--color-fg)] shadow-sm'
-                            : 'text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
+                        onClick={() => setStatsOnlyOverdue((v) => !v)}
+                        className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                          statsOnlyOverdue
+                            ? 'bg-[var(--color-fg)] text-[var(--color-surface)]'
+                            : 'bg-[var(--color-bg-muted)] text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
                         }`}
                       >
-                        {label}
+                        {t('requests.stats.overdueOnly')}
                       </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="lg:col-span-4">
-                  <div className="mb-1.5 text-xs text-[var(--color-fg-muted)]">{t('requests.stats.chart')}</div>
-                  <div className="flex rounded-lg bg-[var(--color-bg-muted)] p-0.5">
-                    {(
-                      [
-                        ['total', t('requests.stats.chartTotal')],
-                        ['status', t('requests.stats.chartStatus')],
-                      ] as const
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setStatsChartMode(id)}
-                        className={`min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-xs font-medium transition ${
-                          statsChartMode === id
-                            ? 'bg-[var(--color-surface)] text-[var(--color-fg)] shadow-sm'
-                            : 'text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-end gap-2 lg:col-span-8">
-                  <button
-                    type="button"
-                    onClick={() => setStatsOnlyWithPlanned((v) => !v)}
-                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                      statsOnlyWithPlanned
-                        ? 'bg-[var(--color-fg)] text-[var(--color-surface)]'
-                        : 'bg-[var(--color-bg-muted)] text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
-                    }`}
-                  >
-                    {t('requests.stats.onlyWithDeadline')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStatsOnlyOverdue((v) => !v)}
-                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                      statsOnlyOverdue
-                        ? 'bg-[var(--color-fg)] text-[var(--color-surface)]'
-                        : 'bg-[var(--color-bg-muted)] text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
-                    }`}
-                  >
-                    {t('requests.stats.overdueOnly')}
-                  </button>
-                  <label className="ml-auto flex items-center gap-2 text-xs text-[var(--color-fg-muted)]">
-                    {t('requests.stats.topN')}
-                    <select
-                      value={String(statsTopN)}
-                      onChange={(e) => setStatsTopN(Math.max(5, Math.min(15, Number(e.target.value) || 8)))}
-                      className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1.5 text-sm text-[var(--color-fg)]"
-                    >
-                      <option value="6">6</option>
-                      <option value="8">8</option>
-                      <option value="10">10</option>
-                      <option value="12">12</option>
-                      <option value="15">15</option>
-                    </select>
-                  </label>
-                </div>
-              </div>
-              <details className="group mt-4 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-                <summary className="cursor-pointer list-none px-3.5 py-3 text-[13px] font-semibold text-[var(--color-fg)] select-none [&::-webkit-details-marker]:hidden">
-                  <span className="flex min-h-8 items-center justify-between gap-3">
-                    <span>{t('requests.stats.pdfOptionsToggle')}</span>
-                    <span
-                      aria-hidden
-                      className="text-[var(--color-fg-subtle)] transition-transform duration-150 group-open:rotate-180"
-                    >
-                      <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-                        <path d="M5 7.5 10 12.5 15 7.5" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </span>
-                  </span>
-                </summary>
-                <div className="grid gap-3 border-t border-[var(--color-border)] px-3.5 py-3 sm:grid-cols-2">
-                  <label className="block text-sm sm:col-span-2">
-                    <span className="mb-1 block text-xs text-[var(--color-fg-subtle)]">{t('requests.stats.reportName')}</span>
-                    <input type="text" value={execReportTitle} onChange={(e) => setExecReportTitle(e.target.value)} className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-sm" />
-                  </label>
-                  <label className="block text-sm">
-                    <span className="mb-1 block text-xs text-[var(--color-fg-subtle)]">{t('requests.stats.audience')}</span>
-                    <input type="text" value={execReportAudience} onChange={(e) => setExecReportAudience(e.target.value)} className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-sm" />
-                  </label>
-                  <label className="block text-sm">
-                    <span className="mb-1 block text-xs text-[var(--color-fg-subtle)]">{t('requests.stats.author')}</span>
-                    <input
-                      type="text"
-                      value={execReportAuthor}
-                      onChange={(e) => setExecReportAuthor(e.target.value)}
-                      placeholder={user?.full_name || user?.username || t('requests.stats.authorPlaceholder')}
-                      className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-sm"
-                    />
-                  </label>
-                  <div className="flex flex-wrap gap-2 sm:col-span-2">
-                    {(
-                      [
-                        [execIncludeNarrative, setExecIncludeNarrative, t('requests.stats.includeNarrative')],
-                        [execIncludeChart, setExecIncludeChart, t('requests.stats.includeChart')],
-                        [execIncludeDistributions, setExecIncludeDistributions, t('requests.stats.includeDistributions')],
-                        [execIncludeAssigneeLoad, setExecIncludeAssigneeLoad, t('requests.stats.includeAssigneeLoad')],
-                      ] as const
-                    ).map(([checked, setChecked, label], i) => (
-                      <label key={i} className="inline-flex items-center gap-2 rounded-full bg-[var(--color-bg-muted)] px-3 py-1 text-xs text-[var(--color-fg)]">
-                        <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
-                        {label}
+                      <label className="ml-auto flex items-center gap-2 text-xs text-[var(--color-fg-muted)]">
+                        {t('requests.stats.topN')}
+                        <select
+                          value={String(statsTopN)}
+                          onChange={(e) => setStatsTopN(Math.max(5, Math.min(15, Number(e.target.value) || 8)))}
+                          className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] px-2.5 py-1.5 text-sm text-[var(--color-fg)]"
+                        >
+                          <option value="6">6</option>
+                          <option value="8">8</option>
+                          <option value="10">10</option>
+                          <option value="12">12</option>
+                          <option value="15">15</option>
+                        </select>
                       </label>
-                    ))}
+                    </div>
                   </div>
                 </div>
-              </details>
+
+                <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:p-5">
+                  <div className="mb-3 text-[12px] font-semibold uppercase tracking-[0.08em] text-[var(--color-fg-subtle)]">
+                    {t('requests.stats.exportLabel')}
+                  </div>
+                  <div className="grid gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void downloadExecutivePdf()}
+                      className="rounded-xl bg-[var(--color-primary)] px-3.5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[var(--color-primary-hover)]"
+                      title={t('requests.stats.presentationPdfTitle')}
+                    >
+                      {t('requests.stats.presentationPdf')}
+                    </button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-[12px] font-medium hover:bg-[var(--color-bg-muted)]"
+                        title={t('requests.stats.printTitle')}
+                      >
+                        {t('requests.database.printPdf')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void downloadPdf()}
+                        disabled={pdfBusy}
+                        className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-[12px] font-medium hover:bg-[var(--color-bg-muted)] disabled:opacity-50"
+                        title={t('requests.stats.tablePdfTitle')}
+                      >
+                        {pdfBusy ? 'PDF…' : t('requests.stats.tablePdf')}
+                      </button>
+                    </div>
+                  </div>
+
+                  <details className="group mt-4 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)]/40">
+                    <summary className="cursor-pointer list-none px-3.5 py-2.5 text-[12.5px] font-semibold text-[var(--color-fg)] select-none [&::-webkit-details-marker]:hidden">
+                      <span className="flex min-h-7 items-center justify-between gap-3">
+                        <span>{t('requests.stats.pdfOptionsToggle')}</span>
+                        <span
+                          aria-hidden
+                          className="text-[var(--color-fg-subtle)] transition-transform duration-150 group-open:rotate-180"
+                        >
+                          <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+                            <path d="M5 7.5 10 12.5 15 7.5" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        </span>
+                      </span>
+                    </summary>
+                    <div className="grid gap-3 border-t border-[var(--color-border)] px-3.5 py-3">
+                      <label className="block text-sm">
+                        <span className="mb-1 block text-xs text-[var(--color-fg-subtle)]">{t('requests.stats.reportName')}</span>
+                        <input type="text" value={execReportTitle} onChange={(e) => setExecReportTitle(e.target.value)} className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm" />
+                      </label>
+                      <label className="block text-sm">
+                        <span className="mb-1 block text-xs text-[var(--color-fg-subtle)]">{t('requests.stats.audience')}</span>
+                        <input type="text" value={execReportAudience} onChange={(e) => setExecReportAudience(e.target.value)} className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm" />
+                      </label>
+                      <label className="block text-sm">
+                        <span className="mb-1 block text-xs text-[var(--color-fg-subtle)]">{t('requests.stats.author')}</span>
+                        <input
+                          type="text"
+                          value={execReportAuthor}
+                          onChange={(e) => setExecReportAuthor(e.target.value)}
+                          placeholder={user?.full_name || user?.username || t('requests.stats.authorPlaceholder')}
+                          className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm"
+                        />
+                      </label>
+                      <div className="grid grid-cols-1 gap-1.5">
+                        {(
+                          [
+                            [execIncludeNarrative, setExecIncludeNarrative, t('requests.stats.includeNarrative')],
+                            [execIncludeChart, setExecIncludeChart, t('requests.stats.includeChart')],
+                            [execIncludeDistributions, setExecIncludeDistributions, t('requests.stats.includeDistributions')],
+                            [execIncludeAssigneeLoad, setExecIncludeAssigneeLoad, t('requests.stats.includeAssigneeLoad')],
+                          ] as const
+                        ).map(([checked, setChecked, label], i) => (
+                          <label
+                            key={i}
+                            className="inline-flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-[12px] text-[var(--color-fg)] hover:bg-[var(--color-bg-muted)]"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => setChecked(e.target.checked)}
+                              className="rounded border-[var(--color-border)]"
+                            />
+                            {label}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  </details>
+                </div>
+              </div>
             </div>
 
             <div className="grid gap-4 lg:grid-cols-12">

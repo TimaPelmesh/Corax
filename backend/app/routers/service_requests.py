@@ -596,6 +596,7 @@ async def export_pdf(
 
     pdf = FPDF(orientation="L", unit="mm", format="A4")
     pdf.set_auto_page_break(auto=True, margin=10)
+    pdf.set_margins(8, 10, 8)
     pdf.add_page()
 
     font_loaded = _load_pdf_font(pdf)
@@ -608,10 +609,33 @@ async def export_pdf(
     pdf.ln(2)
 
     headers = ["ID", "Title", "Status", "Last change", "Requester", "Opened", "Priority", "Category"]
-    col_w = [16, 95, 22, 30, 40, 26, 22, 55]
+    # Keep the table inside the printable width (A4 landscape − margins).
+    usable = float(getattr(pdf, "epw", 0) or (297.0 - 16.0))
+    weights = [14, 88, 22, 28, 36, 24, 20, 49]
+    weight_sum = float(sum(weights))
+    col_w = [round(usable * (w / weight_sum), 2) for w in weights]
+    drift = round(usable - sum(col_w), 2)
+    if col_w:
+        col_w[-1] = round(col_w[-1] + drift, 2)
+
+    def _fit(text: str, width: float) -> str:
+        raw = str(text or "").replace("\n", " ").strip()
+        if not font_loaded:
+            raw = raw.encode("ascii", "ignore").decode("ascii")
+        if not raw:
+            return ""
+        pad = 1.4
+        if pdf.get_string_width(raw) <= max(1.0, width - pad):
+            return raw
+        ell = "…" if font_loaded else "..."
+        out = raw
+        while out and pdf.get_string_width(out + ell) > max(1.0, width - pad):
+            out = out[:-1]
+        return (out + ell) if out else ell
+
     pdf.set_font("UI" if font_loaded else "Helvetica", style="B", size=9)
     for h, w in zip(headers, col_w):
-        pdf.cell(w, 7, h, border=1)
+        pdf.cell(w, 7, _fit(h, w), border=1)
     pdf.ln()
 
     pdf.set_font("UI" if font_loaded else "Helvetica", size=8)
@@ -619,21 +643,15 @@ async def export_pdf(
         display_id = str(t.ticket_no) if t.ticket_no is not None else str(t.id)
         last_change_txt = _dt(t.glpi_updated_at or t.updated_at)
         opened_txt = _dt(t.opened_at)
-        status_txt = (t.glpi_status or t.status or "")[:22]
-        prio_txt = (t.glpi_priority or t.priority or "")[:22]
+        status_txt = (t.glpi_status or t.status or "")
+        prio_txt = (t.glpi_priority or t.priority or "")
         title = (t.title or "").replace("\n", " ").strip()
         requester = (t.requester_name or "").replace("\n", " ").strip()
         category = (t.category or "").replace("\n", " ").strip()
 
         cells = [display_id, title, status_txt, last_change_txt, requester, opened_txt, prio_txt, category]
         for text, w in zip(cells, col_w):
-            s = str(text)
-            if len(s) > 120:
-                s = s[:117] + "..."
-            if not font_loaded:
-                # Fallback for missing Unicode font: keep ASCII to avoid 500.
-                s = s.encode("ascii", "ignore").decode("ascii")
-            pdf.cell(w, 6, s, border=1)
+            pdf.cell(w, 6, _fit(text, w), border=1)
         pdf.ln()
 
     out = pdf.output(dest="S")

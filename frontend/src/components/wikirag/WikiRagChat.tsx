@@ -16,6 +16,7 @@ import { cleanAssistantText, streamDisplayText } from '../../lib/wikiragStreamDi
 import { SystemPromptEditor } from './SystemPromptEditor'
 import { IconClose, IconFolder, IconMenu, IconSend } from '../icons'
 import { WikiRagAgentTrace } from './WikiRagAgentTrace'
+import { WikiRagMessageCopy } from './WikiRagMessageCopy'
 import { WikiRagStreamAnswer } from './WikiRagStreamAnswer'
 import { WikiRagTokenRate } from './WikiRagTokenRate'
 
@@ -469,25 +470,40 @@ export function WikiRagChat({
                   }`}
                 >
                   {isUser ? (
-                    <div className="wikirag-msg-in rounded-[1.35rem] rounded-br-md bg-[var(--color-primary)] px-4 py-2.5 text-[13.5px] leading-relaxed text-white shadow-sm">
-                      <p className="whitespace-pre-wrap">{display}</p>
+                    <div className="group/msg relative">
+                      <div className="wikirag-msg-in rounded-[1.35rem] rounded-br-md bg-[var(--color-primary)] px-4 py-2.5 text-[13.5px] leading-relaxed text-white shadow-sm">
+                        <p className="whitespace-pre-wrap">{display}</p>
+                      </div>
+                      <div className="mt-1.5 flex justify-end opacity-100 transition sm:opacity-0 sm:group-hover/msg:opacity-100">
+                        <WikiRagMessageCopy text={display} tone="muted" />
+                      </div>
                     </div>
                   ) : turn.error ? (
-                    <div className="wikirag-msg-in rounded-2xl border border-red-500/25 bg-red-500/5 px-4 py-3 text-[13px] leading-relaxed text-[var(--color-fg-muted)]">
-                      <p className="whitespace-pre-wrap">{display}</p>
+                    <div className="group/msg relative">
+                      <div className="wikirag-msg-in rounded-2xl border border-red-500/25 bg-red-500/5 px-4 py-3 text-[13px] leading-relaxed text-[var(--color-fg-muted)]">
+                        <p className="whitespace-pre-wrap">{display}</p>
+                      </div>
+                      <div className="mt-1.5 flex justify-start opacity-100 transition sm:opacity-0 sm:group-hover/msg:opacity-100">
+                        <WikiRagMessageCopy text={display} />
+                      </div>
                     </div>
                   ) : (
-                    <div className="wikirag-msg-in wikirag-assistant-card space-y-3">
+                    <div className="wikirag-msg-in wikirag-assistant-card group/msg space-y-3">
                       <div className="flex items-center gap-2.5">
                         <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--color-primary-muted)] text-[13px] font-semibold text-[var(--color-primary)]">
                           ◈
                         </span>
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className="text-[12px] font-semibold text-[var(--color-fg)]">CORAX Wiki</p>
                           <p className="text-[10.5px] text-[var(--color-fg-subtle)]">
                             {streamingThis ? 'в работе' : 'ответ по базе и тулам'}
                           </p>
                         </div>
+                        {!streamingThis && display.trim() ? (
+                          <div className="opacity-100 transition sm:opacity-0 sm:group-hover/msg:opacity-100">
+                            <WikiRagMessageCopy text={display} />
+                          </div>
+                        ) : null}
                       </div>
 
                       {turn.trace?.length ? (

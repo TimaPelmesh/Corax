@@ -1,0 +1,52 @@
+import { useState } from 'react'
+import { useT } from '../../i18n/LocaleContext'
+
+export function WikiRagMessageCopy({
+  text,
+  tone = 'muted',
+}: {
+  text: string
+  tone?: 'muted' | 'onPrimary'
+}) {
+  const t = useT()
+  const [done, setDone] = useState(false)
+  const value = text.trim()
+  if (!value) return null
+
+  const onPrimary = tone === 'onPrimary'
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void (async () => {
+          try {
+            await navigator.clipboard.writeText(value)
+            setDone(true)
+            window.setTimeout(() => setDone(false), 1400)
+          } catch {
+            /* ignore */
+          }
+        })()
+      }}
+      title={done ? t('wikirag.chat.copied') : t('wikirag.chat.copy')}
+      aria-label={done ? t('wikirag.chat.copied') : t('wikirag.chat.copy')}
+      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition ${
+        onPrimary
+          ? 'bg-white/15 text-white/90 hover:bg-white/25 hover:text-white'
+          : 'border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]'
+      }`}
+    >
+      {done ? (
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+          <path d="M3.5 8.2 6.4 11l6.1-6.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+          <rect x="5.2" y="5.2" width="7.2" height="7.2" rx="1.4" />
+          <path d="M10.2 5.2V3.9A1.2 1.2 0 0 0 9 2.7H3.9A1.2 1.2 0 0 0 2.7 3.9V9A1.2 1.2 0 0 0 3.9 10.2h1.3" strokeLinecap="round" />
+        </svg>
+      )}
+    </button>
+  )
+}

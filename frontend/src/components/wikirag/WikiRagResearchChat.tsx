@@ -13,6 +13,7 @@ import {
 import { cleanAssistantText, streamDisplayText } from '../../lib/wikiragStreamDisplay'
 import { IconClose, IconMenu, IconSend } from '../icons'
 import { WikiRagAgentTrace } from './WikiRagAgentTrace'
+import { WikiRagMessageCopy } from './WikiRagMessageCopy'
 import { WikiRagStreamAnswer } from './WikiRagStreamAnswer'
 import { WikiRagTokenRate } from './WikiRagTokenRate'
 
@@ -307,14 +308,39 @@ export function WikiRagResearchChat() {
                     <div
                       className={
                         turn.role === 'user'
-                          ? 'max-w-[82%] rounded-2xl rounded-br-md bg-[var(--color-primary-muted)] px-3.5 py-2.5 text-[13px] leading-relaxed'
-                          : 'w-full px-0.5'
+                          ? 'group/msg max-w-[82%]'
+                          : 'group/msg w-full px-0.5'
                       }
                     >
                       {turn.role === 'user' || turn.error ? (
-                        <p className="whitespace-pre-wrap">{display}</p>
+                        <>
+                          <div
+                            className={
+                              turn.role === 'user'
+                                ? 'rounded-2xl rounded-br-md bg-[var(--color-primary-muted)] px-3.5 py-2.5 text-[13px] leading-relaxed'
+                                : 'rounded-2xl border border-red-500/25 bg-red-500/5 px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--color-fg-muted)]'
+                            }
+                          >
+                            <p className="whitespace-pre-wrap">{display}</p>
+                          </div>
+                          <div
+                            className={`mt-1.5 flex ${turn.role === 'user' ? 'justify-end' : 'justify-start'} opacity-100 transition sm:opacity-0 sm:group-hover/msg:opacity-100`}
+                          >
+                            <WikiRagMessageCopy text={display} />
+                          </div>
+                        </>
                       ) : (
                         <div className="wikirag-msg-in rounded-2xl rounded-bl-md bg-[var(--color-bg-muted)]/55 px-3.5 py-2.5">
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <p className="text-[11px] font-semibold text-[var(--color-fg-subtle)]">
+                              {t('wikirag.research.title')}
+                            </p>
+                            {!streaming && display.trim() ? (
+                              <div className="opacity-100 transition sm:opacity-0 sm:group-hover/msg:opacity-100">
+                                <WikiRagMessageCopy text={display} />
+                              </div>
+                            ) : null}
+                          </div>
                           {streaming && turn.trace?.length ? (
                             <WikiRagAgentTrace steps={turn.trace} streaming defaultOpen />
                           ) : null}
