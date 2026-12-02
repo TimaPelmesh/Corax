@@ -274,9 +274,9 @@ export function Layout() {
             className={
               lockPageScroll
                 ? location.pathname.startsWith('/network-map')
-                  ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-0'
-                  : 'flex min-h-0 flex-1 flex-col overflow-hidden px-3 py-3 sm:px-5 lg:px-6'
-                : 'px-4 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-6 lg:px-10 lg:pb-12 lg:pt-8'
+                  ? 'app-page-pad--flush flex min-h-0 flex-1 flex-col overflow-hidden'
+                  : 'app-page-pad flex min-h-0 flex-1 flex-col overflow-hidden'
+                : 'app-page-pad pb-[max(var(--space-page-y),env(safe-area-inset-bottom))] lg:pb-[var(--space-6)]'
             }
           >
             <Suspense fallback={<RouteLoader />}>

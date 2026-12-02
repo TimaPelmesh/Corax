@@ -244,11 +244,11 @@ export function KnowledgeZabbixPage() {
           ) : null}
 
           {loading && problems.length === 0 && hosts.length === 0 ? (
-            <div className="app-card app-table-shell overflow-hidden p-0">
+            <div className="app-card app-table-shell">
               <TableSkeleton rows={8} cols={4} />
             </div>
           ) : tab === 'problems' ? (
-            <div className="app-card app-table-shell overflow-x-auto p-0">
+            <div className="app-card app-table-shell">
               <table className="app-table w-full min-w-[40rem] border-collapse text-left text-sm">
                 <thead className="app-table-head">
                   <tr>
@@ -309,7 +309,7 @@ export function KnowledgeZabbixPage() {
               </table>
             </div>
           ) : (
-            <div className="app-card app-table-shell overflow-x-auto p-0">
+            <div className="app-card app-table-shell">
               <table className="app-table w-full min-w-[36rem] border-collapse text-left text-sm">
                 <thead className="app-table-head">
                   <tr>

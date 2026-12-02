@@ -4,6 +4,7 @@ import { api, type SettingsBoardItem } from '../api'
 import { useAuth } from '../AuthContext'
 import { buildNavSections } from '../components/layout/navConfig'
 import { StatusPill, type StatusPillTone } from '../components/ui/StatusPill'
+import { KitPage } from '../components/ui/kit'
 import { useT, type MessageKey } from '../i18n/LocaleContext'
 
 const STATE_TONE: Record<SettingsBoardItem['state'], StatusPillTone> = {
@@ -56,10 +57,10 @@ export function SettingsIndexPage() {
   }, [])
 
   return (
-    <div className="settings-page settings-page--wide">
+    <KitPage wide>
       <h1 className="sr-only">{t('titles.settings')}</h1>
       <p className="text-sm text-[var(--color-fg-muted)]">{t('pages.settingsSubtitle')}</p>
-      <div className="grid gap-2 lg:grid-cols-2">
+      <div className="grid gap-3 lg:grid-cols-2">
         {items.map((item) => {
           const Icon = item.icon
           const purposeKey = PURPOSE_KEY[item.to]
@@ -69,9 +70,9 @@ export function SettingsIndexPage() {
             <Link
               key={item.to}
               to={item.to}
-              className="app-card flex items-center gap-3 px-3 py-2.5 no-underline hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-muted)]"
+              className="kit-panel kit-panel--hover flex items-center gap-3 px-3.5 py-3 no-underline"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-primary-muted)] text-[var(--color-primary)]">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-primary-muted)] text-[var(--color-primary)]">
                 <Icon className="h-4 w-4" />
               </span>
               <span className="min-w-0 flex-1">
@@ -89,6 +90,6 @@ export function SettingsIndexPage() {
           )
         })}
       </div>
-    </div>
+    </KitPage>
   )
 }

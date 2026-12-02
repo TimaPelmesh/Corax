@@ -8,6 +8,7 @@ import {
 import { useAuth } from '../AuthContext'
 import { NetworkDeviceDetailModal } from '../components/NetworkDeviceDetailModal'
 import { AppModal } from '../components/ui/AppModal'
+import { KitPage, KitPanel, KitSegmented, KitStatChip, KitToolbar } from '../components/ui/kit'
 import { useLocale } from '../i18n/LocaleContext'
 import type { MessageKey } from '../i18n/LocaleContext'
 import { pcLacksAgent } from '../lib/networkPc'
@@ -346,12 +347,11 @@ export function NetworkPage() {
   ]
 
   return (
-    <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4">
-      <header className="flex flex-wrap items-center justify-end gap-2">
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+    <KitPage wide>
+      <KitToolbar>
           {canEdit ? (
             <>
-              <button type="button" onClick={() => void openCfg()} className="app-btn app-btn-secondary !min-h-9 w-full sm:w-auto">
+              <button type="button" onClick={() => void openCfg()} className="app-btn app-btn-secondary app-btn--sm w-full sm:w-auto">
                 {t('network.snmpSettings')}
               </button>
               <button
@@ -359,7 +359,7 @@ export function NetworkPage() {
                 disabled={jobBusy}
                 title={t('network.pingSweepHint')}
                 onClick={() => void runPingSweep()}
-                className="app-btn app-btn-secondary !min-h-9 w-full sm:w-auto"
+                className="app-btn app-btn-secondary app-btn--sm w-full sm:w-auto"
               >
                 {pingBusy ? t('network.pingSweepBusy') : t('network.pingSweep')}
               </button>
@@ -367,36 +367,27 @@ export function NetworkPage() {
                 type="button"
                 disabled={jobBusy}
                 onClick={() => void runPoll()}
-                className="app-btn app-btn-primary !min-h-9 w-full sm:w-auto"
+                className="app-btn app-btn-primary app-btn--sm w-full sm:w-auto"
               >
                 {pollBusy ? t('network.pollBusy') : t('network.pollAll')}
               </button>
-              <button type="button" onClick={() => setAddOpen(true)} className="app-btn app-btn-secondary !min-h-9 w-full sm:w-auto">
+              <button type="button" onClick={() => setAddOpen(true)} className="app-btn app-btn-secondary app-btn--sm w-full sm:w-auto">
                 {t('network.addManual')}
               </button>
               <p className="w-full text-xs text-[var(--color-fg-subtle)] sm:text-right">{t('network.scanModesHint')}</p>
             </>
           ) : null}
-        </div>
-      </header>
+      </KitToolbar>
 
-      <div className="flex flex-wrap gap-3 text-sm">
-        <span className="rounded-lg bg-[var(--color-bg-muted)] px-3 py-1.5">
-          {t('network.statTotal')}: <strong>{stats.total}</strong>
-        </span>
-        <span className="rounded-lg bg-emerald-500/10 px-3 py-1.5 text-emerald-800 dark:text-emerald-200">
-          SNMP OK: <strong>{stats.ok}</strong>
-        </span>
-        <span className="rounded-lg bg-red-500/10 px-3 py-1.5 text-red-800 dark:text-red-200">
-          {t('network.statErrors')}: <strong>{stats.err}</strong>
-        </span>
-        <span className="rounded-lg bg-amber-500/10 px-3 py-1.5 text-amber-900 dark:text-amber-200">
-          {t('network.statNoAgent')}: <strong>{stats.noAgent}</strong>
-        </span>
+      <div className="flex flex-wrap gap-2">
+        <KitStatChip label={t('network.statTotal')} value={stats.total} />
+        <KitStatChip label="SNMP OK" value={stats.ok} tone="success" />
+        <KitStatChip label={t('network.statErrors')} value={stats.err} tone="danger" />
+        <KitStatChip label={t('network.statNoAgent')} value={stats.noAgent} tone="warning" />
       </div>
 
       {jobBusy && job ? (
-        <div className="relative overflow-hidden rounded-xl border border-[var(--color-primary)]/30 bg-[var(--color-surface)] px-4 py-3 shadow-sm">
+        <KitPanel className="!border-[var(--color-primary)]/30" padded>
           <div className="flex items-start gap-3">
             <span
               className="mt-0.5 inline-block h-8 w-8 shrink-0 animate-spin rounded-full border-[3px] border-[var(--color-primary)]/25 border-t-[var(--color-primary)]"
@@ -423,82 +414,63 @@ export function NetworkPage() {
               </div>
             </div>
           </div>
-        </div>
+        </KitPanel>
       ) : null}
 
+      <KitPanel className="flex flex-col gap-3" padded>
       <div className="flex flex-wrap items-center gap-2">
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t('common.search')}
-              className="min-w-[12rem] flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm sm:max-w-xs"
+              className="app-input min-w-[12rem] flex-1 !py-2 sm:max-w-xs"
             />
-            <div className="flex flex-wrap gap-1">
-              {(
-                [
-                  ['all', t('network.filterAll')],
-                  ['no_agent', t('network.filterNoAgent')],
-                  ['agent', t('network.filterWithAgent')],
-                  ['ping', t('network.filterPing')],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setPresence(id)}
-                  className={`rounded-full px-3 py-1 text-xs font-medium ${
-                    presence === id
-                      ? 'bg-[var(--color-fg)] text-[var(--color-bg)]'
-                      : 'bg-[var(--color-bg-muted)] text-[var(--color-fg-subtle)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {roleFilters.map((f) => {
-                const labelKey = (f === 'all' ? 'network.filterAll' : roleLabelKey(f)) as MessageKey
-                return (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setRoleFilter(f)}
-                    className={`rounded-full px-3 py-1 text-xs font-medium ${
-                      roleFilter === f
-                        ? 'bg-[var(--color-primary)] text-white'
-                        : 'bg-[var(--color-bg-muted)] text-[var(--color-fg-subtle)]'
-                    }`}
-                  >
-                    {t(labelKey)}
-                  </button>
-                )
-              })}
-            </div>
+            <KitSegmented
+              size="sm"
+              tone="inverse"
+              value={presence}
+              onChange={setPresence}
+              options={[
+                { id: 'all', label: t('network.filterAll') },
+                { id: 'no_agent', label: t('network.filterNoAgent') },
+                { id: 'agent', label: t('network.filterWithAgent') },
+                { id: 'ping', label: t('network.filterPing') },
+              ]}
+            />
+            <KitSegmented
+              size="sm"
+              tone="accent"
+              value={roleFilter}
+              onChange={setRoleFilter}
+              options={roleFilters.map((f) => ({
+                id: f,
+                label: t((f === 'all' ? 'network.filterAll' : roleLabelKey(f)) as MessageKey),
+              }))}
+            />
             {canEdit && selected.size > 0 ? (
               <button
                 type="button"
                 disabled={deleteBusy}
                 onClick={() => void deleteSelected()}
-                className="rounded-lg border border-red-300 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50"
+                className="app-btn app-btn-danger app-btn--sm"
               >
                 {t('network.deleteN', { n: selected.size })}
               </button>
             ) : null}
           </div>
 
-          <div className="app-table-shell overflow-x-auto rounded-md border border-[var(--color-border)] bg-[var(--color-surface)]">
-            <table className="app-table min-w-full text-left text-sm">
-              <thead className="border-b border-[var(--color-border)] bg-[var(--color-bg-muted)]/60 text-[13px] font-medium text-[var(--color-fg-subtle)]">
+          <div className="app-table-shell">
+            <table className="app-table min-w-full">
+              <thead className="app-table-head">
                 <tr>
-                  {canEdit ? <th className="w-10 px-3 py-2.5" /> : null}
-                  <th className="app-table-sticky-col px-3 py-2.5">{t('network.colNetworkName')}</th>
-                  <th className="px-3 py-2.5">{t('network.colIp')}</th>
-                  <th className="px-3 py-2.5">{t('network.colRole')}</th>
-                  <th className="px-3 py-2.5">{t('network.colAgent')}</th>
-                  <th className="px-3 py-2.5">{t('network.panelStatus')}</th>
-                  <th className="app-hide-xs px-3 py-2.5">{t('network.colNote')}</th>
-                  <th className="app-hide-xs px-3 py-2.5">{t('network.colSeen')}</th>
+                  {canEdit ? <th className="w-10" /> : null}
+                  <th className="app-table-sticky-col">{t('network.colNetworkName')}</th>
+                  <th>{t('network.colIp')}</th>
+                  <th>{t('network.colRole')}</th>
+                  <th>{t('network.colAgent')}</th>
+                  <th>{t('network.panelStatus')}</th>
+                  <th className="app-hide-xs">{t('network.colNote')}</th>
+                  <th className="app-hide-xs">{t('network.colSeen')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -539,11 +511,11 @@ export function NetworkPage() {
                   filtered.map((r) => (
                     <tr
                       key={r.id}
-                      className="cursor-pointer border-b border-[var(--color-border)]/70 hover:bg-[var(--color-bg-muted)]/50"
+                      className="app-table-row cursor-pointer"
                       onClick={() => setDetailId(r.id)}
                     >
                       {canEdit ? (
-                        <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                        <td onClick={(e) => e.stopPropagation()}>
                           <input
                             type="checkbox"
                             checked={selected.has(r.id)}
@@ -559,7 +531,7 @@ export function NetworkPage() {
                           />
                         </td>
                       ) : null}
-                      <td className="app-table-sticky-col px-3 py-2 font-medium">
+                      <td className="app-table-sticky-col font-medium">
                         <div>{networkTitle(r)}</div>
                         {!r.network_name ? (
                           <div className="text-[11px] font-normal text-[var(--color-fg-subtle)]">{t('network.noNetworkName')}</div>
@@ -577,15 +549,15 @@ export function NetworkPage() {
                           </span>
                         ) : null}
                       </td>
-                      <td className="px-3 py-2 font-mono text-xs">{r.ip_address}</td>
-                      <td className="px-3 py-2">
+                      <td className="font-mono text-xs">{r.ip_address}</td>
+                      <td>
                         <span
                           className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${roleTone(r.role || r.device_type)}`}
                         >
                           {t(roleLabelKey(r.role || r.device_type))}
                         </span>
                       </td>
-                      <td className="px-3 py-2">
+                      <td>
                         {r.agent_installed ? (
                           <span className="text-xs text-emerald-700 dark:text-emerald-300">{t('network.agentYes')}</span>
                         ) : pcLacksAgent(r) ? (
@@ -596,7 +568,7 @@ export function NetworkPage() {
                           <span className="text-xs text-[var(--color-fg-subtle)]">{t('network.agentNo')}</span>
                         )}
                       </td>
-                      <td className="px-3 py-2 text-xs">
+                      <td className="text-xs">
                         {r.panel_status === 'known'
                           ? t('network.panelKnown')
                           : r.panel_status === 'needs_agent'
@@ -607,10 +579,10 @@ export function NetworkPage() {
                                 ? t('network.panelNew')
                                 : '—'}
                       </td>
-                      <td className="app-hide-xs max-w-[16rem] px-3 py-2 text-xs text-[var(--color-fg-muted)]">
+                      <td className="app-hide-xs app-table-truncate text-xs text-[var(--color-fg-muted)]">
                         <span className="line-clamp-2">{r.notes || '—'}</span>
                       </td>
-                      <td className="app-hide-xs px-3 py-2 text-[var(--color-fg-subtle)]">
+                      <td className="app-hide-xs text-[var(--color-fg-subtle)]">
                         {fmtWhen(r.last_seen_at || r.last_snmp_at, locale)}
                       </td>
                     </tr>
@@ -619,6 +591,7 @@ export function NetworkPage() {
               </tbody>
             </table>
           </div>
+      </KitPanel>
 
       {detailId != null ? (
         <NetworkDeviceDetailModal
@@ -827,6 +800,6 @@ export function NetworkPage() {
         </div>
       </AppModal>
 
-    </div>
+    </KitPage>
   )
 }

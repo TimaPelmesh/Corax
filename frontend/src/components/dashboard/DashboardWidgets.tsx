@@ -1,10 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
 import type { DashboardDiskDeviceRank } from '../../api'
 import { Skeleton } from '../Skeleton'
 import { donutColorsForTheme } from '../../chartColors'
 import { useT, useLocale } from '../../i18n/LocaleContext'
 import { useTheme } from '../../ThemeContext'
+import { KitSection, KitStatCard } from '../ui/kit'
 
 type TranslateFn = ReturnType<typeof useT>
 
@@ -738,28 +738,7 @@ export function MiniStatCard({
   className?: string
   to?: string
 }) {
-  const body = (
-    <div className={`app-panel h-full !rounded-xl !px-2.5 !py-2 transition-colors hover:border-[var(--color-border-strong)] ${className}`}>
-      <div className="flex items-start gap-2">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[color-mix(in_srgb,var(--color-primary)_10%,var(--color-surface))] text-[var(--color-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-          {icon}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-medium text-[var(--color-fg-subtle)]">{label}</div>
-          <div className="admin-stat-value mt-0.5 text-[1.2rem] leading-none text-[var(--color-fg)]">{value}</div>
-          {sub ? <div className="mt-0.5 truncate text-xs font-medium leading-snug text-[var(--color-fg-subtle)]">{sub}</div> : null}
-        </div>
-      </div>
-    </div>
-  )
-  if (to) {
-    return (
-      <Link to={to} className="block h-full rounded-[inherit] no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]">
-        {body}
-      </Link>
-    )
-  }
-  return body
+  return <KitStatCard label={label} value={value} sub={sub} icon={icon} to={to} className={className} />
 }
 
 export function SectionCard({
@@ -779,20 +758,17 @@ export function SectionCard({
   dense?: boolean
   bodyClassName?: string
 }) {
-  const pad = dense ? '!p-4' : ''
   return (
-    <div className={`app-panel transition-colors hover:border-[var(--color-border-strong)] ${pad} ${className}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-[0.95rem] font-medium tracking-tight text-[var(--color-fg)]">{title}</h2>
-          {description ? (
-            <p className="mt-2 max-w-prose text-xs leading-relaxed text-[var(--color-fg-subtle)]">{description}</p>
-          ) : null}
-        </div>
-        {action}
-      </div>
-      <div className={`${dense ? 'mt-4' : 'mt-5'} ${bodyClassName}`}>{children}</div>
-    </div>
+    <KitSection
+      title={title}
+      description={description}
+      action={action}
+      dense={dense}
+      className={className}
+      bodyClassName={bodyClassName}
+    >
+      {children}
+    </KitSection>
   )
 }
 

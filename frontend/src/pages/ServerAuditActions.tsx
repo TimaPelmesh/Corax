@@ -335,7 +335,7 @@ export function ServerAuditActions({
       )}
 
       {view === 'ops' ? (
-      <section className="app-card app-table-shell overflow-hidden p-0">
+      <section className="app-card app-table-shell">
         <h3 className="border-b border-[var(--color-border)] px-4 py-3 text-sm font-semibold">{t('serverAudit.jobHistory')}</h3>
         {jobs.length === 0 ? (
           <p className="px-4 py-4 text-sm text-[var(--color-fg-subtle)]">{t('serverAudit.actionsEmpty')}</p>

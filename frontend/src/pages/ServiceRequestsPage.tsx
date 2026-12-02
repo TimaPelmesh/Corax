@@ -12,8 +12,10 @@ import {
 import { useAuth } from '../AuthContext'
 import { IconCheckBadge, IconPencil } from '../components/icons'
 import { RemoteConnectMenu } from '../components/RemoteConnectMenu'
+import { AppModal } from '../components/ui/AppModal'
 import { collectCategoryPaths } from '../requestCategories'
 import { useLocale, useT } from '../i18n/LocaleContext'
+import { brandReportTypographyCss } from '../lib/brandPrintCss'
 import { peekCache, putCache } from '../lib/viewCache'
 import { useToast } from '../ToastContext'
 import {
@@ -1106,8 +1108,8 @@ export function ServiceRequestsPage() {
           })
           .join('')
         const center = `<circle cx="80" cy="80" r="40" fill="#ffffff"/>
-          <text x="80" y="76" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" fill="#0f172a">${total}</text>
-          <text x="80" y="96" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="9" fill="#64748b">${escapeHtml(t('requests.charts.total'))}</text>`
+          <text x="80" y="76" text-anchor="middle" font-family="Onest, Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" fill="#0f172a">${total}</text>
+          <text x="80" y="96" text-anchor="middle" font-family="Onest, Segoe UI, Arial, sans-serif" font-size="9" fill="#64748b">${escapeHtml(t('requests.charts.total'))}</text>`
         return `<article class="chart-card">
           <h2>${escapeHtml(heading)}</h2>
           <div class="donut-row">
@@ -1200,6 +1202,7 @@ export function ServiceRequestsPage() {
       const mixSecond = [categoryDonut, requesterDonut].filter(Boolean).join('')
       const peopleBlock = `${assigneeBars ? `<section class="sec">${assigneeBars}</section>` : ''}${assigneeTable}`
 
+      const brandType = brandReportTypographyCss()
       const html = `<!doctype html>
 <html lang="${locale === 'en' ? 'en' : 'ru'}">
   <head>
@@ -1208,11 +1211,11 @@ export function ServiceRequestsPage() {
     <style>
       @page { size: A4 portrait; margin: 12mm 12mm 14mm; }
       * { box-sizing: border-box; }
+      ${brandType}
       body {
         margin: 0;
         color: #0f172a;
         background: #fff;
-        font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
@@ -1617,7 +1620,7 @@ export function ServiceRequestsPage() {
               }}
             >
             <div
-              className="flex max-h-[100dvh] w-full max-w-[1400px] flex-col overflow-hidden rounded-none bg-[var(--color-surface)] shadow-2xl sm:max-h-[min(96dvh,calc(100vh-1.5rem))] sm:rounded-2xl sm:border sm:border-[var(--color-border)]"
+              className="app-modal-panel flex max-h-[100dvh] w-full max-w-[1400px] flex-col overflow-hidden rounded-none sm:max-h-[min(96dvh,calc(100vh-1.5rem))] sm:rounded-[var(--radius-2xl)]"
               onMouseDown={(e) => e.stopPropagation()}
             >
               <form onSubmit={onSubmitRequest} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-3 sm:p-5">
@@ -2323,145 +2326,118 @@ export function ServiceRequestsPage() {
             </div>
           ) : null}
 
-          <div>
-            {reportOpen
-              ? createPortal(
-              <div
-                className="app-modal-layer fixed inset-0 z-[200] flex items-end justify-center bg-black/45 p-3 backdrop-blur-[2px] sm:items-center sm:p-6"
-                role="dialog"
-                aria-modal="true"
-                aria-label={t('requests.database.reportModalAria')}
-                onMouseDown={(e) => {
-                  if (e.target === e.currentTarget) setReportOpen(false)
-                }}
+          <AppModal
+            open={reportOpen}
+            onClose={() => setReportOpen(false)}
+            size="xl"
+            title={t('requests.database.reportForCurrentList', {
+              visible: visibleRows.length,
+              suffix: visibleRows.length !== total ? ` / ${total}` : '',
+            })}
+            headerExtra={
+              <button
+                type="button"
+                className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs font-semibold text-[var(--color-fg)] hover:bg-[var(--color-surface-muted)]"
+                onClick={() => window.print()}
+                title={t('requests.database.printPdfTitle')}
               >
-                <div className="w-full max-w-4xl overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl">
-                  <div className="flex items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface-muted)] px-4 py-3">
-                    <div>
-                      <div className="text-[13px] font-semibold text-[var(--color-fg-muted)]">{t('requests.database.reportHeader')}</div>
-                      <div className="text-sm font-semibold text-[var(--color-fg)]">
-                        {t('requests.database.reportForCurrentList', {
-                          visible: visibleRows.length,
-                          suffix: visibleRows.length !== total ? ` / ${total}` : '',
-                        })}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs font-semibold text-[var(--color-fg)] hover:bg-[var(--color-surface-muted)]"
-                        onClick={() => window.print()}
-                        title={t('requests.database.printPdfTitle')}
-                      >
-                        {t('requests.database.printPdf')}
-                      </button>
-                      <button
-                        type="button"
-                        className="app-btn app-btn-primary !min-h-9 text-xs"
-                        onClick={() => setReportOpen(false)}
-                      >
-                        {t('common.close')}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="p-4 sm:p-5">
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm">
-                        <div className="text-xs font-semibold text-[var(--color-fg-muted)]">{t('requests.database.total')}</div>
-                        <div className="mt-1 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight text-[var(--color-fg)]">
-                          {visibleRows.length}
-                        </div>
-                        <div className="mt-1 text-xs text-[var(--color-fg-muted)]">{t('requests.database.totalSub')}</div>
-                      </div>
-                      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm">
-                        <div className="text-xs font-semibold text-[var(--color-fg-muted)]">{t('requests.database.closed')}</div>
-                        <div className="mt-1 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight text-[var(--color-fg)]">
-                          {visibleRows.filter((r) => r.status === 'done').length}
-                        </div>
-                        <div className="mt-1 text-xs text-[var(--color-fg-muted)]">{t('requests.database.closedSub')}</div>
-                      </div>
-                      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm">
-                        <div className="text-xs font-semibold text-[var(--color-fg-muted)]">{t('requests.database.withDeadline')}</div>
-                        <div className="mt-1 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight text-[var(--color-fg)]">
-                          {visibleRows.filter((r) => Boolean(r.planned_close_at)).length}
-                        </div>
-                        <div className="mt-1 text-xs text-[var(--color-fg-muted)]">{t('requests.database.withDeadlineSub')}</div>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 grid gap-3 lg:grid-cols-2">
-                      <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm">
-                        <div className="mb-3 text-[13px] font-semibold text-[var(--color-fg-muted)]">{t('requests.database.byStatus')}</div>
-                        <div className="space-y-2">
-                          {(() => {
-                            const m = new Map<string, number>()
-                            for (const r of visibleRows) m.set(r.status, (m.get(r.status) ?? 0) + 1)
-                            const items = [...m.entries()].map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v)
-                            const max = Math.max(1, ...items.map((x) => x.v))
-                            return items.map((x) => {
-                              const pct = Math.round((x.v / Math.max(1, visibleRows.length)) * 100)
-                              return (
-                                <div key={x.k}>
-                                  <div className="mb-1 flex items-center justify-between gap-2 text-sm">
-                                    <span className="font-medium text-[var(--color-fg)]">{requestStatusLabel(x.k)}</span>
-                                    <span className="font-mono text-xs font-semibold text-[var(--color-fg)]">
-                                      {x.v} ({pct}%)
-                                    </span>
-                                  </div>
-                                  <div className="h-2 overflow-hidden rounded-full bg-[var(--color-surface-muted)]">
-                                    <div
-                                      className="h-full rounded-full bg-[var(--color-primary)]"
-                                      style={{ width: `${Math.max(3, Math.round((x.v / max) * 100))}%` }}
-                                    />
-                                  </div>
-                                </div>
-                              )
-                            })
-                          })()}
-                        </div>
-                      </div>
-
-                      <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm">
-                        <div className="mb-3 text-[13px] font-semibold text-[var(--color-fg-muted)]">{t('requests.database.byPriority')}</div>
-                        <div className="space-y-2">
-                          {(() => {
-                            const m = new Map<string, number>()
-                            for (const r of visibleRows) m.set(r.priority, (m.get(r.priority) ?? 0) + 1)
-                            const items = [...m.entries()].map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v)
-                            const max = Math.max(1, ...items.map((x) => x.v))
-                            return items.map((x) => {
-                              const pct = Math.round((x.v / Math.max(1, visibleRows.length)) * 100)
-                              return (
-                                <div key={x.k}>
-                                  <div className="mb-1 flex items-center justify-between gap-2 text-sm">
-                                    <span className="font-medium text-[var(--color-fg)]">{requestPriorityLabel(x.k)}</span>
-                                    <span className="font-mono text-xs font-semibold text-[var(--color-fg)]">
-                                      {x.v} ({pct}%)
-                                    </span>
-                                  </div>
-                                  <div className="h-2 overflow-hidden rounded-full bg-[var(--color-surface-muted)]">
-                                    <div
-                                      className="h-full rounded-full bg-[var(--color-primary)]"
-                                      style={{ width: `${Math.max(3, Math.round((x.v / max) * 100))}%` }}
-                                    />
-                                  </div>
-                                </div>
-                              )
-                            })
-                          })()}
-                        </div>
-                      </div>
-                    </div>
-
-                    <p className="mt-3 text-xs text-[var(--color-fg-muted)]">
-                      {t('requests.database.browserPrintNote')}
-                    </p>
-                  </div>
+                {t('requests.database.printPdf')}
+              </button>
+            }
+          >
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm">
+                <div className="text-xs font-semibold text-[var(--color-fg-muted)]">{t('requests.database.total')}</div>
+                <div className="mt-1 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight text-[var(--color-fg)]">
+                  {visibleRows.length}
                 </div>
-              </div>,
-              document.body,
-            )
+                <div className="mt-1 text-xs text-[var(--color-fg-muted)]">{t('requests.database.totalSub')}</div>
+              </div>
+              <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm">
+                <div className="text-xs font-semibold text-[var(--color-fg-muted)]">{t('requests.database.closed')}</div>
+                <div className="mt-1 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight text-[var(--color-fg)]">
+                  {visibleRows.filter((r) => r.status === 'done').length}
+                </div>
+                <div className="mt-1 text-xs text-[var(--color-fg-muted)]">{t('requests.database.closedSub')}</div>
+              </div>
+              <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm">
+                <div className="text-xs font-semibold text-[var(--color-fg-muted)]">{t('requests.database.withDeadline')}</div>
+                <div className="mt-1 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight text-[var(--color-fg)]">
+                  {visibleRows.filter((r) => Boolean(r.planned_close_at)).length}
+                </div>
+                <div className="mt-1 text-xs text-[var(--color-fg-muted)]">{t('requests.database.withDeadlineSub')}</div>
+              </div>
+            </div>
+
+            <div className="mt-4 grid gap-3 lg:grid-cols-2">
+              <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm">
+                <div className="mb-3 text-[13px] font-semibold text-[var(--color-fg-muted)]">{t('requests.database.byStatus')}</div>
+                <div className="space-y-2">
+                  {(() => {
+                    const m = new Map<string, number>()
+                    for (const r of visibleRows) m.set(r.status, (m.get(r.status) ?? 0) + 1)
+                    const items = [...m.entries()].map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v)
+                    const max = Math.max(1, ...items.map((x) => x.v))
+                    return items.map((x) => {
+                      const pct = Math.round((x.v / Math.max(1, visibleRows.length)) * 100)
+                      return (
+                        <div key={x.k}>
+                          <div className="mb-1 flex items-center justify-between gap-2 text-sm">
+                            <span className="font-medium text-[var(--color-fg)]">{requestStatusLabel(x.k)}</span>
+                            <span className="font-mono text-xs font-semibold text-[var(--color-fg)]">
+                              {x.v} ({pct}%)
+                            </span>
+                          </div>
+                          <div className="h-2 overflow-hidden rounded-full bg-[var(--color-surface-muted)]">
+                            <div
+                              className="h-full rounded-full bg-[var(--color-primary)]"
+                              style={{ width: `${Math.max(3, Math.round((x.v / max) * 100))}%` }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })
+                  })()}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm">
+                <div className="mb-3 text-[13px] font-semibold text-[var(--color-fg-muted)]">{t('requests.database.byPriority')}</div>
+                <div className="space-y-2">
+                  {(() => {
+                    const m = new Map<string, number>()
+                    for (const r of visibleRows) m.set(r.priority, (m.get(r.priority) ?? 0) + 1)
+                    const items = [...m.entries()].map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v)
+                    const max = Math.max(1, ...items.map((x) => x.v))
+                    return items.map((x) => {
+                      const pct = Math.round((x.v / Math.max(1, visibleRows.length)) * 100)
+                      return (
+                        <div key={x.k}>
+                          <div className="mb-1 flex items-center justify-between gap-2 text-sm">
+                            <span className="font-medium text-[var(--color-fg)]">{requestPriorityLabel(x.k)}</span>
+                            <span className="font-mono text-xs font-semibold text-[var(--color-fg)]">
+                              {x.v} ({pct}%)
+                            </span>
+                          </div>
+                          <div className="h-2 overflow-hidden rounded-full bg-[var(--color-surface-muted)]">
+                            <div
+                              className="h-full rounded-full bg-[var(--color-primary)]"
+                              style={{ width: `${Math.max(3, Math.round((x.v / max) * 100))}%` }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })
+                  })()}
+                </div>
+              </div>
+            </div>
+
+            <p className="mt-3 text-xs text-[var(--color-fg-muted)]">
+              {t('requests.database.browserPrintNote')}
+            </p>
+          </AppModal>
+
             : null}
 
             {loading ? (
@@ -2502,9 +2478,9 @@ export function ServiceRequestsPage() {
                 ) : null}
               </div>
             ) : (
-              <div className="app-table-shell overflow-x-auto rounded-md border border-[var(--color-border)] bg-[var(--color-surface)]">
+              <div className="app-table-shell">
                 <div>
-                  <table className="app-table min-w-[980px] w-full max-sm:min-w-[36rem] border-collapse text-left text-sm">
+                  <table className="app-table min-w-[980px] w-full max-sm:min-w-[36rem]">
                     <thead className="app-table-head">
                       <tr>
                         <th
@@ -3009,7 +2985,7 @@ export function ServiceRequestsPage() {
               ) : null}
 
               {statsAssigneeDetail.length > 0 ? (
-                <div className="app-table-shell overflow-x-auto rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] lg:col-span-7">
+                <div className="app-table-shell lg:col-span-7">
                   <div className="border-b border-[var(--color-border)] px-4 py-3">
                     <h3 className="text-sm font-semibold text-[var(--color-fg)]">{t('requests.stats.assigneeBoard')}</h3>
                   </div>
@@ -3047,7 +3023,7 @@ export function ServiceRequestsPage() {
                 </div>
               ) : null}
 
-              <div className="app-table-shell overflow-x-auto rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] lg:col-span-12">
+              <div className="app-table-shell lg:col-span-12">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] px-4 py-3">
                   <h3 className="text-sm font-semibold text-[var(--color-fg)]">{t('requests.stats.requestsForPeriod')}</h3>
                   <div className="flex flex-wrap items-center gap-2">

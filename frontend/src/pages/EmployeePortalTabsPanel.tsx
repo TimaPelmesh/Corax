@@ -191,7 +191,7 @@ export function EmployeePortalTabsPanel() {
               </div>
 
               {tab.kind === 'table' ? (
-                <div className="app-table-shell overflow-hidden rounded-xl border border-[var(--color-border)]">
+                <div className="app-table-shell">
                   <div className="overflow-x-auto">
                     <table className="app-table min-w-[24rem] text-left text-sm">
                       <thead className="app-table-head">

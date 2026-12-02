@@ -1,13 +1,14 @@
 import { type DragEvent, type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { api, type WikiRagCoraxImportResult, type WikiRagDocumentRow } from '../api'
 import { useAuth } from '../AuthContext'
 import { WikiRagChat } from '../components/wikirag/WikiRagChat'
 import { WikiRagResearchChat } from '../components/wikirag/WikiRagResearchChat'
 import { WikiRagDocViewer } from '../components/wikirag/WikiRagDocViewer'
 import { WikiRagLibrary } from '../components/wikirag/WikiRagLibrary'
-import { IconClose, IconFolder } from '../components/icons'
+import { IconFolder } from '../components/icons'
 import { useConfirmDialog } from '../components/ConfirmDialog'
+import { AppDrawer } from '../components/ui/AppDrawer'
+import { AppModal } from '../components/ui/AppModal'
 import { useT } from '../i18n/LocaleContext'
 import {
   getWikiRagIndexJob,
@@ -329,17 +330,6 @@ export function WikiRagPage() {
     return () => window.clearInterval(timer)
   }, [load, indexJobActive])
 
-  useEffect(() => {
-    if (!modalDocId && !knowledgeOpen) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      if (modalDocId) setModalDocId(null)
-      else setKnowledgeOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [knowledgeOpen, modalDocId])
-
   const onDragEnter = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     dragDepthRef.current += 1
@@ -621,7 +611,7 @@ export function WikiRagPage() {
     <div className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
       <div className="wikirag-workspace min-h-0 flex-1">
         <section
-          className="wikirag-shell flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-[1.65rem] border border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_94%,transparent)] shadow-[0_18px_50px_-28px_rgba(15,23,42,0.35)]"
+          className="kit-shell wikirag-shell flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
           aria-label={t('wikirag.page.chatAria')}
         >
           <div className="flex shrink-0 items-center gap-1 border-b border-[var(--color-border)]/80 px-3 py-2.5">
@@ -666,53 +656,35 @@ export function WikiRagPage() {
         </section>
       </div>
 
-      {knowledgeOpen
-        ? createPortal(
-            <div
-              className="app-modal-layer wikirag-modal-backdrop fixed inset-0 z-[200] flex justify-end bg-[color-mix(in_srgb,var(--color-bg)_50%,black)] backdrop-blur-[2px]"
-              role="dialog"
-              aria-modal
-              aria-label={t('wikirag.library.title')}
-              onClick={() => setKnowledgeOpen(false)}
-            >
-        <aside
-          className="wikirag-drawer flex h-full w-full max-w-[min(92rem,98vw)] min-w-0 flex-col overflow-hidden rounded-l-[1.5rem] border-l border-[var(--color-border)] bg-[var(--color-bg)] shadow-2xl"
-          aria-label={t('wikirag.library.title')}
-          onClick={(event) => event.stopPropagation()}
-        >
-          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2.5">
-            <div className="min-w-0">
-              <h2 className="truncate text-sm font-semibold text-[var(--color-fg)]">{t('wikirag.library.title')}</h2>
-            </div>
-            <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-              <span className="rounded-md bg-[var(--color-bg-muted)] px-2 py-1 text-[10px] font-semibold tabular-nums text-[var(--color-fg-muted)]">
-                {indexStats.total}
+      <AppDrawer
+        open={knowledgeOpen}
+        onClose={() => setKnowledgeOpen(false)}
+        title={t('wikirag.library.title')}
+        width="full"
+        flushBody
+        headerExtra={
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+            <span className="rounded-md bg-[var(--color-bg-muted)] px-2 py-1 text-[10px] font-semibold tabular-nums text-[var(--color-fg-muted)]">
+              {indexStats.total}
+            </span>
+            {indexStats.ready > 0 ? (
+              <span className="rounded-md bg-[var(--color-success-bg)] px-2 py-1 text-[10px] font-semibold tabular-nums text-[var(--color-success-fg)]">
+                {indexStats.ready}
               </span>
-              {indexStats.ready > 0 ? (
-                <span className="rounded-md bg-[var(--color-success-bg)] px-2 py-1 text-[10px] font-semibold tabular-nums text-[var(--color-success-fg)]">
-                  {indexStats.ready}
-                </span>
-              ) : null}
-              {indexStats.pending > 0 ? (
-                <span className="rounded-md bg-blue-500/10 px-2 py-1 text-[10px] font-semibold tabular-nums text-blue-800 dark:text-blue-200">
-                  {indexStats.pending}
-                </span>
-              ) : null}
-              {indexStats.error > 0 ? (
-                <span className="rounded-md bg-red-500/10 px-2 py-1 text-[10px] font-semibold tabular-nums text-red-700 dark:text-red-300">
-                  {indexStats.error}
-                </span>
-              ) : null}
-            </div>
-            <button
-              type="button"
-              onClick={() => setKnowledgeOpen(false)}
-              className="shrink-0 rounded-lg border border-[var(--color-border)] p-1.5 text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)]"
-              aria-label={t('common.close')}
-            >
-              <IconClose className="h-4 w-4" />
-            </button>
-          </header>
+            ) : null}
+            {indexStats.pending > 0 ? (
+              <span className="rounded-md bg-blue-500/10 px-2 py-1 text-[10px] font-semibold tabular-nums text-blue-800 dark:text-blue-200">
+                {indexStats.pending}
+              </span>
+            ) : null}
+            {indexStats.error > 0 ? (
+              <span className="rounded-md bg-red-500/10 px-2 py-1 text-[10px] font-semibold tabular-nums text-red-700 dark:text-red-300">
+                {indexStats.error}
+              </span>
+            ) : null}
+          </div>
+        }
+      >
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {showIndexBanner ? (
             <div
@@ -1065,43 +1037,20 @@ export function WikiRagPage() {
       ) : null}
           </div>
           </div>
-        </aside>
-            </div>,
-            document.body,
-          )
-        : null}
+      </AppDrawer>
 
-      {modalDoc
-        ? createPortal(
-            <div
-              className="app-modal-layer wikirag-modal-backdrop fixed inset-0 z-[210] flex items-end justify-center bg-[color-mix(in_srgb,var(--color-bg)_50%,black)] p-0 backdrop-blur-sm sm:items-center sm:p-5"
-              role="dialog"
-              aria-modal
-              onClick={() => setModalDocId(null)}
-            >
-          <div
-            className="wikirag-modal-panel flex max-h-[min(96dvh,100%)] w-full max-w-none flex-col overflow-hidden rounded-t-[1.5rem] border border-[var(--color-border)] bg-[var(--color-surface)] p-0 shadow-2xl sm:max-h-[min(92vh,900px)] sm:max-w-[min(56rem,calc(100vw-2.5rem))] sm:rounded-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--color-border)] px-4 py-3 sm:px-5">
-              <h2 className="truncate text-base font-semibold text-[var(--color-fg)]">{modalDoc.original_filename}</h2>
-              <button
-                type="button"
-                onClick={() => setModalDocId(null)}
-                className="shrink-0 rounded-lg border border-[var(--color-border)] p-2 text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)]"
-                aria-label={t('wikirag.page.closeViewer')}
-              >
-                <IconClose className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-              <WikiRagDocViewer doc={modalDoc} canManage={canManage} embedded onSaved={() => void load()} />
-            </div>
-          </div>
-            </div>,
-            document.body,
-          )
-        : null}
+      <AppModal
+        open={Boolean(modalDoc)}
+        onClose={() => setModalDocId(null)}
+        title={modalDoc?.original_filename || t('wikirag.page.closeViewer')}
+        size="xl"
+        zIndexClass="z-[210]"
+        closeLabel={t('wikirag.page.closeViewer')}
+      >
+        {modalDoc ? (
+          <WikiRagDocViewer doc={modalDoc} canManage={canManage} embedded onSaved={() => void load()} />
+        ) : null}
+      </AppModal>
       {confirmDialog}
     </div>
   )

@@ -301,7 +301,7 @@ export function SettingsWolPage() {
                 </Link>
               </div>
             ) : (
-              <div className="app-table-shell mt-3 overflow-x-auto">
+              <div className="app-table-shell mt-3">
                 <table className="app-table w-full min-w-[36rem] text-left text-sm">
                   <thead>
                     <tr className="app-table-head">

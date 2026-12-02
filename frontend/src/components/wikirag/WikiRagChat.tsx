@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import type { WikiRagChatParsed } from '../../api'
 import { useT } from '../../i18n/LocaleContext'
+import { AppDrawer } from '../ui/AppDrawer'
 import {
   isWikiRagChatPending,
   loadWikiRagChats,
@@ -590,49 +590,23 @@ export function WikiRagChat({
         </div>
       </div>
       </div>
-      {sourceTurn?.parsed?.sources?.length
-        ? createPortal(
-            <div
-              className="app-modal-layer wikirag-modal-backdrop fixed inset-0 z-[200] flex justify-end bg-slate-950/35 backdrop-blur-[2px]"
-              role="dialog"
-              aria-modal
-              aria-label={t('wikirag.chat.sources')}
-              onClick={() => setSourcesFor(null)}
-            >
-          <aside
-            className="wikirag-drawer flex h-full w-full max-w-[min(32rem,94vw)] flex-col overflow-hidden rounded-l-[1.5rem] border-l border-[var(--color-border)] bg-[var(--color-bg)] shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
-              <div>
-                <h2 className="text-base font-semibold text-[var(--color-fg)]">{t('wikirag.chat.sources')}</h2>
-                <p className="mt-0.5 text-xs text-[var(--color-fg-muted)]">
-                  {sourceTurn.parsed.sources.length}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSourcesFor(null)}
-                className="rounded-lg border border-[var(--color-border)] p-2 text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)]"
-                aria-label={t('common.close')}
-              >
-                <IconClose className="h-5 w-5" />
-              </button>
-            </header>
-            <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
-              <WikiRagSources
-                sources={sourceTurn.parsed.sources}
-                onOpenDocument={(id) => {
-                  setSourcesFor(null)
-                  onOpenDocument?.(id)
-                }}
-              />
-            </div>
-          </aside>
-            </div>,
-            document.body,
-          )
-        : null}
+      <AppDrawer
+        open={Boolean(sourceTurn?.parsed?.sources?.length)}
+        onClose={() => setSourcesFor(null)}
+        title={t('wikirag.chat.sources')}
+        subtitle={sourceTurn?.parsed?.sources?.length ? String(sourceTurn.parsed.sources.length) : undefined}
+        width="md"
+      >
+        {sourceTurn?.parsed?.sources?.length ? (
+          <WikiRagSources
+            sources={sourceTurn.parsed.sources}
+            onOpenDocument={(id) => {
+              setSourcesFor(null)
+              onOpenDocument?.(id)
+            }}
+          />
+        ) : null}
+      </AppDrawer>
     </div>
   )
 }

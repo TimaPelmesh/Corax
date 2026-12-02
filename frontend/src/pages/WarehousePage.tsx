@@ -658,7 +658,7 @@ export function WarehousePage() {
             return (
               <article
                 key={section.key}
-                className="app-card app-table-shell overflow-hidden p-0"
+                className="app-card app-table-shell"
               >
                 <header className={`flex flex-wrap items-center gap-2 px-3 py-2.5 ${look.head}`}>
                   <span className="text-[15px] font-semibold text-[var(--color-fg)]">{section.label}</span>
@@ -1017,14 +1017,14 @@ export function WarehousePage() {
 
           {view === 'history' ? (
             historyBusy ? (
-              <div className="app-card app-table-shell overflow-hidden p-0" role="status" aria-busy="true">
+              <div className="app-card app-table-shell" role="status" aria-busy="true">
                 <span className="sr-only">{t('warehouse.loadingItems')}</span>
                 <TableSkeleton rows={6} cols={4} />
               </div>
             ) : movements.length === 0 ? (
               <div className="app-empty-state">{t('warehouse.historyEmpty')}</div>
             ) : (
-              <div className="app-card app-table-shell overflow-x-auto p-0">
+              <div className="app-card app-table-shell">
                 <table className="app-table min-w-full text-left text-sm">
                   <thead className="app-table-head">
                     <tr>
@@ -1084,7 +1084,7 @@ export function WarehousePage() {
               </div>
             )
           ) : loading ? (
-            <div className="app-card app-table-shell overflow-hidden p-0" role="status" aria-busy="true">
+            <div className="app-card app-table-shell" role="status" aria-busy="true">
               <span className="sr-only">{t('warehouse.loadingItems')}</span>
               <TableSkeleton rows={6} cols={5} />
             </div>

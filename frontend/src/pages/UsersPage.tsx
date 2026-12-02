@@ -896,7 +896,7 @@ export function UsersPage() {
       ) : null}
 
       {section === 'directory' ? (
-        <div className="app-card app-table-shell overflow-hidden p-0">
+        <div className="app-card app-table-shell">
           <div className="border-b border-[var(--color-border)] px-4 py-3">
             <h2 className="text-[13px] font-semibold text-[var(--color-fg-subtle)]">
               {t('users.directoryTitle')}

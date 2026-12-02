@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../i18n/LocaleContext'
+import { useOverlayChrome } from './ui/useOverlayChrome'
 
 export type ConfirmTone = 'primary' | 'danger'
 
@@ -34,38 +35,12 @@ export function ConfirmDialog({
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
 
-  useEffect(() => {
-    if (!open) return
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const timer = window.setTimeout(() => confirmRef.current?.focus(), 0)
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onCloseRef.current()
-        return
-      }
-      if (event.key !== 'Tab') return
-      const root = panelRef.current
-      if (!root) return
-      const items = Array.from(root.querySelectorAll<HTMLElement>('button:not([disabled])'))
-      if (!items.length) return
-      const first = items[0]
-      const last = items[items.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => {
-      window.clearTimeout(timer)
-      document.removeEventListener('keydown', onKey)
-      previous?.focus()
-    }
-  }, [open])
+  useOverlayChrome({
+    open,
+    onClose: () => onCloseRef.current(),
+    panelRef,
+    initialFocusRef: confirmRef,
+  })
 
   if (!open) return null
 
@@ -73,7 +48,8 @@ export function ConfirmDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-[color-mix(in_srgb,var(--color-bg)_50%,black)] p-4"
+      className="app-modal-layer fixed inset-0 z-[200] flex items-end justify-center bg-[color-mix(in_srgb,var(--color-bg)_50%,black)] p-0 backdrop-blur-[2px] sm:items-center sm:p-5"
+      role="presentation"
       onClick={onClose}
     >
       <div
@@ -82,29 +58,34 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={hasBody ? bodyId : undefined}
-        className="w-full max-w-md rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5"
+        tabIndex={-1}
+        className="app-modal-panel app-modal-panel--sm"
         onClick={(event) => event.stopPropagation()}
       >
-        <h2 id={titleId} className="text-base font-semibold text-[var(--color-fg)]">
-          {title}
-        </h2>
-        {hasBody ? (
-          <p id={bodyId} className="mt-2 whitespace-pre-line text-sm leading-6 text-[var(--color-fg-muted)]">
-            {body}
-          </p>
-        ) : null}
-        <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="app-btn app-btn-secondary !min-h-9">
-            {t('common.cancel')}
-          </button>
-          <button
-            ref={confirmRef}
-            type="button"
-            onClick={onConfirm}
-            className={tone === 'danger' ? 'app-btn app-btn-danger !min-h-9' : 'app-btn app-btn-primary !min-h-9'}
-          >
-            {confirmLabel}
-          </button>
+        <div className="app-modal-panel__header">
+          <h2 id={titleId} className="app-modal-panel__title">
+            {title}
+          </h2>
+        </div>
+        <div className="app-modal-panel__body">
+          {hasBody ? (
+            <p id={bodyId} className="whitespace-pre-line text-sm leading-6 text-[var(--color-fg-muted)]">
+              {body}
+            </p>
+          ) : null}
+          <div className={`${hasBody ? 'mt-4' : ''} flex justify-end gap-2`}>
+            <button type="button" onClick={onClose} className="app-btn app-btn-secondary !min-h-9">
+              {t('common.cancel')}
+            </button>
+            <button
+              ref={confirmRef}
+              type="button"
+              onClick={onConfirm}
+              className={tone === 'danger' ? 'app-btn app-btn-danger !min-h-9' : 'app-btn app-btn-primary !min-h-9'}
+            >
+              {confirmLabel}
+            </button>
+          </div>
         </div>
       </div>
     </div>,

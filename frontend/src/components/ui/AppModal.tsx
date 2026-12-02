@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { IconClose } from '../icons'
 import { useT } from '../../i18n/LocaleContext'
+import { useOverlayChrome } from './useOverlayChrome'
 
 export type AppModalSize = 'sm' | 'md' | 'lg' | 'xl'
 
@@ -13,6 +14,12 @@ export type AppModalProps = {
   size?: AppModalSize
   /** Overrides default `common.close` aria-label when LocaleProvider is unavailable. */
   closeLabel?: string
+  /** Extra nodes in the header before the close button. */
+  headerExtra?: ReactNode
+  /** Drop default body padding (document viewers, custom layouts). */
+  flushBody?: boolean
+  className?: string
+  zIndexClass?: string
 }
 
 const SIZE_CLASS: Record<AppModalSize, string> = {
@@ -22,7 +29,7 @@ const SIZE_CLASS: Record<AppModalSize, string> = {
   xl: 'app-modal-panel--xl',
 }
 
-/** Shared modal shell: portal, Escape, backdrop click, focus restore. */
+/** Shared modal shell: portal, Escape, backdrop click, focus trap, soft radii. */
 export function AppModal({
   open,
   title,
@@ -30,6 +37,10 @@ export function AppModal({
   children,
   size = 'md',
   closeLabel,
+  headerExtra,
+  flushBody,
+  className = '',
+  zIndexClass = 'z-[200]',
 }: AppModalProps) {
   const t = useT()
   const titleId = useId()
@@ -40,29 +51,18 @@ export function AppModal({
 
   const resolvedClose = closeLabel ?? t('common.close')
 
-  useEffect(() => {
-    if (!open) return
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const timer = window.setTimeout(() => closeRef.current?.focus(), 0)
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onCloseRef.current()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => {
-      window.clearTimeout(timer)
-      document.removeEventListener('keydown', onKey)
-      previous?.focus()
-    }
-  }, [open])
+  useOverlayChrome({
+    open,
+    onClose: () => onCloseRef.current(),
+    panelRef,
+    initialFocusRef: closeRef,
+  })
 
   if (!open) return null
 
   return createPortal(
     <div
-      className="app-modal-layer fixed inset-0 z-[200] flex items-stretch justify-center bg-[color-mix(in_srgb,var(--color-bg)_50%,black)] p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className={`app-modal-layer fixed inset-0 ${zIndexClass} flex items-end justify-center bg-[color-mix(in_srgb,var(--color-bg)_50%,black)] p-0 backdrop-blur-[2px] sm:items-center sm:p-5`}
       role="presentation"
       onClick={onClose}
     >
@@ -71,13 +71,15 @@ export function AppModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`app-modal-panel ${SIZE_CLASS[size]}`}
+        tabIndex={-1}
+        className={`app-modal-panel ${SIZE_CLASS[size]} ${className}`.trim()}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="app-modal-panel__header">
           <h2 id={titleId} className="app-modal-panel__title">
             {title}
           </h2>
+          {headerExtra}
           <button
             ref={closeRef}
             type="button"
@@ -88,7 +90,7 @@ export function AppModal({
             <IconClose className="h-5 w-5" />
           </button>
         </div>
-        <div className="app-modal-panel__body">{children}</div>
+        <div className={`app-modal-panel__body ${flushBody ? 'app-modal-panel__body--flush' : ''}`}>{children}</div>
       </div>
     </div>,
     document.body,

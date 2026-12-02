@@ -278,7 +278,7 @@ export function AgentTokensPage() {
       ) : active.length === 0 ? (
         <div className="app-empty-state">{t('agentTokens.emptyState')}</div>
       ) : (
-        <div className="app-card app-table-shell overflow-hidden p-0">
+        <div className="app-card app-table-shell">
           <div className="overflow-x-auto overscroll-x-contain">
             <table className="app-table min-w-[40rem] w-full text-left text-sm">
               <thead>

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -75,5 +75,25 @@ describe('AppModal', () => {
       </LocaleProvider>,
     )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('traps focus with Tab inside the panel', async () => {
+    const user = userEvent.setup()
+    render(
+      <LocaleProvider>
+        <AppModal open title="Trap" onClose={() => undefined}>
+          <button type="button">Alpha</button>
+          <button type="button">Beta</button>
+        </AppModal>
+      </LocaleProvider>,
+    )
+    const close = screen.getByRole('button', { name: /close|закрыть/i })
+    await waitFor(() => expect(close).toHaveFocus())
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Alpha' })).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Beta' })).toHaveFocus()
+    await user.tab()
+    expect(close).toHaveFocus()
   })
 })
