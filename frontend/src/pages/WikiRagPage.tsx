@@ -621,7 +621,7 @@ export function WikiRagPage() {
     <div className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
       <div className="wikirag-workspace min-h-0 flex-1">
         <section
-          className="wikirag-shell flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-[1.35rem] border border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_94%,transparent)] shadow-[0_18px_50px_-28px_rgba(15,23,42,0.35)]"
+          className="wikirag-shell flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-[1.65rem] border border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_94%,transparent)] shadow-[0_18px_50px_-28px_rgba(15,23,42,0.35)]"
           aria-label={t('wikirag.page.chatAria')}
         >
           <div className="flex shrink-0 items-center gap-1 border-b border-[var(--color-border)]/80 px-3 py-2.5">
@@ -676,7 +676,7 @@ export function WikiRagPage() {
               onClick={() => setKnowledgeOpen(false)}
             >
         <aside
-          className="wikirag-drawer flex h-full w-full max-w-[min(92rem,98vw)] min-w-0 flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-bg)] shadow-2xl"
+          className="wikirag-drawer flex h-full w-full max-w-[min(92rem,98vw)] min-w-0 flex-col overflow-hidden rounded-l-[1.5rem] border-l border-[var(--color-border)] bg-[var(--color-bg)] shadow-2xl"
           aria-label={t('wikirag.library.title')}
           onClick={(event) => event.stopPropagation()}
         >
@@ -1074,13 +1074,13 @@ export function WikiRagPage() {
       {modalDoc
         ? createPortal(
             <div
-              className="app-modal-layer wikirag-modal-backdrop fixed inset-0 z-[210] flex items-stretch justify-center bg-[color-mix(in_srgb,var(--color-bg)_50%,black)] p-0 backdrop-blur-sm sm:items-center sm:p-4"
+              className="app-modal-layer wikirag-modal-backdrop fixed inset-0 z-[210] flex items-end justify-center bg-[color-mix(in_srgb,var(--color-bg)_50%,black)] p-0 backdrop-blur-sm sm:items-center sm:p-5"
               role="dialog"
               aria-modal
               onClick={() => setModalDocId(null)}
             >
           <div
-            className="wikirag-modal-panel flex max-h-[100dvh] w-full max-w-none flex-col overflow-hidden rounded-none border-0 bg-[var(--color-surface)] p-0 sm:max-h-[min(92vh,900px)] sm:max-w-[min(56rem,calc(100vw-2rem))] sm:rounded-xl sm:border sm:border-[var(--color-border)] sm:shadow-2xl"
+            className="wikirag-modal-panel flex max-h-[min(96dvh,100%)] w-full max-w-none flex-col overflow-hidden rounded-t-[1.5rem] border border-[var(--color-border)] bg-[var(--color-surface)] p-0 shadow-2xl sm:max-h-[min(92vh,900px)] sm:max-w-[min(56rem,calc(100vw-2.5rem))] sm:rounded-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--color-border)] px-4 py-3 sm:px-5">

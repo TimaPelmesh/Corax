@@ -47,7 +47,8 @@ def test_classic_prompt_allows_reasoned_fallback(monkeypatch):
     assert "контекст" in system.lower()
     assert "не выдумывай" in system.lower()
     assert "расчёт" in system.lower()
-    assert "следователь" in system.lower()
+    assert "исследуй" in system.lower()
+    assert "проверено по" in system.lower()
     assert "готовая фраза" not in user.lower() or "кому стоит" in user.lower()
 
 

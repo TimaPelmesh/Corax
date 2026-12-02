@@ -74,7 +74,48 @@ type Block =
   | { type: 'step'; text: string }
   | { type: 'hr' }
   | { type: 'code'; lang: string; text: string }
+  | { type: 'verified'; text: string }
   | { type: 'p'; text: string }
+
+const VERIFIED_RE = /^\s*(?:проверено\s*по|verified\s*(?:by|via)|checked\s*(?:via|against))\s*[:：]\s*(.+?)\s*$/i
+
+const TOOL_LABELS: Record<string, string> = {
+  search_printers: 'Принтеры',
+  search_computers: 'ПК',
+  search_software_catalog: 'Каталог ПО',
+  get_risk_overview: 'Риски',
+  get_computer: 'Карточка ПК',
+  get_network_device: 'Сеть',
+  search_tickets: 'Заявки',
+  search_wiki: 'Wiki',
+  query_corax: 'Снимок CORAX',
+}
+
+function prettyVerifiedSource(raw: string): string {
+  return raw
+    .replace(/\btool:([a-z0-9_]+)\b/gi, (_, name: string) => TOOL_LABELS[name] || name)
+    .replace(/\b(search_printers|search_computers|search_software_catalog|get_risk_overview|get_computer|get_network_device|search_tickets|search_wiki|query_corax)\b/gi, (name) => {
+      const key = name.toLowerCase()
+      return TOOL_LABELS[key] || name
+    })
+    .replace(/\s*,\s*/g, ' · ')
+    .trim()
+}
+
+function splitVerifiedLine(text: string): { body: string; verified: string | null } {
+  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  let verified: string | null = null
+  const kept: string[] = []
+  for (const line of lines) {
+    const m = line.match(VERIFIED_RE)
+    if (m) {
+      verified = prettyVerifiedSource(m[1] || '')
+      continue
+    }
+    kept.push(line)
+  }
+  return { body: kept.join('\n').trim(), verified }
+}
 
 function parseBlocks(src: string): Block[] {
   const lines = src.replace(/\r\n/g, '\n').split('\n')
@@ -139,11 +180,19 @@ function parseBlocks(src: string): Block[] {
       continue
     }
 
+    const soloVerified = line.match(VERIFIED_RE)
+    if (soloVerified) {
+      blocks.push({ type: 'verified', text: prettyVerifiedSource(soloVerified[1] || '') })
+      i += 1
+      continue
+    }
+
     const para: string[] = [line]
     i += 1
     while (
       i < lines.length &&
       lines[i].trim() &&
+      !VERIFIED_RE.test(lines[i]) &&
       !/^\s*#{1,4}\s/.test(lines[i]) &&
       !/^\s*[-*•]\s+/.test(lines[i]) &&
       !/^\s*\d+[.)]\s+/.test(lines[i]) &&
@@ -153,7 +202,10 @@ function parseBlocks(src: string): Block[] {
       para.push(lines[i])
       i += 1
     }
-    blocks.push({ type: 'p', text: para.join('\n') })
+    const joined = para.join('\n')
+    const split = splitVerifiedLine(joined)
+    if (split.body) blocks.push({ type: 'p', text: split.body })
+    if (split.verified) blocks.push({ type: 'verified', text: split.verified })
   }
   return demoteOlBeforeBullets(blocks)
 }
@@ -228,7 +280,7 @@ export function WikiRagMarkdown({
   const lastIdx = blocks.length - 1
 
   return (
-    <div className={`wikirag-md space-y-2.5 text-[13px] leading-relaxed text-[var(--color-fg)] ${className}`}>
+    <div className={`wikirag-md space-y-3 text-[13.5px] leading-[1.65] text-[var(--color-fg)] ${className}`}>
       {blocks.map((b, idx) => {
         const tail = streaming && idx === lastIdx
         const caret = tail ? <span className="wikirag-caret" aria-hidden /> : null
@@ -247,9 +299,12 @@ export function WikiRagMarkdown({
         if (b.type === 'ul') {
           const lastItem = b.items.length - 1
           return (
-            <ul key={idx} className="list-disc space-y-1 pl-4 marker:text-[var(--color-fg-muted)]">
+            <ul key={idx} className="m-0 list-none space-y-1.5 p-0">
               {b.items.map((item, j) => (
-                <li key={j}>
+                <li
+                  key={j}
+                  className="rounded-xl border border-[var(--color-border)]/60 bg-[var(--color-bg-muted)]/55 px-3 py-1.5 text-[13px] leading-relaxed"
+                >
                   {renderStreamText(item, `ul${idx}-${j}`, tail && j === lastItem)}
                   {tail && j === lastItem ? caret : null}
                 </li>
@@ -271,11 +326,19 @@ export function WikiRagMarkdown({
         if (b.type === 'ol') {
           const lastItem = b.items.length - 1
           return (
-            <ol key={idx} className="list-decimal space-y-1 pl-4 marker:text-[var(--color-fg-muted)]">
+            <ol key={idx} className="m-0 list-none space-y-1.5 p-0">
               {b.items.map((item, j) => (
-                <li key={j}>
-                  {renderStreamText(item, `ol${idx}-${j}`, tail && j === lastItem)}
-                  {tail && j === lastItem ? caret : null}
+                <li
+                  key={j}
+                  className="flex gap-2.5 rounded-xl border border-[var(--color-border)]/60 bg-[var(--color-bg-muted)]/55 px-3 py-1.5 text-[13px] leading-relaxed"
+                >
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary-muted)] text-[10px] font-bold tabular-nums text-[var(--color-primary)]">
+                    {j + 1}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    {renderStreamText(item, `ol${idx}-${j}`, tail && j === lastItem)}
+                    {tail && j === lastItem ? caret : null}
+                  </span>
                 </li>
               ))}
             </ol>
@@ -285,15 +348,36 @@ export function WikiRagMarkdown({
           return (
             <pre
               key={idx}
-              className="overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-muted)] px-3 py-2 font-mono text-[12px] leading-snug text-[var(--color-fg)]"
+              className="overflow-x-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-muted)] px-3 py-2 font-mono text-[12px] leading-snug text-[var(--color-fg)]"
             >
               <code>{b.text}</code>
               {caret}
             </pre>
           )
         }
+        if (b.type === 'verified') {
+          return (
+            <div
+              key={idx}
+              className="wikirag-verified mt-1 inline-flex max-w-full items-center gap-2 rounded-full border border-[var(--color-info-border)] bg-[var(--color-info-bg)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--color-info-fg)] shadow-sm"
+            >
+              <span
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--color-info-fg)_18%,transparent)] text-[10px]"
+                aria-hidden
+              >
+                ✓
+              </span>
+              <span className="min-w-0 truncate">
+                <span className="opacity-80">Проверено по</span>
+                <span className="mx-1.5 opacity-40">·</span>
+                <span className="font-semibold">{b.text || 'фактам'}</span>
+              </span>
+              {caret}
+            </div>
+          )
+        }
         return (
-          <p key={idx} className="whitespace-pre-wrap">
+          <p key={idx} className="whitespace-pre-wrap text-[13.5px] leading-[1.65]">
             {renderStreamText(b.text, `p${idx}`, tail)}
             {caret}
           </p>

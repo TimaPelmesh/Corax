@@ -131,7 +131,7 @@ function WikiRagRowMenu({
       />
       <div
         role="menu"
-        className={`wikirag-fs-menu fixed z-[230] ${widthClass} overflow-hidden rounded-lg border border-[var(--color-border)] py-1 shadow-xl`}
+        className={`wikirag-fs-menu fixed z-[230] ${widthClass} overflow-hidden rounded-2xl border border-[var(--color-border)] py-1 shadow-xl`}
         style={{ top: pos.top, left: pos.left }}
       >
         {children}
@@ -908,7 +908,7 @@ export function WikiRagLibrary({
           onClick={() => setRenaming(null)}
         >
           <form
-            className="w-full max-w-sm rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xl"
+            className="w-full max-w-sm rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => void submitRename(e)}
           >
@@ -947,7 +947,7 @@ export function WikiRagLibrary({
           onClick={() => setMovingDoc(null)}
         >
           <form
-            className="w-full max-w-sm rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xl"
+            className="w-full max-w-sm rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => void submitMove(e)}
           >

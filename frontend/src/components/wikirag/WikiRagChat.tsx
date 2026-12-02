@@ -263,7 +263,7 @@ export function WikiRagChat({
       ) : null}
 
       <aside
-        className={`absolute inset-y-0 left-0 z-30 flex w-[min(17rem,86vw)] shrink-0 flex-col border-r border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_96%,transparent)] p-2.5 backdrop-blur-md transition-transform lg:static lg:z-auto lg:w-[15.5rem] lg:translate-x-0 ${
+        className={`absolute inset-y-0 left-0 z-30 flex w-[min(17rem,86vw)] shrink-0 flex-col border-r border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_96%,transparent)] p-2.5 backdrop-blur-md transition-transform lg:static lg:z-auto lg:w-[15.5rem] lg:translate-x-0 lg:rounded-bl-[1.35rem] ${
           sessionsOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -584,7 +584,7 @@ export function WikiRagChat({
               onClick={() => setSourcesFor(null)}
             >
           <aside
-            className="wikirag-drawer flex h-full w-full max-w-[min(32rem,94vw)] flex-col border-l border-[var(--color-border)] bg-[var(--color-bg)] shadow-2xl"
+            className="wikirag-drawer flex h-full w-full max-w-[min(32rem,94vw)] flex-col overflow-hidden rounded-l-[1.5rem] border-l border-[var(--color-border)] bg-[var(--color-bg)] shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
             <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">

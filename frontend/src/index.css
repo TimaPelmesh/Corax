@@ -1648,6 +1648,10 @@ body {
   animation: wikirag-modal-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.wikirag-verified {
+  animation: wikirag-msg-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @keyframes wikirag-index-spin {
   to {
     transform: rotate(360deg);
@@ -1835,6 +1839,7 @@ body {
   .wikirag-modal-backdrop,
   .wikirag-drawer,
   .wikirag-modal-panel,
+  .wikirag-verified,
   .wikirag-index-shimmer,
   .wikirag-index-pending,
   .wikirag-index-banner,

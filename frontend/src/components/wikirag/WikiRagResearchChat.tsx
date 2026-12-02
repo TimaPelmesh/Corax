@@ -178,7 +178,7 @@ export function WikiRagResearchChat() {
       ) : null}
 
       <aside
-        className={`absolute inset-y-0 left-0 z-30 flex w-[min(17rem,86vw)] shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 transition-transform lg:static lg:z-auto lg:w-64 lg:translate-x-0 ${
+        className={`absolute inset-y-0 left-0 z-30 flex w-[min(17rem,86vw)] shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 transition-transform lg:static lg:z-auto lg:w-64 lg:translate-x-0 lg:rounded-bl-[1.35rem] ${
           sessionsOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -186,7 +186,7 @@ export function WikiRagResearchChat() {
           <button
             type="button"
             onClick={addSession}
-            className="inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 text-[12px] font-semibold text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-200"
+            className="inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 text-[12px] font-semibold text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-200"
           >
             <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M8 3.2v9.6M3.2 8h9.6" strokeLinecap="round" />
@@ -427,7 +427,7 @@ export function WikiRagResearchChat() {
             send()
           }}
         >
-          <div className="wikirag-composer flex items-end gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-muted)]/40 px-2.5 py-2 transition-[border-color,box-shadow,background-color] focus-within:border-[var(--color-primary)] focus-within:bg-[var(--color-surface)] focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_18%,transparent)]">
+          <div className="wikirag-composer flex items-end gap-2 rounded-[1.4rem] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 shadow-[0_10px_40px_-18px_rgba(15,23,42,0.35)] transition-[border-color,box-shadow,transform] focus-within:border-[var(--color-primary)] focus-within:shadow-[0_12px_42px_-16px_color-mix(in_srgb,var(--color-primary)_45%,transparent)]">
             <textarea
               ref={textareaRef}
               value={input}
@@ -446,7 +446,7 @@ export function WikiRagResearchChat() {
               type="submit"
               disabled={!input.trim() || sending}
               onMouseDown={(e) => e.preventDefault()}
-              className="mb-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--color-primary)] text-white disabled:opacity-40"
+              className="mb-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--color-primary)] text-white shadow-sm disabled:opacity-40"
               aria-label={t('wikirag.chat.send')}
             >
               <IconSend className="h-[18px] w-[18px]" />
