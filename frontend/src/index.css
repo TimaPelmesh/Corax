@@ -1042,8 +1042,9 @@ body {
     border: 1px solid var(--color-border);
     background: var(--color-surface);
     box-shadow: var(--shadow-card);
-    overflow: auto;
-    overscroll-behavior: contain;
+    /* Horizontal only: overflow:auto + overscroll contain trapped vertical page scroll on hover. */
+    overflow-x: auto;
+    overflow-y: visible;
   }
 
   .app-card.app-table-shell,
