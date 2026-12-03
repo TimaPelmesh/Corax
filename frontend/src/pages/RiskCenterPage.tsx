@@ -10,7 +10,7 @@ import { useAuth } from '../AuthContext'
 import { ComputerDetailModal } from '../components/ComputerDetailModal'
 import { PageHeader } from '../components/PageHeader'
 import { Skeleton } from '../components/Skeleton'
-import { KitPage, KitPanel, KitSegmented, KitStatChip, KitTable, KitTableShell } from '../components/ui/kit'
+import { KitPage, KitPanel, KitSegmented, KitStatChip, KitTable, KitTableShell, KitToolbar } from '../components/ui/kit'
 import { useLocale } from '../i18n/LocaleContext'
 import { peekCache, putCache } from '../lib/viewCache'
 import { RISK_OVERVIEW_KEY } from '../tabWarm'
@@ -280,7 +280,47 @@ export function RiskCenterPage() {
 
   return (
     <KitPage wide>
-      <PageHeader title={c.title} subtitle={c.subtitle} />
+      <PageHeader title={c.title} />
+
+      <KitToolbar
+        leading={
+          <p className="text-xs text-[var(--color-fg-subtle)]">
+            {c.updated} · {new Date(overview.generated_at).toLocaleString()}
+            {latestHistory ? ` · ${c.historyScore}: ${latestHistory.fleet_health_score}` : ''}
+          </p>
+        }
+      >
+        <Link to="/computers" className="app-btn app-btn-secondary app-btn--sm w-full sm:w-auto">
+          {c.openFleet}
+        </Link>
+      </KitToolbar>
+
+      <div className="flex flex-wrap gap-2">
+        <KitStatChip
+          label={c.health}
+          value={
+            healthDelta != null
+              ? `${overview.fleet_health_score} (${healthDelta > 0 ? `+${healthDelta}` : healthDelta})`
+              : overview.fleet_health_score
+          }
+          tone={overview.fleet_health_score >= 80 ? 'success' : overview.fleet_health_score >= 50 ? 'warning' : 'danger'}
+        />
+        <KitStatChip label={c.total} value={overview.computers_total} />
+        <KitStatChip label={c.openFindings} value={statusCounts.open} tone={statusCounts.open > 0 ? 'danger' : 'success'} />
+        <KitStatChip label={c.critical} value={overview.computers_critical} tone={overview.computers_critical > 0 ? 'danger' : 'neutral'} />
+        <KitStatChip label={c.antivirus} value={`${antivirusPercent}%`} tone="info" />
+        <KitStatChip label={c.healthy} value={overview.computers_healthy} tone="success" />
+      </div>
+
+      {history.length > 0 ? (
+        <KitPanel padded>
+          <h2 className="kit-section-title">{c.history}</h2>
+          <p className="kit-section-desc">{c.historyHint}</p>
+          <div className="mt-4">
+            <HistoryChart items={history} label={c.history} />
+          </div>
+        </KitPanel>
+      ) : null}
 
       <KitPanel className="flex flex-col gap-3" padded>
         <div className="flex flex-wrap items-center gap-2">
@@ -312,49 +352,6 @@ export function RiskCenterPage() {
               { id: 'ignored', label: `${c.ignored} · ${statusCounts.ignored}` },
             ]}
           />
-          <Link to="/computers" className="ml-auto text-sm font-medium text-[var(--color-primary)] no-underline hover:underline">
-            {c.openFleet}
-          </Link>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <KitStatChip
-            label={c.health}
-            value={
-              healthDelta != null
-                ? `${overview.fleet_health_score} (${healthDelta > 0 ? `+${healthDelta}` : healthDelta})`
-                : overview.fleet_health_score
-            }
-            tone={overview.fleet_health_score >= 80 ? 'success' : overview.fleet_health_score >= 50 ? 'warning' : 'danger'}
-          />
-          <KitStatChip label={c.total} value={overview.computers_total} />
-          <KitStatChip label={c.openFindings} value={statusCounts.open} tone={statusCounts.open > 0 ? 'danger' : 'success'} />
-          <KitStatChip label={c.critical} value={overview.computers_critical} tone={overview.computers_critical > 0 ? 'danger' : 'neutral'} />
-          <KitStatChip label={c.antivirus} value={`${antivirusPercent}%`} tone="info" />
-          <KitStatChip label={c.healthy} value={overview.computers_healthy} tone="success" />
-        </div>
-        <p className="text-xs text-[var(--color-fg-subtle)]">
-          {c.updated} · {new Date(overview.generated_at).toLocaleString()}
-          {latestHistory ? ` · ${c.historyScore}: ${latestHistory.fleet_health_score}` : ''}
-        </p>
-      </KitPanel>
-
-      <KitPanel padded>
-        <h2 className="kit-section-title">{c.history}</h2>
-        <p className="kit-section-desc">{c.historyHint}</p>
-        <div className="mt-4">
-          {history.length > 0 ? (
-            <HistoryChart items={history} label={c.history} />
-          ) : (
-            <p className="text-sm text-[var(--color-fg-muted)]">{c.historyEmpty}</p>
-          )}
-        </div>
-      </KitPanel>
-
-      <KitPanel className="flex flex-col gap-3" padded>
-        <div>
-          <h2 className="kit-section-title">{c.problems}</h2>
-          <p className="kit-section-desc">{c.problemsHint}</p>
         </div>
         <KitTableShell>
           <KitTable>
