@@ -131,7 +131,7 @@ export function WikiRagAgentTrace({
           <span className="mt-0.5 block truncate text-[11px] text-[var(--color-fg-subtle)]">{summary}</span>
         </span>
         <span
-          className={`shrink-0 text-[var(--color-fg-subtle)] transition-transform duration-300 ${open ? 'rotate-180' : ''}`}
+          className={`shrink-0 text-[var(--color-fg-subtle)] transition-transform duration-100 ${open ? 'rotate-180' : ''}`}
           aria-hidden
         >
           ▾
@@ -139,7 +139,7 @@ export function WikiRagAgentTrace({
       </button>
 
       <div
-        className={`wikirag-trace-panel grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`wikirag-trace-panel grid transition-[grid-template-rows] duration-100 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
         }`}
       >
@@ -202,7 +202,7 @@ export function WikiRagAgentTrace({
                     </button>
                     {step.detail ? (
                       <div
-                        className={`wikirag-trace-detail grid transition-[grid-template-rows] duration-250 ease-out ${
+                        className={`wikirag-trace-detail grid transition-[grid-template-rows] duration-100 ease-out ${
                           detailOpen ? 'mt-1.5 grid-rows-[1fr]' : 'grid-rows-[0fr]'
                         }`}
                       >

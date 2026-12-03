@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, type Computer, type NetworkPrinter, type ServiceRequestRow } from '../api'
+import { api, type ServiceRequestRow } from '../api'
 import { useAuth } from '../AuthContext'
-import { useLocale } from '../i18n/LocaleContext'
+import { useLocale, type MessageKey } from '../i18n/LocaleContext'
 import { buildNavSections } from './layout/navConfig'
+import {
+  groupCatalogHits,
+  hitsFromCatalog,
+  readSearchCache,
+  writeSearchCache,
+  type CatalogEntityType,
+  type CatalogSearchHit,
+} from '../lib/catalogSearch'
 import {
   readNotificationPrefs,
   unreadAssigned,
@@ -11,14 +19,34 @@ import {
   type NotificationPrefs,
 } from '../lib/notificationPrefs'
 import { useToast } from '../ToastContext'
-import { IconBell, IconLogout, IconPcs, IconPrinter, IconSearch, IconSettings, IconTicket } from './icons'
+import {
+  IconBell,
+  IconGraph,
+  IconLogout,
+  IconPcs,
+  IconPeripheral,
+  IconPrinter,
+  IconSearch,
+  IconSettings,
+  IconSoftware,
+  IconTicket,
+  IconWarehouse,
+} from './icons'
 import { UserPrefsPanel, type PrefsNavItem } from './UserPrefsPanel'
 import { UserAvatar } from './UserAvatar'
 
-type SearchHit =
-  | { kind: 'computer'; id: number; title: string; subtitle: string; to: string }
-  | { kind: 'printer'; id: number; title: string; subtitle: string; to: string }
-  | { kind: 'request'; id: number; title: string; subtitle: string; to: string; row: ServiceRequestRow }
+const SEARCH_GROUP_META: Record<
+  CatalogEntityType,
+  { icon: ComponentType<{ className?: string }>; labelKey: MessageKey }
+> = {
+  computer: { icon: IconPcs, labelKey: 'chrome.searchComputer' },
+  printer: { icon: IconPrinter, labelKey: 'chrome.searchPrinter' },
+  service_request: { icon: IconTicket, labelKey: 'chrome.searchRequest' },
+  software: { icon: IconSoftware, labelKey: 'chrome.searchSoftware' },
+  network_device: { icon: IconGraph, labelKey: 'chrome.searchNetwork' },
+  stock_item: { icon: IconWarehouse, labelKey: 'chrome.searchWarehouse' },
+  monitor: { icon: IconPeripheral, labelKey: 'chrome.searchMonitor' },
+}
 
 function requestLabel(r: ServiceRequestRow): string {
   return r.ticket_no != null ? `#${r.ticket_no} · ${r.title}` : r.title
@@ -42,7 +70,7 @@ export function AppTopBar({ navItems = [] }: AppTopBarProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(0)
   const [searchLoading, setSearchLoading] = useState(false)
-  const [hits, setHits] = useState<SearchHit[]>([])
+  const [hits, setHits] = useState<CatalogSearchHit[]>([])
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   const [profileOpen, setProfileOpen] = useState(false)
@@ -98,55 +126,39 @@ export function AppTopBar({ navItems = [] }: AppTopBarProps) {
       setSearchLoading(false)
       return
     }
+    const cached = readSearchCache(q)
+    if (cached) {
+      setHits(hitsFromCatalog(cached))
+      setSearchLoading(false)
+      setSearchOpen(true)
+      return
+    }
     let cancelled = false
+    const ctrl = new AbortController()
     setSearchLoading(true)
     const timer = window.setTimeout(() => {
-      void (async () => {
-        try {
-          const [computersRes, printers, requestsRes] = await Promise.all([
-            api.computers({ q, limit: 8, view: 'list' }),
-            api.printers({ q, limit: 8 }),
-            api.serviceRequests({ q, limit: 8, brief: true }),
-          ])
+      void api
+        .searchCatalog(q, { limit: 24, signal: ctrl.signal })
+        .then((res) => {
           if (cancelled) return
-          const computerHits: SearchHit[] = (computersRes.items as Computer[]).slice(0, 6).map((c) => ({
-            kind: 'computer',
-            id: c.id,
-            title: c.hostname,
-            subtitle: [c.ip_address, c.model].filter(Boolean).join(' · ') || t('chrome.searchComputer'),
-            to: `/computers?computer=${c.id}`,
-          }))
-          const printerHits: SearchHit[] = (printers as NetworkPrinter[]).slice(0, 6).map((p) => ({
-            kind: 'printer',
-            id: p.id,
-            title: p.name,
-            subtitle: [p.ip_address, p.location, p.snmp_model].filter(Boolean).join(' · ') || t('chrome.searchPrinter'),
-            to: `/printers`,
-          }))
-          const requestHits: SearchHit[] = requestsRes.items
-            .slice(0, 6)
-            .map((r) => ({
-              kind: 'request' as const,
-              id: r.id,
-              title: requestLabel(r),
-              subtitle: [r.status, r.computer_hostname, r.requester_name].filter(Boolean).join(' · '),
-              to: `/requests/database?edit=${r.id}`,
-              row: r,
-            }))
-          setHits([...computerHits, ...printerHits, ...requestHits])
+          writeSearchCache(q, res.items)
+          setHits(hitsFromCatalog(res.items))
           setSearchOpen(true)
-        } catch {
-          if (!cancelled) setHits([])
-        } finally {
+        })
+        .catch((error) => {
+          if (cancelled || (error instanceof Error && error.name === 'AbortError')) return
+          setHits([])
+        })
+        .finally(() => {
           if (!cancelled) setSearchLoading(false)
-        }
-      })()
-    }, 280)
+        })
+    }, 90)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
+      ctrl.abort()
     }
-  }, [query, t])
+  }, [query])
 
   useEffect(() => {
     if (!user) {
@@ -230,12 +242,7 @@ export function AppTopBar({ navItems = [] }: AppTopBarProps) {
     }
   }, [user, t, toast])
 
-  const groupedHits = useMemo(() => {
-    const computers = hits.filter((h) => h.kind === 'computer')
-    const printers = hits.filter((h) => h.kind === 'printer')
-    const requests = hits.filter((h) => h.kind === 'request')
-    return { computers, printers, requests }
-  }, [hits])
+  const groupedHits = useMemo(() => groupCatalogHits(hits), [hits])
 
   const pages = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -263,7 +270,7 @@ export function AppTopBar({ navItems = [] }: AppTopBarProps) {
 
   const entityRows = useMemo(() => {
     if (query.trim().length < 2) return []
-    return [...groupedHits.computers, ...groupedHits.printers, ...groupedHits.requests]
+    return groupedHits.flatMap((group) => group.items)
   }, [query, groupedHits])
 
   const paletteOpen = searchOpen && (pages.length > 0 || query.trim().length >= 2)
@@ -283,7 +290,16 @@ export function AppTopBar({ navItems = [] }: AppTopBarProps) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'k') return
+      const chordK = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k'
+      const slash =
+        e.key === '/' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !(e.target instanceof HTMLInputElement) &&
+        !(e.target instanceof HTMLTextAreaElement) &&
+        !(e.target instanceof HTMLElement && e.target.isContentEditable)
+      if (!chordK && !slash) return
       e.preventDefault()
       setSearchOpen(true)
       searchInputRef.current?.focus()
@@ -299,18 +315,9 @@ export function AppTopBar({ navItems = [] }: AppTopBarProps) {
     navigate(to)
   }
 
-  const goHit = (hit: SearchHit) => {
+  const goHit = (hit: CatalogSearchHit) => {
     setSearchOpen(false)
     setQuery('')
-    if (hit.kind === 'request') {
-      navigate(hit.to, {
-        state: {
-          editRequest: hit.row,
-          editReturnPath: '/requests/database',
-        },
-      })
-      return
-    }
     navigate(hit.to)
   }
 
@@ -377,7 +384,7 @@ export function AppTopBar({ navItems = [] }: AppTopBarProps) {
             aria-label={t('chrome.searchAria')}
             aria-expanded={paletteOpen}
             aria-controls="command-palette"
-            aria-keyshortcuts="Control+K"
+            aria-keyshortcuts="Control+K Slash"
             aria-activedescendant={paletteOpen ? `cmd-row-${activeIndex}` : undefined}
             autoComplete="off"
           />
@@ -389,7 +396,7 @@ export function AppTopBar({ navItems = [] }: AppTopBarProps) {
           <div
             id="command-palette"
             role="listbox"
-            className="absolute left-1/2 top-[calc(100%+0.4rem)] z-50 w-[min(39rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-2xl chrome-glass-card"
+            className="chrome-palette-in absolute left-1/2 top-[calc(100%+0.4rem)] z-50 w-[min(39rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-2xl chrome-glass-card"
           >
             <div className="app-scroll max-h-[min(28rem,70vh)] overflow-y-auto py-1.5">
               {pages.length > 0 ? (
@@ -409,7 +416,7 @@ export function AppTopBar({ navItems = [] }: AppTopBarProps) {
                         aria-selected={active}
                         onMouseEnter={() => setActiveIndex(index)}
                         onClick={() => openPage(page.to)}
-                        className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left ${
                           active ? 'bg-[var(--color-primary-muted)]' : 'hover:bg-[var(--color-surface-muted)]'
                         }`}
                       >
@@ -428,17 +435,18 @@ export function AppTopBar({ navItems = [] }: AppTopBarProps) {
                 ) : hits.length === 0 && pages.length === 0 ? (
                   <div className="px-4 py-3 text-xs text-[var(--color-fg-subtle)]">{t('chrome.searchEmpty')}</div>
                 ) : (
-                  (
-                    [
-                      ['computers', groupedHits.computers, IconPcs, t('chrome.searchComputer'), pages.length] as const,
-                      ['printers', groupedHits.printers, IconPrinter, t('chrome.searchPrinter'), pages.length + groupedHits.computers.length] as const,
-                      ['requests', groupedHits.requests, IconTicket, t('chrome.searchRequest'), pages.length + groupedHits.computers.length + groupedHits.printers.length] as const,
-                    ] as const
-                  ).map(([key, items, Icon, label, offset]) =>
-                    items.length === 0 ? null : (
-                      <div key={key} className="px-1.5 py-1">
-                        <div className="px-2.5 pb-1 pt-1 text-xs font-semibold text-[var(--color-fg-subtle)]">{label}</div>
-                        {items.map((hit, index) => {
+                  groupedHits.map((group, groupIndex) => {
+                    const meta = SEARCH_GROUP_META[group.kind]
+                    const Icon = meta.icon
+                    const offset =
+                      pages.length +
+                      groupedHits.slice(0, groupIndex).reduce((sum, item) => sum + item.items.length, 0)
+                    return (
+                      <div key={group.kind} className="px-1.5 py-1">
+                        <div className="px-2.5 pb-1 pt-1 text-xs font-semibold text-[var(--color-fg-subtle)]">
+                          {t(meta.labelKey)}
+                        </div>
+                        {group.items.map((hit, index) => {
                           const row = offset + index
                           const active = row === activeIndex
                           return (
@@ -450,7 +458,7 @@ export function AppTopBar({ navItems = [] }: AppTopBarProps) {
                               aria-selected={active}
                               onMouseEnter={() => setActiveIndex(row)}
                               onClick={() => goHit(hit)}
-                              className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
+                              className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left ${
                                 active ? 'bg-[var(--color-primary-muted)]' : 'hover:bg-[var(--color-surface-muted)]'
                               }`}
                             >
@@ -467,8 +475,8 @@ export function AppTopBar({ navItems = [] }: AppTopBarProps) {
                           )
                         })}
                       </div>
-                    ),
-                  )
+                    )
+                  })
                 )
               ) : null}
             </div>

@@ -35,6 +35,40 @@ import {
 } from '../icons'
 import type { NavItemDef, NavSectionDef } from './navTypes'
 
+/** Leaf active state for NavLink (`end` is respected). */
+export function navItemMatchesPath(item: Pick<NavItemDef, 'to' | 'end'>, pathname: string): boolean {
+  if (item.to === '/') return pathname === '/'
+  if (item.end) return pathname === item.to
+  return pathname === item.to || pathname.startsWith(`${item.to}/`)
+}
+
+function pathMatchesPrefix(pathname: string, prefix: string): boolean {
+  if (prefix === '/') return pathname === '/'
+  return pathname === prefix || pathname.startsWith(`${prefix}/`)
+}
+
+/** Group membership: prefixes plus item paths, ignoring NavLink `end`. */
+export function sectionMatchesPath(
+  section: Pick<NavSectionDef, 'items' | 'pathPrefixes'>,
+  pathname: string,
+): boolean {
+  if (section.pathPrefixes?.some((prefix) => pathMatchesPrefix(pathname, prefix))) return true
+  return section.items.some((item) => pathMatchesPrefix(pathname, item.to))
+}
+
+export function isNavGroupOpen(
+  section: NavSectionDef,
+  pathname: string,
+  openGroups: Record<string, boolean>,
+): boolean {
+  if (section.flyout) return openGroups[section.titleKey] === true
+  if (section.collapsible === false) return true
+  const userSet = openGroups[section.titleKey]
+  if (userSet != null) return userSet
+  if (sectionMatchesPath(section, pathname)) return true
+  return !section.defaultCollapsed
+}
+
 export function prefsNavItems(user: { is_superuser?: boolean; role?: string } | null): PrefsNavItem[] {
   if (user && !user.is_superuser && user.role === 'llm-operator') {
     return [{ path: '/server-audit', labelKey: 'nav.serverAudit' }]
@@ -105,8 +139,8 @@ export function buildNavSections(user: { is_superuser?: boolean; role?: string }
   }
   const sections: NavSectionDef[] = [
     {
-      titleKey: 'nav.inventory',
-      icon: IconPcs,
+      titleKey: 'nav.overview',
+      icon: IconDashboard,
       collapsible: false,
       hideTitle: true,
       items: [
@@ -117,30 +151,20 @@ export function buildNavSections(user: { is_superuser?: boolean; role?: string }
           labelKey: 'nav.risks',
           keywords: ['risk', 'риски', 'security', 'безопасность', 'ai', 'ии'],
         },
+      ],
+    },
+    {
+      titleKey: 'nav.inventory',
+      icon: IconPcs,
+      defaultCollapsed: true,
+      badgeKey: 'computers',
+      items: [
         {
           to: '/computers',
           icon: IconPcs,
           labelKey: 'nav.computers',
           keywords: ['парк', 'пк', 'машины', 'pc', 'fleet'],
           badgeKey: 'computers',
-        },
-        {
-          to: '/network-map',
-          icon: IconNetworkMap,
-          labelKey: 'nav.networkMap',
-          keywords: ['карта сети', 'topology', 'packet tracer', 'серверная', 'схема', 'lldp'],
-        },
-        {
-          to: '/network',
-          icon: IconGraph,
-          labelKey: 'nav.network',
-          keywords: ['snmp', 'switch', 'router', 'сеть', 'топология', 'lldp'],
-        },
-        {
-          to: '/server-audit',
-          icon: IconServer,
-          labelKey: 'nav.serverAudit',
-          keywords: ['аудит', 'сервер', 'управление', 'температура', 'linux', 'debian', 'cpu', 'audit', 'ssh', 'llama', 'gpu', 'журнал', 'файлы'],
         },
         {
           to: '/software',
@@ -176,13 +200,39 @@ export function buildNavSections(user: { is_superuser?: boolean; role?: string }
           labelKey: 'nav.warehouse',
           keywords: ['warehouse', 'ТМЦ', 'stock', 'склад'],
         },
+        {
+          to: '/server-audit',
+          icon: IconServer,
+          labelKey: 'nav.serverAudit',
+          keywords: ['аудит', 'сервер', 'управление', 'температура', 'linux', 'debian', 'cpu', 'audit', 'ssh', 'llama', 'gpu', 'журнал', 'файлы'],
+        },
+      ],
+    },
+    {
+      titleKey: 'nav.networkHub',
+      icon: IconGraph,
+      defaultCollapsed: true,
+      items: [
+        {
+          to: '/network-map',
+          icon: IconNetworkMap,
+          labelKey: 'nav.networkMap',
+          keywords: ['карта сети', 'topology', 'packet tracer', 'серверная', 'схема', 'lldp'],
+        },
+        {
+          to: '/network',
+          icon: IconGraph,
+          labelKey: 'nav.network',
+          keywords: ['snmp', 'switch', 'router', 'сеть', 'топология', 'lldp'],
+        },
       ],
     },
     {
       titleKey: 'nav.requests',
       icon: IconTicket,
-      collapsible: false,
+      defaultCollapsed: true,
       badgeKey: 'requestsActive',
+      pathPrefixes: ['/requests'],
       items: [
         {
           to: '/requests/database',
@@ -199,7 +249,8 @@ export function buildNavSections(user: { is_superuser?: boolean; role?: string }
     {
       titleKey: 'nav.knowledge',
       icon: IconBook,
-      collapsible: false,
+      defaultCollapsed: true,
+      pathPrefixes: ['/knowledge-base'],
       items: [
         {
           to: '/knowledge-base/wikirag',
@@ -300,6 +351,7 @@ export function buildNavSections(user: { is_superuser?: boolean; role?: string }
     icon: IconSettings,
     collapsible: true,
     flyout: true,
+    pathPrefixes: ['/settings', '/users'],
     items: settingsItems,
   })
   return sections

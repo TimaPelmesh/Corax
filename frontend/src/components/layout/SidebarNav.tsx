@@ -1,9 +1,10 @@
 import { memo, type ComponentType, type ReactNode } from 'react'
-import { NavLink } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
 import { prefetchRoute } from '../../routePrefetch'
 import { warmTab } from '../../tabWarm'
 import { IconSettings } from '../icons'
 import { formatNavBadge } from '../../lib/navBadge'
+import { isNavGroupOpen, sectionMatchesPath } from './navConfig'
 import type { NavBadgeKey, NavCounts, NavItemDef, NavSectionDef } from './navTypes'
 
 // Badge пересчитывается на каждый рендер Layout (навигация, любое setState),
@@ -73,6 +74,7 @@ export function SidebarGroupButton({
   badge,
   onToggle,
   to,
+  current = false,
   chevronMode = 'down',
 }: {
   label: string
@@ -81,9 +83,11 @@ export function SidebarGroupButton({
   badge?: number
   onToggle: () => void
   to?: string
+  current?: boolean
   /** 'down' rotates the caret up when open; 'side' points it right (open ⇒ down). */
   chevronMode?: 'down' | 'side'
 }) {
+  const groupClass = `sidebar-group${current ? ' sidebar-group-current' : ''}`
   const body = (
     <span className="flex min-w-0 flex-1 items-center gap-[0.55rem]">
       <span className="sidebar-group-icon" aria-hidden>
@@ -113,7 +117,7 @@ export function SidebarGroupButton({
 
   if (!to) {
     return (
-      <button type="button" onClick={onToggle} className="sidebar-group" aria-expanded={open}>
+      <button type="button" onClick={onToggle} className={groupClass} aria-expanded={open} data-nav-current={current ? 'true' : undefined}>
         {body}
         {chevron}
       </button>
@@ -121,7 +125,7 @@ export function SidebarGroupButton({
   }
 
   return (
-    <div className="sidebar-group">
+    <div className={groupClass} data-nav-current={current ? 'true' : undefined}>
       <NavLink
         to={to}
         onMouseEnter={() => {
@@ -221,22 +225,23 @@ export function SidebarSectionList({
   onNavigate: () => void
   t: (key: NavSectionDef['titleKey'] | NavItemDef['labelKey']) => string
 }) {
+  const { pathname } = useLocation()
   return (
     <>
       {sections.map((section) => {
         const sectionTitle = t(section.titleKey)
-        const open =
-          section.collapsible === false ||
-          (openGroups[section.titleKey] ?? !section.defaultCollapsed)
+        const current = sectionMatchesPath(section, pathname)
+        const open = isNavGroupOpen(section, pathname, openGroups)
         const sectionBadge = section.badgeKey ? navCounts?.[section.badgeKey as NavBadgeKey] : undefined
         if (section.flyout) {
-          const flyoutOpen = openGroups[section.titleKey] === true
+          const flyoutOpen = open
           return (
             <div key={section.titleKey} className="mt-auto border-t border-[var(--color-border)] pt-2">
               <SidebarGroupButton
                 label={sectionTitle}
                 icon={section.icon}
                 open={flyoutOpen}
+                current={current}
                 badge={sectionBadge}
                 onToggle={() => onToggleGroup(section.titleKey, flyoutOpen)}
                 chevronMode="side"
@@ -245,7 +250,12 @@ export function SidebarSectionList({
           )
         }
         return (
-          <div key={section.titleKey}>
+          <div
+            key={section.titleKey}
+            className={`sidebar-section${current && section.collapsible !== false ? ' sidebar-section-current' : ''}`}
+            data-nav-section={section.titleKey}
+            data-nav-current={current ? 'true' : undefined}
+          >
             {section.collapsible === false ? (
               <NavBlock title={section.hideTitle ? undefined : sectionTitle}>
                 {section.items.map((item) => (
@@ -267,12 +277,13 @@ export function SidebarSectionList({
                   label={sectionTitle}
                   icon={section.icon}
                   open={open}
-                  badge={sectionBadge}
+                  current={current}
+                  badge={open ? undefined : sectionBadge}
                   to={section.hubTo}
                   onToggle={() => onToggleGroup(section.titleKey, open)}
                 />
                 <div
-                  className={`ml-2 grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                  className={`sidebar-section-children ml-2 grid transition-[grid-template-rows,opacity] duration-100 ease-out ${
                     open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
                   }`}
                   aria-hidden={!open}

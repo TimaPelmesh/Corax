@@ -16,6 +16,7 @@ async def search_catalog(
     q: str = Query(..., min_length=2, max_length=200),
     types: list[str] = Query(default=[]),
     limit: int = Query(20, ge=1, le=100),
+    headline: bool = Query(False),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -33,7 +34,17 @@ async def search_catalog(
         "prefix": f"{query}%",
         "limit": limit,
     }
-    statement = """
+    snippet_sql = (
+        """COALESCE(
+                NULLIF(ts_headline('russian', d.body, search_query.tsq,
+                    'MaxWords=24, MinWords=8, StartSel=<b>, StopSel=</b>'), ''),
+                NULLIF(left(d.body, 180), ''),
+                d.title
+            )"""
+        if headline
+        else "COALESCE(NULLIF(left(d.body, 180), ''), d.title)"
+    )
+    statement = f"""
         WITH search_query AS (
             SELECT websearch_to_tsquery('russian', :q) AS tsq
         )
@@ -41,12 +52,7 @@ async def search_catalog(
             d.entity_type,
             d.entity_id,
             d.title,
-            COALESCE(
-                NULLIF(ts_headline('russian', d.body, search_query.tsq,
-                    'MaxWords=30, MinWords=10, StartSel=<b>, StopSel=</b>'), ''),
-                NULLIF(left(d.body, 320), ''),
-                d.title
-            ) AS snippet,
+            {snippet_sql} AS snippet,
             d.metadata_json,
             CASE
                 WHEN lower(d.identifiers) = lower(:q) OR lower(d.title) = lower(:q) THEN 'exact'

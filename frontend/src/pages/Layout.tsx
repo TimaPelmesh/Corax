@@ -129,7 +129,7 @@ export function Layout() {
         </button>
       </div>
 
-      <nav className="sidebar-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain bg-[var(--color-surface)] px-2.5 py-3">
+      <nav className="sidebar-scroll flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain bg-[var(--color-surface)] px-2.5 py-3">
         <SidebarSectionList
           sections={navSections}
           navCounts={navCounts}
@@ -147,7 +147,7 @@ export function Layout() {
 
       {settingsSection ? (
         <div
-          className={`absolute inset-0 z-20 flex flex-col bg-[var(--color-surface)] transition-transform duration-300 ease-out lg:hidden ${
+          className={`absolute inset-0 z-20 flex flex-col bg-[var(--color-surface)] transition-transform duration-150 ease-out lg:hidden ${
             settingsFlyoutOpen ? 'translate-x-0' : 'pointer-events-none translate-x-full'
           }`}
           aria-hidden={!settingsFlyoutOpen}
@@ -201,7 +201,7 @@ export function Layout() {
 
       <aside
         id="app-sidebar"
-        className={`fixed inset-y-0 left-0 z-50 flex h-full w-[min(18.5rem,92vw)] flex-col overflow-hidden border-r border-[var(--color-border)] bg-[var(--color-surface)] pl-[env(safe-area-inset-left)] transition-all duration-300 ease-out lg:relative lg:static lg:z-auto lg:max-w-none lg:overflow-visible lg:pl-0 lg:shadow-none ${
+        className={`fixed inset-y-0 left-0 z-50 flex h-full w-[min(18.5rem,92vw)] flex-col overflow-hidden border-r border-[var(--color-border)] bg-[var(--color-surface)] pl-[env(safe-area-inset-left)] transition-all duration-150 ease-out lg:relative lg:static lg:z-auto lg:max-w-none lg:overflow-visible lg:pl-0 lg:shadow-none ${
           mobileNavVisible ? 'translate-x-0' : '-translate-x-full'
         } ${
           desktopNavHidden
@@ -244,7 +244,7 @@ export function Layout() {
         ) : null}
         <button
           type="button"
-          className={`sidebar-edge-toggle hidden lg:flex fixed top-3 z-[15] items-center rounded-r-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-2 text-[var(--color-fg-muted)] transition-all duration-300 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-fg)] ${
+          className={`sidebar-edge-toggle hidden lg:flex fixed top-3 z-[15] items-center rounded-r-xl border border-[var(--color-border)] px-1 py-2 text-[var(--color-fg-muted)] transition-all duration-150 hover:text-[var(--color-fg)] ${
             desktopNavHidden ? 'left-0' : settingsFlyoutOpen ? 'left-[31.9rem]' : 'left-[15.9rem]'
           }`}
           onClick={() => setDesktopNavHidden((v) => !v)}

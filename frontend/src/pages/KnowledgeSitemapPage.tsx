@@ -9,6 +9,7 @@ import {
   type DragEvent,
   type PointerEvent,
 } from 'react'
+import { createPortal } from 'react-dom'
 import {
   api,
   type Computer,
@@ -2578,27 +2579,30 @@ export function KnowledgeSitemapPage() {
           )}
         </aside>
       </div>
-      {photoLightboxUrl ? (
-        <div
-          role="presentation"
-          className="fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center bg-black/80 p-4"
-          onClick={() => setPhotoLightboxUrl(null)}
-        >
-          <button
-            type="button"
-            className="absolute right-4 top-4 rounded-full border border-white/30 bg-[var(--color-surface)]/10 px-3 py-1.5 text-sm font-medium text-white backdrop-blur hover:bg-[var(--color-surface)]/20"
-            onClick={() => setPhotoLightboxUrl(null)}
-          >
-            Закрыть
-          </button>
-          <img
-            src={photoLightboxUrl}
-            alt=""
-            className="max-h-[90vh] max-w-[min(1200px,96vw)] rounded-xl object-contain shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
-      ) : null}
+      {photoLightboxUrl
+        ? createPortal(
+            <div
+              role="presentation"
+              className="app-modal-layer app-lightbox fixed inset-0 z-[200] flex cursor-zoom-out items-center justify-center bg-black/80 p-4"
+              onClick={() => setPhotoLightboxUrl(null)}
+            >
+              <button
+                type="button"
+                className="absolute right-4 top-4 rounded-full border border-white/30 bg-[var(--color-surface)]/10 px-3 py-1.5 text-sm font-medium text-white backdrop-blur hover:bg-[var(--color-surface)]/20"
+                onClick={() => setPhotoLightboxUrl(null)}
+              >
+                Закрыть
+              </button>
+              <img
+                src={photoLightboxUrl}
+                alt=""
+                className="max-h-[90vh] max-w-[min(1200px,96vw)] rounded-xl object-contain shadow-2xl"
+                onClick={(e) => e.stopPropagation()}
+              />
+            </div>,
+            document.body,
+          )
+        : null}
       <AppModal
         open={Boolean(pcLinkDialogOpen && selectedMarker?.kind === 'pc')}
         title="Привязка к парку ПК"

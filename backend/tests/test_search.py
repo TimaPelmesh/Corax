@@ -44,7 +44,11 @@ def test_catalog_search_indexes_service_requests_and_rebuild(
     assert created.status_code == 200, created.text
     request_id = created.json()["id"]
 
-    found = client.get("/api/v1/search", params={"q": "не печатает принтер"}, headers=auth_headers)
+    found = client.get(
+        "/api/v1/search",
+        params={"q": "не печатает принтер", "headline": False},
+        headers=auth_headers,
+    )
     assert found.status_code == 200, found.text
     assert any(
         x["entity_type"] == "service_request" and x["entity_id"] == request_id

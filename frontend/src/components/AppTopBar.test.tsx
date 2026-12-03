@@ -2,10 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocaleProvider } from '../i18n/LocaleContext'
+import { clearSearchCache } from '../lib/catalogSearch'
 
 const apiMock = vi.hoisted(() => ({
-  computers: vi.fn(),
-  printers: vi.fn(),
+  searchCatalog: vi.fn(),
   serviceRequests: vi.fn(),
 }))
 
@@ -61,27 +61,31 @@ import { AppTopBar } from './AppTopBar'
 
 describe('AppTopBar search', () => {
   beforeEach(() => {
-    apiMock.computers.mockResolvedValue({
+    clearSearchCache()
+    apiMock.searchCatalog.mockResolvedValue({
+      query: '192.168',
       items: [
         {
-          id: 11,
-          hostname: 'pc-lab-01',
-          ip_address: '192.168.1.50',
-          model: 'OptiPlex',
+          entity_type: 'computer',
+          entity_id: 11,
+          title: 'pc-lab-01',
+          snippet: '192.168.1.50',
+          score: 50,
+          match_kind: 'prefix',
+          metadata: { ip_address: '192.168.1.50', hostname: 'pc-lab-01' },
         },
       ],
-      total: 1,
     })
-    apiMock.printers.mockResolvedValue([])
     apiMock.serviceRequests.mockResolvedValue({ items: [], total: 0 })
   })
 
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+    clearSearchCache()
   })
 
-  it('shows host/IP hits in a z-50 dropdown', async () => {
+  it('shows host/IP hits from the catalog search in a z-50 dropdown', async () => {
     const view = render(
       <MemoryRouter>
         <LocaleProvider>
@@ -101,6 +105,8 @@ describe('AppTopBar search', () => {
       { timeout: 3000 },
     )
 
+    expect(apiMock.searchCatalog).toHaveBeenCalledTimes(1)
+    expect(apiMock.searchCatalog.mock.calls[0]?.[0]).toBe('192.168')
     const hit = screen.getByText('pc-lab-01')
     const panel = hit.closest('.absolute')
     expect(panel?.className ?? '').toMatch(/\bz-50\b/)
@@ -120,6 +126,26 @@ describe('AppTopBar search', () => {
 
     fireEvent.focus(screen.getByLabelText(/Глобальный поиск|Global search/i))
     expect(screen.getByRole('option', { name: /Дашборд|Dashboard/ })).toBeInTheDocument()
+
+    view.unmount()
+  })
+
+  it('opens search from Ctrl+K and slash', () => {
+    const view = render(
+      <MemoryRouter>
+        <LocaleProvider>
+          <AppTopBar />
+        </LocaleProvider>
+      </MemoryRouter>,
+    )
+
+    const input = screen.getByLabelText(/Глобальный поиск|Global search/i)
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    expect(document.activeElement).toBe(input)
+
+    input.blur()
+    fireEvent.keyDown(window, { key: '/' })
+    expect(document.activeElement).toBe(input)
 
     view.unmount()
   })

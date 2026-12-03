@@ -1816,11 +1816,12 @@ export const api = {
 
   myAvatar: () => request<{ avatar_data: string | null }>(`${API_PREFIX}/auth/avatar`),
 
-  searchCatalog: (q: string, opts?: { types?: string[]; limit?: number }) => {
+  searchCatalog: (q: string, opts?: { types?: string[]; limit?: number; signal?: AbortSignal }) => {
     const p = new URLSearchParams({ q })
     for (const type of opts?.types ?? []) p.append('types', type)
     if (opts?.limit != null) p.set('limit', String(opts.limit))
-    return request<SearchResponse>(`${API_PREFIX}/search?${p}`)
+    p.set('headline', 'false')
+    return request<SearchResponse>(`${API_PREFIX}/search?${p}`, { signal: opts?.signal })
   },
 
   reindexCatalog: () =>

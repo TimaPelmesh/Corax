@@ -27,5 +27,7 @@ export type NavSectionDef = {
   hideTitle?: boolean
   /** Collapsible groups default open unless this is set. */
   defaultCollapsed?: boolean
+  /** Extra path prefixes that count as “this group is current” (e.g. `/requests`). */
+  pathPrefixes?: string[]
   items: NavItemDef[]
 }

@@ -143,7 +143,7 @@ function gatewayFallback(path: string, status: number, statusText: string): stri
 }
 
 async function requestOnce<T>(path: string, options: RequestOptions): Promise<T> {
-  const { json, timeout_ms, keepalive, ...fetchOpts } = options
+  const { json, timeout_ms, keepalive, signal: userSignal, ...fetchOpts } = options
   const headers = new Headers(options.headers)
   if (json !== undefined) {
     headers.set('Content-Type', 'application/json')
@@ -155,6 +155,10 @@ async function requestOnce<T>(path: string, options: RequestOptions): Promise<T>
 
   const persistAcrossUnload = Boolean(keepalive)
   const ctrl = persistAcrossUnload ? null : new AbortController()
+  if (ctrl && userSignal) {
+    if (userSignal.aborted) ctrl.abort()
+    else userSignal.addEventListener('abort', () => ctrl.abort(), { once: true })
+  }
   const timeoutMs = timeout_ms ?? REQUEST_TIMEOUT_MS
   const tid = persistAcrossUnload ? 0 : window.setTimeout(() => ctrl?.abort(), timeoutMs)
   let res: Response
@@ -164,11 +168,12 @@ async function requestOnce<T>(path: string, options: RequestOptions): Promise<T>
       credentials: 'include',
       headers,
       keepalive: persistAcrossUnload,
-      signal: ctrl?.signal,
+      signal: persistAcrossUnload ? userSignal : ctrl?.signal,
       body: json !== undefined ? JSON.stringify(json) : options.body,
     })
   } catch (e) {
     if (e instanceof Error && e.name === 'AbortError') {
+      if (userSignal?.aborted) throw e
       throw new Error(requestTimeoutMessage(path))
     }
     if (isTransientNetwork(e)) {
@@ -211,6 +216,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         return await requestOnce<T>(path, options)
       } catch (e) {
         last = e
+        if (e instanceof Error && e.name === 'AbortError') throw e
         const status = e instanceof Error ? (e as Error & { status?: number }).status : undefined
         const retryable = Boolean(status && RETRY_STATUSES.has(status)) || isTransientNetwork(e)
         if (attempt === attempts || !retryable) throw e

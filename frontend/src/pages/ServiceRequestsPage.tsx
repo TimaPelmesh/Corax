@@ -605,14 +605,28 @@ export function ServiceRequestsPage() {
     const navState = (location.state as EditRequestNavState | null) ?? null
     const fromState = navState?.editRequest?.id === id ? navState.editRequest : undefined
     const row = fromState ?? (loading ? undefined : rows.find((r) => r.id === id))
-    if (!row) {
-      if (loading) return
-      if (rows.length) toast.error(t('requests.errors.editNotFound'))
+    if (row) {
+      beginEditRequest(row)
       stripEditQuery()
       return
     }
-    beginEditRequest(row)
-    stripEditQuery()
+    if (loading) return
+    let cancelled = false
+    void api
+      .serviceRequest(id)
+      .then((fetched) => {
+        if (cancelled) return
+        beginEditRequest(fetched)
+        stripEditQuery()
+      })
+      .catch(() => {
+        if (cancelled) return
+        toast.error(t('requests.errors.editNotFound'))
+        stripEditQuery()
+      })
+    return () => {
+      cancelled = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, rows, searchParams, location.state, location.pathname])
 
