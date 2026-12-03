@@ -129,7 +129,7 @@ export function Layout() {
         </button>
       </div>
 
-      <nav className="sidebar-scroll flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain bg-[var(--color-surface)] px-2.5 py-3">
+      <nav className="sidebar-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain bg-[var(--color-surface)] px-2.5 py-2">
         <SidebarSectionList
           sections={navSections}
           navCounts={navCounts}

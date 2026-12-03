@@ -582,10 +582,11 @@ body {
 }
 
 .sidebar-section-label {
-  padding: 0.45rem 0.625rem 0.3rem;
-  font-size: 0.75rem;
+  padding: 0.7rem 0.625rem 0.25rem;
+  font-size: 0.6875rem;
   font-weight: 600;
-  letter-spacing: 0;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--color-fg-subtle);
 }
 
@@ -686,13 +687,11 @@ body {
 }
 
 .sidebar-section {
-  border-radius: 0.75rem;
-  padding: 0.05rem 0.1rem;
+  padding: 0;
 }
 
-.sidebar-section-current {
-  background: color-mix(in srgb, var(--color-primary) 7%, transparent);
-  padding: 0.2rem 0.2rem 0.35rem;
+.sidebar-section + .sidebar-section {
+  margin-top: 0.15rem;
 }
 
 .sidebar-group-current {

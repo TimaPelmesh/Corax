@@ -156,8 +156,7 @@ export function buildNavSections(user: { is_superuser?: boolean; role?: string }
     {
       titleKey: 'nav.inventory',
       icon: IconPcs,
-      defaultCollapsed: true,
-      badgeKey: 'computers',
+      collapsible: false,
       items: [
         {
           to: '/computers',
@@ -211,7 +210,7 @@ export function buildNavSections(user: { is_superuser?: boolean; role?: string }
     {
       titleKey: 'nav.networkHub',
       icon: IconGraph,
-      defaultCollapsed: true,
+      collapsible: false,
       items: [
         {
           to: '/network-map',
@@ -230,8 +229,7 @@ export function buildNavSections(user: { is_superuser?: boolean; role?: string }
     {
       titleKey: 'nav.requests',
       icon: IconTicket,
-      defaultCollapsed: true,
-      badgeKey: 'requestsActive',
+      collapsible: false,
       pathPrefixes: ['/requests'],
       items: [
         {
@@ -249,7 +247,7 @@ export function buildNavSections(user: { is_superuser?: boolean; role?: string }
     {
       titleKey: 'nav.knowledge',
       icon: IconBook,
-      defaultCollapsed: true,
+      collapsible: false,
       pathPrefixes: ['/knowledge-base'],
       items: [
         {

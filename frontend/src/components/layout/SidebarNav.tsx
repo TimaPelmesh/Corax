@@ -231,10 +231,9 @@ export function SidebarSectionList({
       {sections.map((section) => {
         const sectionTitle = t(section.titleKey)
         const current = sectionMatchesPath(section, pathname)
-        const open = isNavGroupOpen(section, pathname, openGroups)
-        const sectionBadge = section.badgeKey ? navCounts?.[section.badgeKey as NavBadgeKey] : undefined
         if (section.flyout) {
-          const flyoutOpen = open
+          const flyoutOpen = isNavGroupOpen(section, pathname, openGroups)
+          const sectionBadge = section.badgeKey ? navCounts?.[section.badgeKey as NavBadgeKey] : undefined
           return (
             <div key={section.titleKey} className="mt-auto border-t border-[var(--color-border)] pt-2">
               <SidebarGroupButton
@@ -252,63 +251,24 @@ export function SidebarSectionList({
         return (
           <div
             key={section.titleKey}
-            className={`sidebar-section${current && section.collapsible !== false ? ' sidebar-section-current' : ''}`}
+            className="sidebar-section"
             data-nav-section={section.titleKey}
             data-nav-current={current ? 'true' : undefined}
           >
-            {section.collapsible === false ? (
-              <NavBlock title={section.hideTitle ? undefined : sectionTitle}>
-                {section.items.map((item) => (
-                  <SidebarNavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    icon={item.icon}
-                    badge={item.badgeKey ? navCounts?.[item.badgeKey] : undefined}
-                    onNavigate={onNavigate}
-                  >
-                    {t(item.labelKey)}
-                  </SidebarNavLink>
-                ))}
-              </NavBlock>
-            ) : (
-              <>
-                <SidebarGroupButton
-                  label={sectionTitle}
-                  icon={section.icon}
-                  open={open}
-                  current={current}
-                  badge={open ? undefined : sectionBadge}
-                  to={section.hubTo}
-                  onToggle={() => onToggleGroup(section.titleKey, open)}
-                />
-                <div
-                  className={`sidebar-section-children ml-2 grid transition-[grid-template-rows,opacity] duration-100 ease-out ${
-                    open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
-                  }`}
-                  aria-hidden={!open}
+            <NavBlock title={section.hideTitle ? undefined : sectionTitle}>
+              {section.items.map((item) => (
+                <SidebarNavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  icon={item.icon}
+                  badge={item.badgeKey ? navCounts?.[item.badgeKey] : undefined}
+                  onNavigate={onNavigate}
                 >
-                  <div className="overflow-hidden">
-                    <div className="border-l border-[var(--color-border)] pl-1.5">
-                      <div className="flex flex-col gap-0.5 py-0.5">
-                        {section.items.map((item) => (
-                          <SidebarNavLink
-                            key={item.to}
-                            to={item.to}
-                            end={item.end}
-                            icon={item.icon}
-                            badge={item.badgeKey ? navCounts?.[item.badgeKey] : undefined}
-                            onNavigate={onNavigate}
-                          >
-                            {t(item.labelKey)}
-                          </SidebarNavLink>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
+                  {t(item.labelKey)}
+                </SidebarNavLink>
+              ))}
+            </NavBlock>
           </div>
         )
       })}

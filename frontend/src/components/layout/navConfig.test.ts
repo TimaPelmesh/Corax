@@ -26,8 +26,8 @@ describe('buildNavSections', () => {
     expect(overview?.hideTitle).toBe(true)
     expect(overview?.collapsible).toBe(false)
     expect(inventory?.hideTitle).toBeFalsy()
-    expect(inventory?.defaultCollapsed).toBe(true)
-    expect(network?.defaultCollapsed).toBe(true)
+    expect(inventory?.collapsible).toBe(false)
+    expect(network?.collapsible).toBe(false)
     expect(settings?.titleKey).toBe('nav.settings')
     expect(settings?.flyout).toBe(true)
     expect(settings?.items[0]?.to).toBe('/settings/llm')
@@ -56,16 +56,16 @@ describe('buildNavSections', () => {
     const sections = buildNavSections({ is_superuser: true })
     const network = sections.find((s) => s.titleKey === 'nav.networkHub')
     expect((network?.items ?? []).map((i) => i.to)).toEqual(['/network-map', '/network'])
-    expect(network?.defaultCollapsed).toBe(true)
+    expect(network?.collapsible).toBe(false)
   })
 
-  it('puts Wiki, notes, the floor map and Zabbix under knowledge as a collapsed group', () => {
+  it('puts Wiki, notes, the floor map and Zabbix under knowledge as an open labeled list', () => {
     const sections = buildNavSections({ is_superuser: true })
     const kb = sections.find((s) => s.titleKey === 'nav.knowledge')
     const tickets = sections.find((s) => s.titleKey === 'nav.requests')
     const paths = (kb?.items ?? []).map((i) => i.to)
-    expect(kb?.defaultCollapsed).toBe(true)
-    expect(tickets?.defaultCollapsed).toBe(true)
+    expect(kb?.collapsible).toBe(false)
+    expect(tickets?.collapsible).toBe(false)
     expect(paths).toEqual([
       '/knowledge-base/wikirag',
       '/knowledge-base/guide',
@@ -153,18 +153,16 @@ describe('sectionMatchesPath', () => {
 describe('isNavGroupOpen', () => {
   const sections = buildNavSections({ is_superuser: true })
   const inventory = sections.find((s) => s.titleKey === 'nav.inventory')!
+  const settings = sections.find((s) => s.titleKey === 'nav.settings')!
 
-  it('auto-opens the group of the current page and keeps others collapsed', () => {
+  it('keeps labeled categories always open', () => {
     expect(isNavGroupOpen(inventory, '/computers', {})).toBe(true)
-    expect(isNavGroupOpen(inventory, '/requests/database', {})).toBe(false)
+    expect(isNavGroupOpen(inventory, '/requests/database', {})).toBe(true)
   })
 
-  it('lets the user collapse the current group', () => {
-    expect(isNavGroupOpen(inventory, '/computers', { 'nav.inventory': false })).toBe(false)
-  })
-
-  it('lets the user expand a group that is not current', () => {
-    expect(isNavGroupOpen(inventory, '/', { 'nav.inventory': true })).toBe(true)
+  it('opens settings only when the flyout is toggled', () => {
+    expect(isNavGroupOpen(settings, '/settings/llm', {})).toBe(false)
+    expect(isNavGroupOpen(settings, '/settings/llm', { 'nav.settings': true })).toBe(true)
   })
 })
 

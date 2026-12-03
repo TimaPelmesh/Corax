@@ -1,5 +1,4 @@
 import { cleanup, render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -11,9 +10,9 @@ afterEach(() => {
   cleanup()
 })
 
-function NavHarness({ initialOpen = {} }: { initialOpen?: Record<string, boolean> }) {
+function NavHarness() {
   const { t } = useLocale()
-  const [openGroups, setOpenGroups] = useState(initialOpen)
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
   const sections = buildNavSections({ is_superuser: true })
   return (
     <SidebarSectionList
@@ -29,70 +28,47 @@ function NavHarness({ initialOpen = {} }: { initialOpen?: Record<string, boolean
   )
 }
 
-function renderNav(path: string, initialOpen?: Record<string, boolean>) {
+function renderNav(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <LocaleProvider>
-        <NavHarness initialOpen={initialOpen} />
+        <NavHarness />
       </LocaleProvider>
     </MemoryRouter>,
   )
 }
 
-const inventoryBtn = () => screen.getByRole('button', { name: /Инвентарь|Inventory/ })
-const networkBtn = () => screen.getByRole('button', { name: /Сеть|Network/ })
-const ticketsBtn = () => screen.getByRole('button', { name: /Заявки|Tickets/ })
-const knowledgeBtn = () => screen.getByRole('button', { name: /База знаний|Knowledge base/ })
-const settingsBtn = () => screen.getByRole('button', { name: /Настройки|Settings/ })
-
 describe('SidebarSectionList hierarchy', () => {
-  it('shows group headers instead of twenty equal links on the dashboard', () => {
+  it('shows labeled categories with all links visible, not expanding groups', () => {
     renderNav('/')
     expect(screen.getByRole('link', { name: /Дашборд|Dashboard/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Центр рисков|Risk center/ })).toBeInTheDocument()
-    expect(inventoryBtn()).toHaveAttribute('aria-expanded', 'false')
-    expect(networkBtn()).toHaveAttribute('aria-expanded', 'false')
-    expect(ticketsBtn()).toHaveAttribute('aria-expanded', 'false')
-    expect(knowledgeBtn()).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('link', { name: /Компьютеры|Computers/ })).toBeNull()
-    expect(screen.queryByRole('link', { name: /Карта сети|Network map/ })).toBeNull()
-    expect(screen.queryByRole('link', { name: /Список заявок|Ticket list/ })).toBeNull()
-  })
-
-  it('auto-opens the current group and marks it current', () => {
-    renderNav('/computers')
-    expect(inventoryBtn()).toHaveAttribute('aria-expanded', 'true')
-    expect(inventoryBtn()).toHaveAttribute('data-nav-current', 'true')
-    expect(screen.getByRole('link', { name: /Компьютеры|Computers/ })).toHaveClass('sidebar-link-active')
-    expect(screen.queryByRole('link', { name: /Карта сети|Network map/ })).toBeNull()
-  })
-
-  it('opens the network group on the map without highlighting other groups', () => {
-    renderNav('/network-map')
-    expect(networkBtn()).toHaveAttribute('aria-expanded', 'true')
-    expect(inventoryBtn()).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.getByRole('link', { name: /Карта сети|Network map/ })).toHaveClass('sidebar-link-active')
-  })
-
-  it('lets the user expand a collapsed group without breadcrumbs', async () => {
-    const user = userEvent.setup()
-    renderNav('/')
-    expect(screen.queryByRole('link', { name: /Компьютеры|Computers/ })).toBeNull()
-    await user.click(inventoryBtn())
+    expect(document.querySelector('[data-nav-section="nav.inventory"]')).toHaveTextContent(/Инвентарь|Inventory/)
+    expect(document.querySelector('[data-nav-section="nav.networkHub"]')).toHaveTextContent(/Сеть|Network/)
+    expect(document.querySelector('[data-nav-section="nav.requests"]')).toHaveTextContent(/Заявки|Tickets/)
+    expect(document.querySelector('[data-nav-section="nav.knowledge"]')).toHaveTextContent(/База знаний|Knowledge base/)
+    expect(screen.queryByRole('button', { name: /Инвентарь|Inventory/ })).toBeNull()
     expect(screen.getByRole('link', { name: /Компьютеры|Computers/ })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Серверы|Servers/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Карта сети|Network map/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Список заявок|Ticket list/ })).toBeInTheDocument()
+  })
+
+  it('marks the active leaf without hiding other sections', () => {
+    renderNav('/computers')
+    expect(screen.getByRole('link', { name: /Компьютеры|Computers/ })).toHaveClass('sidebar-link-active')
+    expect(screen.getByRole('link', { name: /Карта сети|Network map/ })).toBeInTheDocument()
   })
 
   it('marks settings current on a settings page even while the flyout is closed', () => {
     renderNav('/settings/llm')
-    expect(settingsBtn()).toHaveAttribute('data-nav-current', 'true')
-    expect(settingsBtn()).toHaveAttribute('aria-expanded', 'false')
+    const settings = screen.getByRole('button', { name: /Настройки|Settings/ })
+    expect(settings).toHaveAttribute('data-nav-current', 'true')
+    expect(settings).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('opens knowledge on the building map', () => {
+  it('keeps the building map as a regular knowledge link', () => {
     renderNav('/knowledge-base/sitemap')
-    expect(knowledgeBtn()).toHaveAttribute('aria-expanded', 'true')
-    expect(knowledgeBtn()).toHaveAttribute('data-nav-current', 'true')
     expect(screen.getByRole('link', { name: /Карта здания|Building map/ })).toHaveClass('sidebar-link-active')
+    expect(screen.getByRole('link', { name: /Компьютеры|Computers/ })).toBeInTheDocument()
   })
 })
