@@ -76,6 +76,9 @@ async def maybe_flag_bootstrap_password(db, user: User, password: str) -> None:
     except Exception:
         await db.rollback()
         return
+    from app.auth import invalidate_panel_gate_flags
+
+    invalidate_panel_gate_flags(user.username)
 
 
 async def password_change_block_response(request: Request) -> JSONResponse | None:

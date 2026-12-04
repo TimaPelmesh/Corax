@@ -25,6 +25,7 @@ from app.llm_cluster import (
     upsert_node,
 )
 from app.llm_metrics import build_health, parse_llama_apply
+from app.models import LlmClusterNode, ServerAuditHost, User
 from app.server_audit_jobs import list_jobs
 
 router = APIRouter(prefix="/llm", tags=["llm"])

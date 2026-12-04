@@ -53,7 +53,7 @@ def test_computer_software_not_found(client: TestClient, auth_headers: dict[str,
 
 
 def test_computer_software_requires_auth(client: TestClient):
-    saved = client.cookies.copy()
+    saved = dict(client.cookies)
     client.cookies.clear()
     try:
         assert client.get("/api/v1/computers/1/software").status_code == 401

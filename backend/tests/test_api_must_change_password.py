@@ -5,6 +5,7 @@ import asyncio
 import asyncpg
 from starlette.testclient import TestClient
 
+from app.auth import invalidate_panel_gate_flags
 from app.config import settings
 from app.password_change import PASSWORD_CHANGE_REQUIRED
 
@@ -25,6 +26,7 @@ def _set_must_change(value: bool) -> None:
             await conn.close()
 
     asyncio.run(_go())
+    invalidate_panel_gate_flags("admin")
 
 
 def _login(client: TestClient, password: str) -> dict[str, str]:

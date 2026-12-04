@@ -1439,7 +1439,7 @@ class TicketHandlerPipelineStep(BaseModel):
 
 
 class EmployeePortalTab(BaseModel):
-    id: str
+    id: str = ""
     title: str
     kind: str = "text"
     body: str = ""

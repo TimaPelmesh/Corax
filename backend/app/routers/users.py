@@ -6,7 +6,13 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
-from app.auth import get_current_superuser, get_current_user, hash_password, verify_password
+from app.auth import (
+    get_current_superuser,
+    get_current_user,
+    hash_password,
+    invalidate_panel_gate_flags,
+    verify_password,
+)
 from app.password_change import is_forbidden_new_password
 from app.database import get_db
 from app.ldap_config import get_effective_ldap_config
@@ -360,6 +366,7 @@ async def change_my_password(
     u.must_change_password = False
     u.token_version = int(getattr(u, "token_version", 0) or 0) + 1
     await db.commit()
+    invalidate_panel_gate_flags(u.username)
     return {"ok": True}
 
 

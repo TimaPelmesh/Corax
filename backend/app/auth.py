@@ -20,6 +20,17 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=F
 _GATE_TTL = 8.0
 _gate_flags: dict[tuple[str, int], tuple[float, bool, bool]] = {}
 
+
+def invalidate_panel_gate_flags(username: str | None = None) -> None:
+    """Drop cached must-change / operator flags after a password or role change."""
+    if not username:
+        _gate_flags.clear()
+        return
+    key_name = username.strip()
+    for key in [item for item in _gate_flags if item[0] == key_name]:
+        _gate_flags.pop(key, None)
+
+
 PANEL_ROLES = frozenset({"observer", "editor"})
 
 
@@ -153,6 +164,7 @@ async def get_current_user(
                 User.role,
                 User.created_at,
                 User.linked_directory_user_id,
+                User.hashed_password,
                 User.must_change_password,
                 User.token_version,
                 User.remote_assist_mode,
@@ -279,6 +291,7 @@ async def _load_panel_user(db: AsyncSession, username: str, token_ver: int) -> U
                 User.role,
                 User.created_at,
                 User.linked_directory_user_id,
+                User.hashed_password,
                 User.must_change_password,
                 User.token_version,
                 User.remote_assist_mode,

@@ -325,7 +325,7 @@ async def export_glpi_tickets(
             if result.error and len(errors) < _ERROR_LIMIT:
                 linked = f", GLPI #{row.glpi_id}" if row is not None and row.glpi_id else ""
                 action = "UPDATE" if row is not None and row.glpi_id else "CREATE"
-                extra = f" ({result.detail})" if result.detail else ""
+                extra = f" ({result.detail})" if getattr(result, "detail", None) else ""
                 errors.append(f"#{result.corax_id}{linked} [{action}]: {result.error}{extra}")
             continue
         previous = row.glpi_id
@@ -342,7 +342,7 @@ async def export_glpi_tickets(
             row.external_source = "glpi"
         if result.action == "created":
             created += 1
-            if result.detail and len(errors) < _ERROR_LIMIT and "старая связь" in (result.detail or ""):
+            if getattr(result, "detail", None) and len(errors) < _ERROR_LIMIT and "старая связь" in (result.detail or ""):
                 # Informative, not a hard failure — keep in errors list as notice? Better skip.
                 pass
         else:

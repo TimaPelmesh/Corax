@@ -856,7 +856,7 @@ def test_v2_push_create_then_update():
 
 
 def test_glpi_settings_require_auth(client: TestClient):
-    saved = client.cookies.copy()
+    saved = dict(client.cookies)
     client.cookies.clear()
     try:
         response = client.get("/api/v1/settings/glpi")
@@ -986,7 +986,7 @@ def test_glpi_import_export_roundtrip(client: TestClient, auth_headers: dict[str
     def fake_push(creds, items, transport=None, on_progress=None):
         pushed.extend(items)
         return [
-            type("R", (), {"corax_id": item.corax_id, "glpi_id": 4242, "action": "created", "error": None})()
+            type("R", (), {"corax_id": item.corax_id, "glpi_id": 4242, "action": "created", "error": None, "detail": None})()
             for item in items
         ]
 
