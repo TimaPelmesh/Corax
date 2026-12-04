@@ -183,7 +183,9 @@
 9. **Runbook инцидентов** (нет связи, LDAP сломал admin, агент flood)
 
    *Зачем:* в стрессе читают короткий runbook, не архитектуру.
-10. **CI gate на release** (tests + e2e smoke + image build) обязателен
+10. ~~**CI gate на release** (tests + e2e smoke + image build) обязателен~~
+
+    *Сделано:* на `main`/`master` и тегах всегда pytest + Vitest + Playwright smoke + Docker image build; job `CI gate` красный, пока они не зелёные. E2E на `ubuntu-24.04` — Playwright 1.59 не ставит Chromium на Ubuntu 26.04 (`ubuntu-latest`).
 
     *Зачем:* «зелёный релиз» — минимальная планка продукта уровня 9.
 

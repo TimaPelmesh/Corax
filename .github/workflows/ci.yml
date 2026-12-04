@@ -8,10 +8,10 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      backend: ${{ steps.filter.outputs.backend }}
-      frontend: ${{ steps.filter.outputs.frontend }}
-      e2e: ${{ steps.filter.outputs.e2e }}
-      docker: ${{ steps.filter.outputs.docker }}
+      backend: ${{ steps.gate.outputs.force == 'true' && 'true' || steps.filter.outputs.backend }}
+      frontend: ${{ steps.gate.outputs.force == 'true' && 'true' || steps.filter.outputs.frontend }}
+      e2e: ${{ steps.gate.outputs.force == 'true' && 'true' || steps.filter.outputs.e2e }}
+      docker: ${{ steps.gate.outputs.force == 'true' && 'true' || steps.filter.outputs.docker }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -47,6 +47,16 @@ jobs:
               - 'frontend/package-lock.json'
               - 'frontend/package.json'
               - 'backend/requirements.txt'
+
+      - name: Force full suite on main and tags
+        id: gate
+        run: |
+          ref="${GITHUB_REF}"
+          if [[ "$ref" == refs/tags/* || "$ref" == refs/heads/main || "$ref" == refs/heads/master ]]; then
+            echo "force=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "force=false" >> "$GITHUB_OUTPUT"
+          fi
 
   pytest:
     needs: changes
@@ -119,7 +129,8 @@ jobs:
   e2e:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
-    runs-on: ubuntu-latest
+    # Playwright 1.59 has no Chromium builds for ubuntu-26.04 (current ubuntu-latest).
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -178,7 +189,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-ubuntu-24.04-${{ hashFiles('package-lock.json') }}
 
       - name: Install Playwright browsers
         run: npx playwright install chromium --with-deps
@@ -222,3 +233,49 @@ jobs:
           tags: corax:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  gate:
+    name: CI gate
+    needs: [changes, pytest, vitest, e2e, docker]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require tests, e2e smoke, and image build
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          PYTEST: ${{ needs.pytest.result }}
+          VITEST: ${{ needs.vitest.result }}
+          E2E: ${{ needs.e2e.result }}
+          DOCKER: ${{ needs.docker.result }}
+          NEED_BACKEND: ${{ needs.changes.outputs.backend }}
+          NEED_FRONTEND: ${{ needs.changes.outputs.frontend }}
+          NEED_E2E: ${{ needs.changes.outputs.e2e }}
+          NEED_DOCKER: ${{ needs.changes.outputs.docker }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+
+          def required_ok(needed: str, result: str) -> bool:
+              if needed == "true":
+                  return result == "success"
+              return result in ("success", "skipped")
+
+          errors = []
+          if os.environ["CHANGES"] != "success":
+              errors.append(f"changes={os.environ['CHANGES']}")
+          for name, needed, result in (
+              ("pytest", os.environ["NEED_BACKEND"], os.environ["PYTEST"]),
+              ("vitest", os.environ["NEED_FRONTEND"], os.environ["VITEST"]),
+              ("e2e", os.environ["NEED_E2E"], os.environ["E2E"]),
+              ("docker", os.environ["NEED_DOCKER"], os.environ["DOCKER"]),
+          ):
+              if not required_ok(needed, result):
+                  errors.append(f"{name} needed={needed} result={result}")
+          if errors:
+              print("CI gate failed:")
+              for item in errors:
+                  print(f"  - {item}")
+              sys.exit(1)
+          print("CI gate green")
+          PY

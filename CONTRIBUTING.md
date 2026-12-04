@@ -21,7 +21,7 @@ Stack Postgres from the host: `127.0.0.1:5433` (see `POSTGRES_PUBLISH_PORT`).
 
 ## Tests
 
-CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) uses path filters — pytest / Vitest / Playwright / Docker do not all run on every push.
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) uses path filters on pull requests. Pushes to `main`/`master` and tags always run pytest, Vitest, Playwright smoke, and the Docker image build; the `CI gate` job is red unless those required jobs pass. Playwright e2e runs on `ubuntu-24.04` (Playwright 1.59 has no Chromium builds for Ubuntu 26.04 / `ubuntu-latest`).
 
 Local backend tests use the same Docker Postgres:
 
