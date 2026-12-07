@@ -161,15 +161,15 @@ function indexBadge(status: string | undefined, t: ReturnType<typeof useT>) {
   if (s === 'ready') {
     return {
       label: t('wikirag.documents.statusReady'),
-      cls: 'bg-[var(--color-success-bg)] text-[var(--color-success-fg)]',
+      cls: 'wikirag-pill wikirag-pill--ok',
     }
   }
   if (s === 'error') {
-    return { label: t('wikirag.documents.statusError'), cls: 'bg-red-500/10 text-red-700 dark:text-red-300' }
+    return { label: t('wikirag.documents.statusError'), cls: 'wikirag-pill wikirag-pill--bad' }
   }
   return {
     label: t('wikirag.documents.statusPending'),
-    cls: 'wikirag-index-pending bg-blue-500/10 text-blue-800 dark:text-blue-200',
+    cls: 'wikirag-pill wikirag-pill--wait wikirag-index-pending',
   }
 }
 
@@ -460,11 +460,13 @@ export function WikiRagLibrary({
 
   return (
     <section
-      className={`rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm ${
-        fillHeight ? 'flex h-full min-h-0 flex-col' : ''
-      }`}
+      className={
+        fillHeight
+          ? 'flex h-full min-h-0 flex-col bg-[var(--color-surface)]'
+          : 'rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm'
+      }
     >
-      <div className="overflow-hidden rounded-t-2xl border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 sm:px-5">
+      <div className={`overflow-hidden border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 sm:px-5 ${fillHeight ? '' : 'rounded-t-2xl'}`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-[var(--color-fg)]">{t('wikirag.library.title')}</h2>
@@ -479,12 +481,12 @@ export function WikiRagLibrary({
                 </span>
               ) : null}
               {hereStats.pending > 0 ? (
-                <span className="rounded-md bg-blue-500/10 px-2 py-0.5 text-blue-800 dark:text-blue-200">
+                <span className="wikirag-pill wikirag-pill--wait">
                   {t('wikirag.library.pendingShort', { n: hereStats.pending })}
                 </span>
               ) : null}
               {hereStats.error > 0 ? (
-                <span className="rounded-md bg-red-500/10 px-2 py-0.5 text-red-700 dark:text-red-300">
+                <span className="wikirag-pill wikirag-pill--bad">
                   {t('wikirag.library.errorShort', { n: hereStats.error })}
                 </span>
               ) : null}

@@ -171,6 +171,131 @@ body {
   box-shadow: none !important;
 }
 
+.wikirag-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  padding: 0.2rem 0.55rem 0.2rem 0.45rem;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--color-fg-muted);
+}
+.wikirag-stat b {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--color-fg);
+}
+.wikirag-stat--ready {
+  border-color: transparent;
+  background: var(--color-success-bg);
+  color: var(--color-success-fg);
+}
+.wikirag-stat--ready b {
+  color: var(--color-success-fg);
+}
+.wikirag-stat--wait {
+  border-color: transparent;
+  background: var(--color-info-bg);
+  color: var(--color-info-fg);
+}
+.wikirag-stat--wait b {
+  color: var(--color-info-fg);
+}
+.wikirag-stat--bad {
+  border-color: transparent;
+  background: var(--color-error-bg);
+  color: var(--color-error-fg);
+}
+.wikirag-stat--bad b {
+  color: var(--color-error-fg);
+}
+.wikirag-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 0.4rem;
+  padding: 0.1rem 0.4rem;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.wikirag-pill--ok {
+  background: var(--color-success-bg);
+  color: var(--color-success-fg);
+}
+.wikirag-pill--wait {
+  background: var(--color-info-bg);
+  color: var(--color-info-fg);
+}
+.wikirag-pill--bad {
+  background: var(--color-error-bg);
+  color: var(--color-error-fg);
+}
+.wikirag-embed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 0.85rem;
+  border-bottom: 1px solid var(--color-border);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--color-primary-muted) 70%, var(--color-surface)), var(--color-surface));
+  padding: 0.7rem 0.9rem;
+}
+.wikirag-embed-copy {
+  min-width: 8.5rem;
+}
+.wikirag-embed-kicker {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--color-fg);
+}
+.wikirag-embed-hint {
+  margin: 0.1rem 0 0;
+  max-width: 16rem;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--color-fg-muted);
+}
+.wikirag-embed-select {
+  min-width: 11rem;
+  max-width: 18rem;
+  height: 2rem;
+  flex: 1 1 12rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  padding: 0 0.7rem;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-fg);
+}
+.wikirag-embed-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  padding: 0 0.7rem;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-fg);
+  cursor: pointer;
+}
+.wikirag-embed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-left: auto;
+}
 .wikirag-workspace {
   height: 100%;
   min-height: 0;

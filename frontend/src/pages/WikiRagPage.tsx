@@ -630,22 +630,26 @@ export function WikiRagPage() {
         flushBody
         headerExtra={
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-            <span className="rounded-md bg-[var(--color-bg-muted)] px-2 py-1 text-[10px] font-semibold tabular-nums text-[var(--color-fg-muted)]">
-              {indexStats.total}
+            <span className="wikirag-stat">
+              <b>{indexStats.total}</b>
+              {t('wikirag.library.statTotal')}
             </span>
             {indexStats.ready > 0 ? (
-              <span className="rounded-md bg-[var(--color-success-bg)] px-2 py-1 text-[10px] font-semibold tabular-nums text-[var(--color-success-fg)]">
-                {indexStats.ready}
+              <span className="wikirag-stat wikirag-stat--ready">
+                <b>{indexStats.ready}</b>
+                {t('wikirag.library.statReady')}
               </span>
             ) : null}
             {indexStats.pending > 0 ? (
-              <span className="rounded-md bg-blue-500/10 px-2 py-1 text-[10px] font-semibold tabular-nums text-blue-800 dark:text-blue-200">
-                {indexStats.pending}
+              <span className="wikirag-stat wikirag-stat--wait">
+                <b>{indexStats.pending}</b>
+                {t('wikirag.library.statPending')}
               </span>
             ) : null}
             {indexStats.error > 0 ? (
-              <span className="rounded-md bg-red-500/10 px-2 py-1 text-[10px] font-semibold tabular-nums text-red-700 dark:text-red-300">
-                {indexStats.error}
+              <span className="wikirag-stat wikirag-stat--bad">
+                <b>{indexStats.error}</b>
+                {t('wikirag.library.statError')}
               </span>
             ) : null}
           </div>
@@ -671,32 +675,29 @@ export function WikiRagPage() {
           ) : null}
 
           {canManage ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2">
-              <label
-                className="inline-flex min-w-0 max-w-xs items-center gap-1.5 rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] text-[var(--color-fg)]"
+            <div className="wikirag-embed shrink-0">
+              <div className="wikirag-embed-copy">
+                <p className="wikirag-embed-kicker">{t('wikirag.library.embedKicker')}</p>
+                <p className="wikirag-embed-hint">{t('wikirag.library.embedModelHint')}</p>
+              </div>
+              <select
+                className="wikirag-embed-select"
+                aria-label={t('wikirag.library.embedModel')}
                 title={t('wikirag.library.embedModelHint')}
+                value={embedModel}
+                onChange={(e) => void onChangeEmbedModel(e.target.value)}
               >
-                <span className="shrink-0 text-[var(--color-fg-muted)]">{t('wikirag.library.embedModel')}</span>
-                <select
-                  className="min-w-0 flex-1 truncate border-0 bg-transparent py-0.5 text-[11px] font-medium outline-none"
-                  value={embedModel}
-                  onChange={(e) => void onChangeEmbedModel(e.target.value)}
-                >
-                  {!embedSelectOptions.length ? (
-                    <option value={embedModel}>{embedModel}</option>
-                  ) : (
-                    embedSelectOptions.map((model) => (
-                      <option key={model} value={model}>
-                        {model}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </label>
-              <label
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] font-medium text-[var(--color-fg)]"
-                title={t('wikirag.library.autoIndexHint')}
-              >
+                {!embedSelectOptions.length ? (
+                  <option value={embedModel}>{embedModel}</option>
+                ) : (
+                  embedSelectOptions.map((model) => (
+                    <option key={model} value={model}>
+                      {model}
+                    </option>
+                  ))
+                )}
+              </select>
+              <label className="wikirag-embed-auto" title={t('wikirag.library.autoIndexHint')}>
                 <input
                   type="checkbox"
                   className="rounded border-[var(--color-border)] text-[var(--color-primary)]"
@@ -705,33 +706,35 @@ export function WikiRagPage() {
                 />
                 <span>{t('wikirag.library.autoIndex')}</span>
               </label>
-              {needIndex > 0 ? (
-                <button
-                  type="button"
-                  disabled={reindexingAll || indexJobActive}
-                  onClick={() => void onReindexPending()}
-                  className="rounded-md bg-[var(--color-primary)] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-70"
-                >
-                  {reindexingAll || indexJobActive
-                    ? t('wikirag.documents.reindexBusy')
-                    : t('wikirag.documents.reindexPending', { n: needIndex })}
-                </button>
-              ) : null}
-              {rows.length > 0 ? (
-                <button
-                  type="button"
-                  disabled={reindexingAll || indexJobActive}
-                  title={t('wikirag.documents.reindexAllHint')}
-                  onClick={() => void onReindexAll()}
-                  className="rounded-md border border-[var(--color-border)] px-2.5 py-1 text-[11px] font-medium hover:bg-[var(--color-bg-muted)] disabled:opacity-70"
-                >
-                  {t('wikirag.documents.reindexAll')}
-                </button>
-              ) : null}
+              <div className="wikirag-embed-actions">
+                {needIndex > 0 ? (
+                  <button
+                    type="button"
+                    disabled={reindexingAll || indexJobActive}
+                    onClick={() => void onReindexPending()}
+                    className="rounded-lg bg-[var(--color-primary)] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-70"
+                  >
+                    {reindexingAll || indexJobActive
+                      ? t('wikirag.documents.reindexBusy')
+                      : t('wikirag.documents.reindexPending', { n: needIndex })}
+                  </button>
+                ) : null}
+                {rows.length > 0 ? (
+                  <button
+                    type="button"
+                    disabled={reindexingAll || indexJobActive}
+                    title={t('wikirag.documents.reindexAllHint')}
+                    onClick={() => void onReindexAll()}
+                    className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-[12px] font-semibold hover:bg-[var(--color-bg-muted)] disabled:opacity-70"
+                  >
+                    {t('wikirag.documents.reindexAll')}
+                  </button>
+                ) : null}
+              </div>
             </div>
           ) : null}
 
-          <div className="min-h-0 flex-1 overflow-hidden p-3">
+          <div className="min-h-0 flex-1 overflow-hidden">
       <WikiRagLibrary
         rows={rows}
         folders={folders}

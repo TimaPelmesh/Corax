@@ -359,7 +359,7 @@ export function WikiRagChat({
             {active?.title || fallbackTitle}
           </p>
           <p className="truncate text-[11px] text-[var(--color-fg-subtle)]">
-            Wiki · агент по парку CORAX
+            {t('wikirag.chat.agentLine')}
           </p>
         </div>
         <button
@@ -380,12 +380,14 @@ export function WikiRagChat({
           <button
             type="button"
             onClick={onOpenKnowledge}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--color-border)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-fg-muted)] transition hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--color-primary)]/25 bg-[var(--color-primary-muted)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-primary)]/50"
           >
             <IconFolder className="h-3.5 w-3.5 text-[var(--color-primary)]" />
             <span className="hidden sm:inline">{t('wikirag.library.title')}</span>
             {typeof knowledgeCount === 'number' ? (
-              <span className="tabular-nums text-[10px] text-[var(--color-fg-subtle)]">{knowledgeCount}</span>
+              <span className="rounded-full bg-[var(--color-surface)] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[var(--color-primary)]">
+                {knowledgeCount}
+              </span>
             ) : null}
           </button>
         ) : null}
