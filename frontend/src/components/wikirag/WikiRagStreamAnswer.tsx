@@ -60,7 +60,7 @@ export function WikiRagStreamAnswer({ text, streaming }: { text: string; streami
       setPaintWords(true)
       return
     }
-    const timer = window.setTimeout(() => setPaintWords(false), 240)
+    const timer = window.setTimeout(() => setPaintWords(false), 520)
     return () => window.clearTimeout(timer)
   }, [streaming, caughtUp])
 

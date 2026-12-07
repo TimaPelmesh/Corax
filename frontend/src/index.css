@@ -2115,10 +2115,16 @@ body {
 @keyframes wikirag-word-in {
   0% {
     opacity: 0;
-    transform: translateY(0.18em);
+    filter: blur(2.5px);
+    transform: translateY(0.32em);
+  }
+  42% {
+    opacity: 0.72;
+    filter: blur(0.4px);
   }
   100% {
     opacity: 1;
+    filter: blur(0);
     transform: translateY(0);
   }
 }
@@ -2126,7 +2132,7 @@ body {
 .wikirag-word-in {
   display: inline-block;
   vertical-align: baseline;
-  animation: wikirag-word-in var(--motion-out) var(--motion-snap) both;
+  animation: wikirag-word-in 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes wikirag-progress-pulse {
@@ -2145,24 +2151,27 @@ body {
 
 @keyframes wikirag-caret-blink {
   0%,
-  45% {
-    opacity: 1;
-  }
-  50%,
   100% {
-    opacity: 0.15;
+    opacity: 0.2;
+    transform: scaleY(0.62);
+  }
+  40% {
+    opacity: 1;
+    transform: scaleY(1);
   }
 }
 
 .wikirag-caret {
   display: inline-block;
-  width: 2px;
+  width: 7px;
   height: 1.05em;
-  margin-left: 2px;
+  margin-left: 3px;
   vertical-align: text-bottom;
-  border-radius: 1px;
-  background: var(--color-primary);
-  animation: wikirag-caret-blink 1.05s steps(1, end) infinite;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--color-primary), transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--color-primary) 50%, transparent);
+  transform-origin: center bottom;
+  animation: wikirag-caret-blink 1.15s ease-in-out infinite;
 }
 
 @keyframes wikirag-backdrop-in {
@@ -5406,17 +5415,64 @@ thead .app-table-sticky-col,
   user-select: none;
   outline: none;
   opacity: 0;
+  image-rendering: auto;
+}
+.assist-canvas-crisp {
+  image-rendering: crisp-edges;
 }
 .assist-stage-live .assist-canvas {
   opacity: 1;
 }
+.assist-stat {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg-subtle);
+}
+.assist-legend {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.assist-legend-mine,
+.assist-legend-theirs {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+.assist-legend-mine {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+.assist-legend-theirs {
+  border-color: var(--color-warning-border);
+  color: var(--color-warning-fg);
+}
 .assist-cursor {
   position: absolute;
+  left: 0;
+  top: 0;
   z-index: 2;
-  width: 22px;
-  height: 22px;
+  visibility: hidden;
   pointer-events: none;
-  transform: translate(-2px, -2px);
+  will-change: transform;
+}
+.assist-cursor-mine {
+  z-index: 3;
+}
+.assist-cursor-theirs {
+  z-index: 2;
 }
 
 /* Notes workspace + calendar (Corax tokens) */

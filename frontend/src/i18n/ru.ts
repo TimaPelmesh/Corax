@@ -2471,6 +2471,10 @@ export const ru = {
     assistQualitySmooth: 'Плавнее',
     assistQualitySharp: 'Чётче',
     assistPointer: 'Мышь и клавиатура идут на удалённый стол',
+    assistCursorMine: 'Вы',
+    assistCursorTheirs: 'На ПК',
+    assistCursorHint:
+      'Стрелка — ваша мышь сразу, без ожидания кадра. Кольцо — где системный курсор сейчас на том ПК. Движение двигает этот курсор, его видит и человек за столом.',
     assistHintDetail: 'Клик и движение в окне двигают мышь на том ПК. Клавиатура тоже идёт туда.',
     assistFail: 'Не удалось начать Assist',
     assistDenied: 'Нет права Corax Assist на этот ПК',

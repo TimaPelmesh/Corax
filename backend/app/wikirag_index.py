@@ -787,8 +787,92 @@ async def embed_texts(texts: list[str]) -> list[list[float]]:
     raise RuntimeError(f"{hint} Детали: {last_err}") from last_err
 
 
+_BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
+_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)")
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_CORAX_TAG_RE = re.compile(r"^\[CORAX:[^\]]+\]\s*файл=[^\n]*\n?", re.IGNORECASE)
+_MULTI_NL_RE = re.compile(r"\n{3,}")
+
+_TABLE_LABEL = {
+    "computers": "ПК",
+    "hardware": "железо",
+    "software": "ПО",
+    "software_stats": "сводка ПО",
+    "printers": "принтеры",
+    "tickets": "заявки",
+    "network": "сеть",
+    "readme": "описание",
+    "users": "пользователи",
+}
+
+
+def clean_knowledge_body(text: str) -> str:
+    """Markdown and machine tags off, so a small local model reads facts as lines."""
+    raw = (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    raw = _CORAX_TAG_RE.sub("", raw)
+    raw = _MD_LINK_RE.sub(r"\1", raw)
+    raw = _BOLD_RE.sub(r"\1", raw)
+    raw = _ITALIC_RE.sub(r"\1", raw)
+    raw = raw.replace("`", "")
+    lines = [re.sub(r"[ \t]{2,}", " ", line).rstrip() for line in raw.split("\n")]
+    body = _MULTI_NL_RE.sub("\n\n", "\n".join(lines)).strip()
+    return body
+
+
+def text_for_embedding(
+    text: str,
+    *,
+    filename: str = "",
+    hostname: str | None = None,
+    source_table: str | None = None,
+) -> str:
+    """Passage for bge-style embedders: who/what, then the cleaned facts.
+
+    The query stays the user's words. Identity lives only on the passage, so
+    «PC-01 RAM» still hits the host card after the library is reindexed.
+    """
+    body = clean_knowledge_body(text) or (text or "").strip()
+    bits: list[str] = []
+    table = (source_table or "").strip()
+    if table:
+        bits.append(_TABLE_LABEL.get(table, table))
+    host = (hostname or "").strip()
+    if host:
+        bits.append(host)
+    name = Path(filename).name.strip() if filename else ""
+    if name:
+        bits.append(name)
+    head = " · ".join(bits)
+    if not body:
+        return head or " "
+    if head and head not in body[:240]:
+        return f"{head}\n{body}"
+    return body
+
+
+def render_knowledge_card(
+    *,
+    index: int,
+    filename: str,
+    content: str,
+    hint: str = "",
+    source_table: str | None = None,
+    hostname: str | None = None,
+) -> str:
+    """One source the chat model can quote. No score, doc_id, or chunk index."""
+    name = Path(filename).name or (filename or "").strip() or "документ"
+    kind = (hint or "").strip() or _TABLE_LABEL.get((source_table or "").strip(), "") or "документ"
+    lines = [f"[{index}] Файл: {name}", f"Вид: {kind}"]
+    host = (hostname or "").strip()
+    if host and host not in {"—", "-"}:
+        lines.append(f"Хост: {host}")
+    lines.append(clean_knowledge_body(content) or "(пусто)")
+    return "\n".join(lines)
+
+
 async def embed_query(question: str) -> list[float]:
-    vecs = await embed_texts([(question or "").strip() or " "])
+    q = clean_knowledge_body(question) or (question or "").strip() or " "
+    vecs = await embed_texts([q])
     return vecs[0]
 
 
@@ -932,7 +1016,19 @@ async def index_document(db: AsyncSession, doc_id: int) -> WikiRagDocument:
         model: str | None = embed_model()
         embed_note: str | None = None
         try:
-            embeddings = list(await embed_texts([p.text for p in pieces]))
+            embeddings = list(
+                await embed_texts(
+                    [
+                        text_for_embedding(
+                            p.text,
+                            filename=row.original_filename or "",
+                            hostname=p.hostname,
+                            source_table=p.source_table,
+                        )
+                        for p in pieces
+                    ]
+                )
+            )
         except Exception as emb_err:
             log.warning(
                 "wikirag_embed_fallback_keyword",
@@ -1267,15 +1363,17 @@ def build_context_from_chunks(
     meta: list[dict[str, str | int]] = []
     used = 0
     seen_meta: set[int] = set()
+    card_n = 0
     for ch in chunks:
-        hint = doc_hint_fn(ch.filename) if callable(doc_hint_fn) else "документ"
-        table = ch.source_table or "—"
-        host = ch.hostname or "—"
-        cid = str(ch.computer_id) if ch.computer_id is not None else "—"
-        block = (
-            f"### doc_id={ch.document_id} | file={ch.filename} | тип={hint} | table={table} "
-            f"| host={host} | computer_id={cid} | score={ch.score:.3f} | chunk={ch.chunk_index}\n"
-            f"{ch.content}"
+        hint = doc_hint_fn(ch.filename) if callable(doc_hint_fn) else ""
+        card_n += 1
+        block = render_knowledge_card(
+            index=card_n,
+            filename=ch.filename,
+            content=ch.content,
+            hint=str(hint or ""),
+            source_table=ch.source_table,
+            hostname=ch.hostname,
         )
         if used + len(block) > max_chars and blocks:
             break

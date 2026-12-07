@@ -282,6 +282,65 @@ def decide_next_action(
     return None
 
 
+_TOOL_RU = {
+    "search_printers": "принтеры",
+    "search_computers": "ПК",
+    "search_software_catalog": "каталог ПО",
+    "get_risk_overview": "риски",
+    "get_computer": "карточка ПК",
+    "get_network_device": "сеть",
+    "search_tickets": "заявки",
+    "search_wiki": "Wiki",
+    "query_corax": "снимок CORAX",
+}
+
+_NO_FACTS = (
+    "По этому вопросу в живой базе CORAX и в WikiRAG подходящих записей нет. "
+    "Это не сбой модели: инструменты отработали и вернули пустую выборку. "
+    "Уточните hostname, название ПО или порог — и я посмотрю ещё раз."
+)
+
+
+def _tool_label(name: str) -> str:
+    return _TOOL_RU.get(name, name or "источник")
+
+
+def render_observations_for_model(observations: list[AgentObservation]) -> str:
+    """Same shape as indexed cards: numbered source, then the lines, no tool scaffolding."""
+    blocks: list[str] = []
+    n = 0
+    for obs in observations:
+        raw = (obs.facts or "").strip()
+        if not raw or raw.endswith("(пусто)"):
+            continue
+        kept: list[str] = []
+        for line in raw.splitlines():
+            if line.startswith("### tool:"):
+                continue
+            kept.append(line)
+        body = "\n".join(kept).strip()
+        if not body:
+            continue
+        n += 1
+        blocks.append(f"[{n}] Источник: {_tool_label(obs.tool)}\n{body}")
+    return "\n\n".join(blocks)
+
+
+def refusal_no_facts(observations: list[AgentObservation]) -> str:
+    tried = ", ".join(dict.fromkeys(obs.tool for obs in observations if obs.tool)) or "поиск"
+    return f"{_NO_FACTS}\n\nПроверено по: {tried}"
+
+
+def refusal_model_down(error: BaseException) -> str:
+    detail = str(error).strip().splitlines()[0][:180] if str(error).strip() else type(error).__name__
+    return (
+        "Локальная модель недоступна, поэтому текст ответа не собран. "
+        "Это не пустая база: инструменты данные уже вернули. "
+        "Повторите вопрос, когда LM Studio или Ollama отвечают. "
+        f"Причина: {detail}"
+    )
+
+
 def build_scratchpad_messages(
     goal: AgentGoal,
     observations: list[AgentObservation],
@@ -290,7 +349,7 @@ def build_scratchpad_messages(
 ) -> list[dict[str, str]]:
     system = _resolve_system(system_prompt)
     done_lines = [f"- {o.summary}" for o in observations] or ["- (пока пусто)"]
-    facts = "\n\n".join(o.facts for o in observations if o.facts).strip() or "(фактов нет)"
+    facts = render_observations_for_model(observations) or "(фактов нет)"
     if len(facts) > 12000:
         facts = facts[:11980].rstrip() + "\n… [обрезано]"
     criteria = "; ".join(goal.criteria)
@@ -300,12 +359,13 @@ def build_scratchpad_messages(
         f"Уже сделано:\n" + "\n".join(done_lines) + "\n\n"
         f"Факты:\n{facts}\n\n"
         f"Вопрос: {goal.question}\n\n"
-        "Ответь строго по фактам, по-человечески и дружелюбно — как коллега в чате.\n"
+        "Ответь строго по карточкам «Факты», по-человечески — как коллега в чате.\n"
         "Сначала ясный вывод в 1–2 предложениях, затем 1–2 коротких абзаца с hostname/цифрами/% "
         "внутри фраз (не конспект и не нумерованный план).\n"
         "Список с маркерами — только если сущностей больше пяти.\n"
         "В самом конце одна строка: «Проверено по: …» (тулы через запятую).\n"
-        "Не пиши «в контексте нет», если в «Факты» есть строки данных. Не выдумывай сущности."
+        "Если написано «(фактов нет)» или «Совпадений нет» — скажи, что записей нет, и остановись.\n"
+        "Если в карточках есть строки данных — не пиши «в контексте нет» и не выдумывай сущности."
     )
     return [
         {"role": "system", "content": system},
@@ -368,6 +428,10 @@ async def _generate_and_improve_answer(
     emit_step,
 ) -> tuple[str, str | None]:
     """Final answer + one deterministic improve pass when refusal/weak/misses facts."""
+    useful_any = any(o.useful for o in observations)
+    if not useful_any or not render_observations_for_model(observations):
+        return refusal_no_facts(observations), None
+
     messages = build_scratchpad_messages(goal, observations, system_prompt=system_prompt)
     content = ""
     last_model: str | None = None
@@ -383,10 +447,8 @@ async def _generate_and_improve_answer(
         content = final.content or ""
         last_model = final.model
     except Exception as e:
-        content = f"Не удалось получить ответ модели: {e}"
-        return content, last_model
+        return refusal_model_down(e), last_model
 
-    useful_any = any(o.useful for o in observations)
     needs_improve = useful_any and (
         _looks_like_refusal(content)
         or is_weak_or_truncated_answer(content, question=goal.question)
@@ -651,7 +713,7 @@ async def run_goal_agent_loop(
             emit_step=_emit_named,
         )
     except Exception as e:
-        content = f"Не удалось получить ответ модели: {e}"
+        content = refusal_model_down(e)
         ans_run.status = "failed"
         ans_run.detail = str(e)[:200]
         await _emit(ans_run)
@@ -794,7 +856,7 @@ async def _iter_goal_live(
             emit_step=_emit_named,
         )
     except Exception as e:
-        content = f"Не удалось получить ответ модели: {e}"
+        content = refusal_model_down(e)
         a.status = "failed"
         a.detail = str(e)[:200]
         yield ("step", a.to_dict())

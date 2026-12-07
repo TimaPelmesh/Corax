@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { api, assistLiveWebSocketUrl, type AssistSession } from '../api'
 import { useT } from '../i18n/LocaleContext'
 
@@ -17,6 +17,8 @@ type AssistMeta = {
   mh?: number
   screens?: ScreenInfo[]
 }
+
+type QualityMode = 'auto' | 'smooth' | 'sharp'
 
 const KEY_VK: Record<string, number> = {
   Enter: 13,
@@ -47,31 +49,56 @@ function vkOf(event: KeyboardEvent): number {
   return 0
 }
 
+function structuralKey(packet: AssistMeta): string {
+  const screens = (packet.screens || []).map((s) => s.i).join(',')
+  return `${packet.w || 0}x${packet.h || 0}|${packet.mon ?? ''}|${packet.mc ?? ''}|${packet.sd ?? 0}|${screens}`
+}
+
+function place(el: HTMLElement | null, x: number, y: number, ox: number, oy: number, width: number, height: number) {
+  if (!el) return
+  el.style.transform = `translate3d(${Math.round(x * width + ox)}px, ${Math.round(y * height + oy)}px, 0)`
+}
+
 export function AssistViewer({ session, onClose }: { session: AssistSession; onClose: () => void }) {
   const t = useT()
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const surfaceRef = useRef<HTMLDivElement>(null)
+  const mineRef = useRef<HTMLDivElement>(null)
+  const theirsRef = useRef<HTMLDivElement>(null)
   const shellRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WebSocket | null>(null)
   const [waiting, setWaiting] = useState(true)
   const [hint, setHint] = useState(t('remoteConnect.assistWaiting', { host: session.hostname }))
   const [meta, setMeta] = useState<AssistMeta>({})
-  const [cursor, setCursor] = useState<{ x: number; y: number; visible: boolean }>({
-    x: 0.5,
-    y: 0.5,
-    visible: false,
-  })
+  const [fps, setFps] = useState(0)
+  const [quality, setQuality] = useState<QualityMode>('auto')
+  const [ended, setEnded] = useState(false)
+
   const controllingRef = useRef(false)
-  const lastMoveAt = useRef(0)
   const lastClickRef = useRef<{ x: number; y: number; t: number } | null>(null)
-  const paintGen = useRef(0)
   const endedRef = useRef(false)
   const aliveRef = useRef(0)
-  const [ended, setEnded] = useState(false)
+  const metaKeyRef = useRef('')
+  const secureRef = useRef(false)
+  const sizeRef = useRef({ w: 0, h: 0 })
+  const minePos = useRef({ x: 0.5, y: 0.5, on: false })
+  const remoteTarget = useRef({ x: 0.5, y: 0.5, on: false })
+  const remoteShown = useRef({ x: 0.5, y: 0.5 })
+  const pendingMove = useRef<{ x: number; y: number } | null>(null)
+  const moveRaf = useRef(0)
+  const paintRaf = useRef(0)
+  const pendingFrame = useRef<ArrayBuffer | null>(null)
+  const decoding = useRef(false)
+  const qualityRef = useRef<QualityMode>('auto')
+  qualityRef.current = quality
 
   function showEnded() {
     setEnded(true)
     setHint(t('remoteConnect.assistClosed'))
-    setCursor({ x: 0.5, y: 0.5, visible: false })
+    minePos.current.on = false
+    remoteTarget.current.on = false
+    if (mineRef.current) mineRef.current.style.visibility = 'hidden'
+    if (theirsRef.current) theirsRef.current.style.visibility = 'hidden'
   }
 
   function finishSession(updateUi = true) {
@@ -94,14 +121,69 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
     showEnded()
   }
 
+  function send(events: object[]) {
+    if (endedRef.current || secureRef.current) return
+    const ws = wsRef.current
+    if (!ws || ws.readyState !== WebSocket.OPEN) return
+    ws.send(JSON.stringify({ type: 'input', events }))
+  }
+
   useEffect(() => {
     const generation = ++aliveRef.current
     const ws = new WebSocket(assistLiveWebSocketUrl(session.id))
-    ws.binaryType = 'blob'
+    ws.binaryType = 'arraybuffer'
     wsRef.current = ws
+    let frames = 0
+    let fpsTimer = 0
     const waitTimer = window.setTimeout(() => {
       setHint(t('remoteConnect.assistNoTray', { host: session.hostname }))
     }, 28000)
+
+    const paintLatest = () => {
+      paintRaf.current = 0
+      const buf = pendingFrame.current
+      pendingFrame.current = null
+      if (!buf || decoding.current) {
+        if (buf) pendingFrame.current = buf
+        return
+      }
+      decoding.current = true
+      const blob = new Blob([buf], { type: 'image/jpeg' })
+      void createImageBitmap(blob)
+        .then((bmp) => {
+          decoding.current = false
+          const canvas = canvasRef.current
+          if (!canvas || aliveRef.current !== generation) {
+            bmp.close()
+            if (pendingFrame.current) paintRaf.current = window.requestAnimationFrame(paintLatest)
+            return
+          }
+          if (canvas.width !== bmp.width) canvas.width = bmp.width
+          if (canvas.height !== bmp.height) canvas.height = bmp.height
+          const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true })
+          if (ctx) {
+            const crisp = qualityRef.current === 'sharp'
+            ctx.imageSmoothingEnabled = !crisp
+            ctx.drawImage(bmp, 0, 0)
+          }
+          bmp.close()
+          frames += 1
+          setWaiting((prev) => {
+            if (!prev) return prev
+            window.clearTimeout(waitTimer)
+            queueMicrotask(() => canvas.focus())
+            return false
+          })
+          if (pendingFrame.current) paintRaf.current = window.requestAnimationFrame(paintLatest)
+        })
+        .catch(() => {
+          decoding.current = false
+          if (pendingFrame.current && !paintRaf.current) {
+            paintRaf.current = window.requestAnimationFrame(paintLatest)
+          }
+        })
+    }
+
     ws.onmessage = (event) => {
       if (typeof event.data === 'string') {
         try {
@@ -110,62 +192,85 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
             markEnded()
             return
           }
-          if (packet.type === 'meta') {
+          if (packet.type !== 'meta') return
+          secureRef.current = packet.sd === 1
+          if (typeof packet.cx === 'number' && typeof packet.cy === 'number') {
+            remoteTarget.current.x = packet.cx
+            remoteTarget.current.y = packet.cy
+            remoteTarget.current.on = packet.cv === 1 && !endedRef.current
+          }
+          if (packet.sd === 1) setHint(t('remoteConnect.assistSecureDesktop'))
+          const key = structuralKey(packet)
+          if (key !== metaKeyRef.current) {
+            metaKeyRef.current = key
             setMeta(packet)
-            if (packet.sd === 1) {
-              setHint(t('remoteConnect.assistSecureDesktop'))
-            } else if (!endedRef.current) {
-              setHint(t('remoteConnect.assistWaiting', { host: session.hostname }))
-            }
-            if (packet.cv && !controllingRef.current) {
-              setCursor((prev) => ({
-                x: typeof packet.cx === 'number' ? packet.cx : prev.x,
-                y: typeof packet.cy === 'number' ? packet.cy : prev.y,
-                visible: prev.visible || packet.cv === 1,
-              }))
-            }
           }
         } catch {
           /* ignore */
         }
         return
       }
-      const blob = event.data as Blob
-      const gen = ++paintGen.current
-      void createImageBitmap(blob).then((bmp) => {
-        if (gen !== paintGen.current) {
-          bmp.close()
-          return
-        }
-        const canvas = canvasRef.current
-        if (!canvas) {
-          bmp.close()
-          return
-        }
-        if (canvas.width !== bmp.width) canvas.width = bmp.width
-        if (canvas.height !== bmp.height) canvas.height = bmp.height
-        const ctx = canvas.getContext('2d')
-        if (ctx) {
-          ctx.imageSmoothingEnabled = true
-          ctx.imageSmoothingQuality = 'high'
-          ctx.drawImage(bmp, 0, 0)
-        }
-        bmp.close()
-        setWaiting(false)
-        window.clearTimeout(waitTimer)
-        if (document.activeElement !== canvas) canvas.focus()
-      })
+      pendingFrame.current = event.data as ArrayBuffer
+      if (!paintRaf.current && !decoding.current) {
+        paintRaf.current = window.requestAnimationFrame(paintLatest)
+      }
     }
+
+    fpsTimer = window.setInterval(() => {
+      setFps(frames)
+      frames = 0
+    }, 1000)
+
     ws.onclose = () => {
       window.clearTimeout(waitTimer)
       if (aliveRef.current !== generation) return
       markEnded()
     }
+
+    const surface = surfaceRef.current
+    const watch = new ResizeObserver(() => {
+      const rect = surface?.getBoundingClientRect()
+      if (!rect) return
+      sizeRef.current = { w: rect.width, h: rect.height }
+    })
+    if (surface) watch.observe(surface)
+
+    let cursorRaf = 0
+    const glide = () => {
+      cursorRaf = window.requestAnimationFrame(glide)
+      const size = sizeRef.current
+      if (!size.w || !size.h) return
+      const remote = remoteTarget.current
+      const shown = remoteShown.current
+      shown.x += (remote.x - shown.x) * 0.55
+      shown.y += (remote.y - shown.y) * 0.55
+      if (Math.abs(remote.x - shown.x) < 0.001) shown.x = remote.x
+      if (Math.abs(remote.y - shown.y) < 0.001) shown.y = remote.y
+      const mine = minePos.current
+      const apart =
+        !mine.on || Math.hypot(mine.x - shown.x, mine.y - shown.y) > 0.012
+      if (mineRef.current) {
+        mineRef.current.style.visibility = mine.on ? 'visible' : 'hidden'
+        if (mine.on) place(mineRef.current, mine.x, mine.y, 0, 0, size.w, size.h)
+      }
+      if (theirsRef.current) {
+        const show = remote.on && apart && !endedRef.current
+        theirsRef.current.style.visibility = show ? 'visible' : 'hidden'
+        if (show) place(theirsRef.current, shown.x, shown.y, -9, -9, size.w, size.h)
+      }
+    }
+    cursorRaf = window.requestAnimationFrame(glide)
+
     const onLeave = () => finishSession()
     window.addEventListener('pagehide', onLeave)
     return () => {
       window.clearTimeout(waitTimer)
+      window.clearInterval(fpsTimer)
       window.removeEventListener('pagehide', onLeave)
+      window.cancelAnimationFrame(cursorRaf)
+      if (paintRaf.current) window.cancelAnimationFrame(paintRaf.current)
+      if (moveRaf.current) window.cancelAnimationFrame(moveRaf.current)
+      watch.disconnect()
       ws.close()
       if (wsRef.current === ws) wsRef.current = null
       queueMicrotask(() => {
@@ -174,18 +279,11 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
     }
   }, [session.id, session.hostname, t])
 
-  function send(events: object[]) {
-    if (endedRef.current) return
-    if (meta.sd === 1) return
-    const ws = wsRef.current
-    if (!ws || ws.readyState !== WebSocket.OPEN) return
-    ws.send(JSON.stringify({ type: 'input', events }))
-  }
-
   function pos(event: { clientX: number; clientY: number }) {
     const canvas = canvasRef.current
     if (!canvas) return { x: 0, y: 0 }
     const rect = canvas.getBoundingClientRect()
+    sizeRef.current = { w: rect.width, h: rect.height }
     if (!rect.width || !rect.height) return { x: 0, y: 0 }
     return {
       x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
@@ -193,9 +291,17 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
     }
   }
 
-  function sendPointer(event: PointerEvent<HTMLCanvasElement>, button: number, down: number, force = false) {
-    let p = pos(event)
+  function aim(event: ReactPointerEvent<HTMLCanvasElement>) {
+    const native = event.nativeEvent
+    const coalesced = native.getCoalescedEvents?.()
+    const last = coalesced && coalesced.length ? coalesced[coalesced.length - 1] : native
+    return pos(last)
+  }
+
+  function sendPointer(event: ReactPointerEvent<HTMLCanvasElement>, button: number, down: number, force = false) {
+    let p = aim(event)
     controllingRef.current = true
+    minePos.current = { x: p.x, y: p.y, on: true }
     const prev = lastClickRef.current
     const now = performance.now()
     if (prev && button === 0 && now - prev.t < 500) {
@@ -205,14 +311,21 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
       if (dx < 14 && dy < 14) {
         if (down === 2) return
         p = { x: prev.x, y: prev.y }
+        minePos.current = { x: p.x, y: p.y, on: true }
       }
     }
-    setCursor({ x: p.x, y: p.y, visible: true })
     if (down === 1 && button === 0) lastClickRef.current = { x: p.x, y: p.y, t: now }
     if (!force && down === 2) {
-      if (now - lastMoveAt.current < 16) return
-      lastMoveAt.current = now
+      pendingMove.current = p
+      if (!moveRaf.current) moveRaf.current = window.requestAnimationFrame(() => {
+        moveRaf.current = 0
+        const move = pendingMove.current
+        pendingMove.current = null
+        if (move) send([{ t: 'm', x: move.x, y: move.y, b: 0, d: 2 }])
+      })
+      return
     }
+    pendingMove.current = null
     send([{ t: 'm', x: p.x, y: p.y, b: button, d: down }])
   }
 
@@ -236,16 +349,15 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
     setMeta((prev) => ({ ...prev, mon: index }))
   }
 
+  function chooseQuality(mode: 'smooth' | 'sharp') {
+    setQuality(mode)
+    send([{ t: 'q', v: mode === 'smooth' ? 72 : 86 }])
+  }
+
   const screens = meta.screens?.length
     ? meta.screens
     : Array.from({ length: Math.max(1, meta.mc || 1) }, (_, i) => ({ i, w: 0, h: 0 }))
   const activeMon = meta.mon ?? 0
-  const cursorStyle = cursor.visible
-    ? {
-        left: `${cursor.x * 100}%`,
-        top: `${cursor.y * 100}%`,
-      }
-    : undefined
 
   return (
     <div className="assist-page" role="application" aria-label={t('remoteConnect.assist')}>
@@ -254,6 +366,16 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
           <div className="assist-identity">
             <p className="assist-host">{session.hostname}</p>
             {ended || meta.sd === 1 ? <p className="assist-kicker">{hint}</p> : null}
+            {!ended && !waiting && meta.sd !== 1 ? (
+              <p className="assist-stat" title={t('remoteConnect.assistCursorHint')}>
+                {fps > 0 ? t('remoteConnect.assistFps', { n: fps }) : t('remoteConnect.assistLive')}
+                {meta.w && meta.h ? ` · ${t('remoteConnect.assistSize', { w: meta.w, h: meta.h })}` : ''}
+              </p>
+            ) : null}
+          </div>
+          <div className="assist-legend" title={t('remoteConnect.assistCursorHint')}>
+            <span className="assist-legend-mine">{t('remoteConnect.assistCursorMine')}</span>
+            <span className="assist-legend-theirs">{t('remoteConnect.assistCursorTheirs')}</span>
           </div>
           {screens.length > 1 ? (
             <div className="assist-monitors" role="tablist" aria-label={t('remoteConnect.assistMonitors')}>
@@ -271,6 +393,20 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
               ))}
             </div>
           ) : null}
+          <button
+            type="button"
+            className={`assist-mon${quality === 'smooth' ? ' assist-mon-on' : ''}`}
+            onClick={() => chooseQuality('smooth')}
+          >
+            {t('remoteConnect.assistQualitySmooth')}
+          </button>
+          <button
+            type="button"
+            className={`assist-mon${quality === 'sharp' ? ' assist-mon-on' : ''}`}
+            onClick={() => chooseQuality('sharp')}
+          >
+            {t('remoteConnect.assistQualitySharp')}
+          </button>
           <button type="button" className="assist-btn" onClick={toggleFullscreen}>
             {t('remoteConnect.assistFullscreen')}
           </button>
@@ -282,12 +418,13 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
           {waiting ? <p className="assist-wait">{hint}</p> : null}
           <div className="assist-frame">
             <div
+              ref={surfaceRef}
               className="assist-surface"
               style={{ ['--ar' as string]: meta.w && meta.h ? String(meta.w / meta.h) : '1.777' }}
             >
               <canvas
                 ref={canvasRef}
-                className="assist-canvas"
+                className={`assist-canvas${quality === 'sharp' ? ' assist-canvas-crisp' : ''}`}
                 tabIndex={0}
                 onContextMenu={(event) => event.preventDefault()}
                 onPointerEnter={() => {
@@ -298,6 +435,7 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
                   const canvas = canvasRef.current
                   if (canvas?.hasPointerCapture(event.pointerId)) return
                   controllingRef.current = false
+                  minePos.current.on = false
                 }}
                 onPointerMove={(event) => sendPointer(event, 0, 2)}
                 onPointerDown={(event) => {
@@ -329,19 +467,23 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
                   if (vk) send([{ t: 'k', vk, d: 0 }])
                 }}
               />
-              {cursor.visible && !waiting ? (
-                <div className="assist-cursor" style={cursorStyle} aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="22" height="22">
-                    <path
-                      d="M4.2 2.8 19 13.1l-7.2.3-3.6 7.6z"
-                      fill="var(--color-surface)"
-                      stroke="var(--color-fg)"
-                      strokeWidth="1.6"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </div>
-              ) : null}
+              <div ref={mineRef} className="assist-cursor assist-cursor-mine" aria-hidden="true">
+                <svg viewBox="0 0 18 18" width="18" height="18">
+                  <path
+                    d="M1.2 1.1 15.2 10.4l-6.2.2-3.1 6.5z"
+                    fill="var(--color-surface)"
+                    stroke="var(--color-primary)"
+                    strokeWidth="1.4"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </div>
+              <div ref={theirsRef} className="assist-cursor assist-cursor-theirs" aria-hidden="true">
+                <svg viewBox="0 0 18 18" width="18" height="18">
+                  <circle cx="9" cy="9" r="6.5" fill="none" stroke="var(--color-warning-fg)" strokeWidth="1.6" />
+                  <circle cx="9" cy="9" r="1.4" fill="var(--color-warning-fg)" />
+                </svg>
+              </div>
             </div>
           </div>
         </div>

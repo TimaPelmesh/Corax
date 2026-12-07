@@ -2,7 +2,6 @@ import { type DragEvent, type FormEvent, useCallback, useEffect, useRef, useStat
 import { api, type WikiRagCoraxImportResult, type WikiRagDocumentRow } from '../api'
 import { useAuth } from '../AuthContext'
 import { WikiRagChat } from '../components/wikirag/WikiRagChat'
-import { WikiRagResearchChat } from '../components/wikirag/WikiRagResearchChat'
 import { WikiRagDocViewer } from '../components/wikirag/WikiRagDocViewer'
 import { WikiRagLibrary } from '../components/wikirag/WikiRagLibrary'
 import { IconFolder } from '../components/icons'
@@ -208,7 +207,6 @@ export function WikiRagPage() {
   const [readingDrop, setReadingDrop] = useState(false)
   const [modalDocId, setModalDocId] = useState<number | null>(null)
   const [knowledgeOpen, setKnowledgeOpen] = useState(false)
-  const [lane, setLane] = useState<'ask' | 'research'>('ask')
   const [uploadPanelOpen, setUploadPanelOpen] = useState(false)
   const [autoIndex, setAutoIndex] = useState(false)
   const [embedModel, setEmbedModel] = useState('bge-m3')
@@ -614,44 +612,12 @@ export function WikiRagPage() {
           className="kit-shell wikirag-shell flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
           aria-label={t('wikirag.page.chatAria')}
         >
-          <div className="flex shrink-0 items-center gap-1 border-b border-[var(--color-border)]/80 px-3 py-2.5">
-            <div className="inline-flex rounded-full bg-[var(--color-bg-muted)]/80 p-1">
-              <button
-                type="button"
-                aria-pressed={lane === 'ask'}
-                onClick={() => setLane('ask')}
-                className={`rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition ${
-                  lane === 'ask'
-                    ? 'bg-[var(--color-surface)] text-[var(--color-primary)] shadow-sm'
-                    : 'text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
-                }`}
-              >
-                {t('wikirag.research.laneAsk')}
-              </button>
-              <button
-                type="button"
-                aria-pressed={lane === 'research'}
-                onClick={() => setLane('research')}
-                className={`rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition ${
-                  lane === 'research'
-                    ? 'bg-[var(--color-surface)] text-amber-800 shadow-sm dark:text-amber-200'
-                    : 'text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
-                }`}
-              >
-                {t('wikirag.research.laneResearch')}
-              </button>
-            </div>
-          </div>
           <div className="min-h-0 flex-1">
-            {lane === 'ask' ? (
-              <WikiRagChat
-                onOpenDocument={(id) => setModalDocId(id)}
-                onOpenKnowledge={() => setKnowledgeOpen(true)}
-                knowledgeCount={indexStats.total}
-              />
-            ) : (
-              <WikiRagResearchChat />
-            )}
+            <WikiRagChat
+              onOpenDocument={(id) => setModalDocId(id)}
+              onOpenKnowledge={() => setKnowledgeOpen(true)}
+              knowledgeCount={indexStats.total}
+            />
           </div>
         </section>
       </div>

@@ -2472,6 +2472,10 @@ export const en: MessageTree = {
     assistQualitySmooth: 'Smoother',
     assistQualitySharp: 'Sharper',
     assistPointer: 'Mouse and keyboard go to the remote desktop',
+    assistCursorMine: 'You',
+    assistCursorTheirs: 'On PC',
+    assistCursorHint:
+      'The arrow is your pointer, with no frame delay. The ring is where the system cursor is on that PC right now. Moving the mouse moves that cursor, so the person at the desk sees it.',
     assistHintDetail: 'Click and move in this window to control the remote mouse. Keyboard follows too.',
     assistFail: 'Could not start Assist',
     assistDenied: 'No Corax Assist permission on this PC',

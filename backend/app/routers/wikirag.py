@@ -85,6 +85,7 @@ from app.wikirag_index import (
     INDEX_PENDING,
     INDEX_READY,
     build_context_from_chunks,
+    render_knowledge_card,
     retrieve_relevant_chunks,
     retrieve_top_k,
 )
@@ -665,9 +666,11 @@ def _build_documents_context_keyword(
                 _doc_excerpt_limit(row.original_filename, max_chars=max_ctx, question_focus=question_focus),
                 query=question,
             )
-        block = (
-            f"### doc_id={row.id} | file={row.original_filename} | тип={hint}\n"
-            f"{snippet}"
+        block = render_knowledge_card(
+            index=len(blocks) + 1,
+            filename=row.original_filename or "",
+            content=snippet,
+            hint=hint,
         )
         if used + len(block) > max_ctx:
             break
