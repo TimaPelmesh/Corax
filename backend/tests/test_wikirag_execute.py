@@ -81,6 +81,7 @@ def test_render_request_recomputes_order():
     assert "MonoJet" in text
     assert "Картридж цвет" in text
     assert "не языковая модель" in text
+    assert "не закрываю" in text
 
 
 @pytest.mark.asyncio

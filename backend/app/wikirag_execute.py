@@ -51,6 +51,18 @@ _QUARTER_LABELS = {
 _QUARTER_END_DAY = {3: 31, 6: 30, 9: 30, 12: 31}
 
 
+def output_preference(question: str) -> str:
+    """What to hand back. The request itself stays open."""
+    low = (question or "").lower()
+    wants_file = any(k in low for k in ("файл", "excel", "csv", "xlsx", "скач"))
+    wants_summary = "сводк" in low
+    if wants_file and not wants_summary:
+        return "file"
+    if wants_summary and not wants_file:
+        return "summary"
+    return "both"
+
+
 def is_consumables_request(question: str) -> bool:
     """A stock request, not a plain 'which printers are empty' question."""
     low = (question or "").lower()
@@ -200,8 +212,17 @@ def render_consumables_request(
         if line.startswith("- "):
             park_line = line
             break
+    pref = output_preference(question)
+    if pref == "file":
+        handoff = "На выход удобнее файл — его можно скачать под этим текстом. Сводка в чате та же."
+    elif pref == "summary":
+        handoff = "На выход — эта сводка. Файл с теми же цифрами можно скачать под текстом."
+    else:
+        handoff = "На выход можно взять сводку в чате или файл с теми же цифрами."
     sections = [
-        "Заявка на расходные материалы",
+        "Предложение по заявке",
+        "Заявку не закрываю. Ниже решение, его можно принять как сводку или как файл.",
+        handoff,
         f"Период: {label}.",
         f"База: {quarter_label}. Квартал — 3 месяца, период заявки — {months}, коэффициент {months}/3, округление вверх.",
         "",
@@ -232,6 +253,7 @@ def render_consumables_request(
         [
             "",
             "Цифры посчитал агент по тулам, не языковая модель.",
+            "Заявка остаётся открытой: решение можно забрать сводкой или файлом.",
             "Проверено по: list_tools, query_corax, search_printers, search_warehouse.",
         ]
     )
@@ -316,12 +338,20 @@ async def _iter_consumables(
     yield ("progress", {"stage": "goal", "label": goal["title"]})
     await _beat()
 
+    plan_rows = [
+        (1, "Смотрю, какие инструменты есть", "list_tools"),
+        (2, "Читаю парк CORAX целиком", "query_corax"),
+        (3, "Делю принтеры на цветные и чёрно-белые", "search_printers"),
+        (4, f"Склад: списания за {quarter_label}", "search_warehouse"),
+        (5, f"Считаю потребность на {label}", "расчёт"),
+    ]
+    for iteration, title, detail in plan_rows:
+        row = steps.add("plan", title, detail=detail, status="done", iteration=iteration)
+        yield ("step", _snap(row))
+    await _beat()
+
     catalog = format_tool_catalog()
-    plan = steps.add("plan", "Смотрю, какие инструменты есть", detail="list_tools", status="running", iteration=1)
-    yield ("step", _snap(plan))
-    plan["status"] = "done"
-    yield ("step", _snap(plan))
-    tool = steps.add("tool", "Тул: list_tools", detail="каталог инструментов", status="running", iteration=1)
+    tool = steps.add("tool", "Смотрю, какие инструменты есть", detail="каталог инструментов", status="running", iteration=1)
     yield ("step", _snap(tool))
     tool["status"] = "done"
     tool["detail"] = f"каталог · {len(catalog)} симв."
@@ -352,6 +382,7 @@ async def _iter_consumables(
         question=question,
         include_corax=True,
         iteration=2,
+        with_plan=False,
     )
     for ev in park.events:
         yield ev
@@ -368,6 +399,7 @@ async def _iter_consumables(
         question="все принтеры парка",
         include_corax=True,
         iteration=3,
+        with_plan=False,
     )
     for ev in printers.events:
         yield ev
@@ -389,6 +421,7 @@ async def _iter_consumables(
         question=question,
         include_corax=True,
         iteration=4,
+        with_plan=False,
     )
     for ev in warehouse.events:
         yield ev
@@ -408,12 +441,12 @@ async def _iter_consumables(
         iteration=5,
     )
     yield ("step", _snap(calc))
-    ans = steps.add("answer", "Собираю текст заявки…", status="running", iteration=5)
+    ans = steps.add("answer", "Собираю решение…", status="running", iteration=5)
     yield ("step", _snap(ans))
-    yield ("progress", {"stage": "answer", "label": "Собираю текст заявки…"})
+    yield ("progress", {"stage": "answer", "label": "Собираю решение…"})
     await _beat()
     ans["status"] = "done"
-    ans["title"] = "Заявка готова"
+    ans["title"] = "Решение предложено, заявка открыта"
     ans["detail"] = f"{len(draft)} симв."
     yield ("step", _snap(ans))
 
@@ -450,13 +483,15 @@ async def _one_tool(
     question: str,
     include_corax: bool,
     iteration: int,
+    with_plan: bool = True,
 ) -> _ToolRun:
     events: list[tuple[str, dict[str, Any] | None]] = []
-    plan = steps.add("plan", title, detail=detail, status="running", iteration=iteration)
-    events.append(("step", _snap(plan)))
-    plan["status"] = "done"
-    events.append(("step", _snap(plan)))
-    tool = steps.add("tool", f"Тул: {name}", detail=detail, status="running", iteration=iteration)
+    if with_plan:
+        plan = steps.add("plan", title, detail=detail, status="running", iteration=iteration)
+        events.append(("step", _snap(plan)))
+        plan["status"] = "done"
+        events.append(("step", _snap(plan)))
+    tool = steps.add("tool", title, detail=detail, status="running", iteration=iteration)
     events.append(("step", _snap(tool)))
     events.append(("progress", {"stage": "tool", "label": title, "tool": name}))
     try:

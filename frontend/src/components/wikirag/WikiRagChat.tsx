@@ -33,6 +33,18 @@ function loadChatMode(): WikiRagChatMode {
   }
 }
 
+function downloadAgentFile(text: string) {
+  const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'corax-zayavka.md'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
 function assistantRawText(t: WikiRagChatTurn): string {
   if (t.role !== 'assistant' || t.error) return t.content
   const fromParsed = t.parsed?.answer?.trim()
@@ -371,7 +383,7 @@ export function WikiRagChat({
       </aside>
 
       <div className="wikirag-chat-main flex min-w-0 flex-1 flex-col">
-      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_92%,transparent)] px-4 py-3 backdrop-blur-md sm:px-5">
+      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg)] px-4 py-3 sm:px-5">
         <button
           type="button"
           onClick={() => setSessionsOpen(true)}
@@ -403,26 +415,6 @@ export function WikiRagChat({
           <span>{t('wikirag.chat.modelChip')}</span>
           <b>{modelLabel}</b>
         </span>
-        <div className="wikirag-mode" role="tablist" aria-label={t('wikirag.chat.agentLine')}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={chatMode === 'ask'}
-            className={chatMode === 'ask' ? 'is-on' : ''}
-            onClick={() => chooseMode('ask')}
-          >
-            {t('wikirag.chat.askMode')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={chatMode === 'agent'}
-            className={chatMode === 'agent' ? 'is-on' : ''}
-            onClick={() => chooseMode('agent')}
-          >
-            {t('wikirag.chat.agentMode')}
-          </button>
-        </div>
         {onOpenKnowledge ? (
           <button
             type="button"
@@ -584,8 +576,17 @@ export function WikiRagChat({
                       ) : null}
 
                       {display || !streamingThis ? (
-                        <div className="wikirag-answer-body rounded-2xl border border-[var(--color-border)]/70 bg-[var(--color-surface)] px-4 py-3.5 shadow-sm">
+                        <div className="wikirag-answer-body rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3.5">
                           <WikiRagStreamAnswer text={display} streaming={streamingThis} />
+                        </div>
+                      ) : null}
+
+                      {job && !streamingThis && display.trim() ? (
+                        <div className="wikirag-deliver">
+                          <p>{t('wikirag.chat.openRequest')}</p>
+                          <button type="button" onClick={() => downloadAgentFile(display)}>
+                            {t('wikirag.chat.deliverFile')}
+                          </button>
                         </div>
                       ) : null}
 
@@ -621,9 +622,31 @@ export function WikiRagChat({
         </div>
       </div>
 
-      <div className="wikirag-composer-dock shrink-0 px-3.5 pb-3.5 pt-1 sm:px-6">
+      <div className="wikirag-composer-dock shrink-0 px-3.5 pb-3.5 pt-3 sm:px-6">
         <div className="mx-auto w-full max-w-3xl">
-        <div className="wikirag-composer flex items-end gap-2 rounded-[1.4rem] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 shadow-[0_10px_40px_-18px_rgba(15,23,42,0.35)] transition-[border-color,box-shadow,transform] focus-within:border-[var(--color-primary)] focus-within:shadow-[0_12px_42px_-16px_color-mix(in_srgb,var(--color-primary)_45%,transparent)]">
+        <div className="mb-2.5 flex flex-wrap items-center gap-2">
+          <div className="wikirag-mode" role="tablist" aria-label={t('wikirag.chat.agentLine')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={chatMode === 'ask'}
+              className={chatMode === 'ask' ? 'is-on' : ''}
+              onClick={() => chooseMode('ask')}
+            >
+              {t('wikirag.chat.askMode')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={chatMode === 'agent'}
+              className={chatMode === 'agent' ? 'is-on' : ''}
+              onClick={() => chooseMode('agent')}
+            >
+              {t('wikirag.chat.agentMode')}
+            </button>
+          </div>
+        </div>
+        <div className="wikirag-composer flex items-end gap-2 rounded-[1.4rem] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5">
           <textarea
             ref={textareaRef}
             value={input}
