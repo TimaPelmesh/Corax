@@ -606,7 +606,7 @@ export function WikiRagPage() {
     embedModels.includes(embedModel) || !embedModel ? embedModels : [embedModel, ...embedModels]
 
   return (
-    <div className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
+    <div className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden p-2 sm:p-3">
       <div className="wikirag-workspace min-h-0 flex-1">
         <section
           className="kit-shell wikirag-shell flex h-full min-h-0 min-w-0 flex-col overflow-hidden"

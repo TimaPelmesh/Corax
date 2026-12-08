@@ -301,14 +301,19 @@ async def tool_search_printers(
     *,
     toner_lt: int | None = None,
     limit: int | None = None,
+    list_all: bool = False,
 ) -> tuple[str, list[RagSource]]:
     """Live printer selection with toner filters — not wiki top-k chunks."""
     data = await _load_snapshot(db)
     printers: list[Printer] = list(data.get("printers") or [])
     real = [p for p in printers if not is_noise_printer_name(p.name or "")]
-    intent = _printer_toner_intent(question)
-    threshold = toner_lt if toner_lt is not None else intent.get("toner_lt")
-    show_n = max(1, min(int(limit or _SEARCH_PRINTER_LIMIT), _SEARCH_PRINTER_LIMIT_MAX))
+    if list_all:
+        threshold = None
+        show_n = max(1, min(int(limit or 80), 120))
+    else:
+        intent = _printer_toner_intent(question)
+        threshold = toner_lt if toner_lt is not None else intent.get("toner_lt")
+        show_n = max(1, min(int(limit or _SEARCH_PRINTER_LIMIT), _SEARCH_PRINTER_LIMIT_MAX))
 
     scored: list[tuple[int, Printer, int | None]] = []
     for p in real:
@@ -353,7 +358,43 @@ async def tool_search_printers(
         )
     ]
     if not show:
+        if list_all:
+            lines.append("Сводка цвета: color=0 mono=0 unknown=0")
         lines.append("Совпадений нет — в снимке нет принтеров с данными тонера под фильтр.")
+        return _clip_tool_text("\n".join(lines)), sources
+
+    if list_all:
+        from app.wikirag_execute import printer_chroma
+
+        counts = {"color": 0, "mono": 0, "unknown": 0}
+        cards: list[str] = []
+        for _rank, p, toner in matched:
+            supplies = _parse_printer_supplies(getattr(p, "supplies_json", None))
+            supply_names = [str(s.get("name") or "") for s in supplies]
+            chroma = printer_chroma(
+                name=p.name or "",
+                model=p.snmp_model or p.glpi_model or p.driver_name or "",
+                supplies=supply_names,
+            )
+            counts[chroma] = counts.get(chroma, 0) + 1
+            toner_s = f"{toner}%" if toner is not None else "н/д"
+            safe = (p.name or "—").replace("|", "/")
+            cards.append(f"- chroma={chroma} | name={safe} | toner={toner_s} | ip={p.ip_address or '—'}")
+        lines.append(
+            f"Сводка цвета: color={counts.get('color', 0)} mono={counts.get('mono', 0)} unknown={counts.get('unknown', 0)}"
+        )
+        for card in cards[:show_n]:
+            lines.append(card)
+            sources.append(
+                RagSource(
+                    kind="corax_tool",
+                    label=card.split("| name=", 1)[-1].split(" |", 1)[0][:80],
+                    source_table="printers",
+                    excerpt=card[:220],
+                )
+            )
+        if len(cards) > show_n:
+            lines.append(f"- … ещё {len(cards) - show_n}")
         return _clip_tool_text("\n".join(lines)), sources
 
     for _rank, p, toner in show:
@@ -960,8 +1001,45 @@ async def tool_get_risk_overview(
     return _clip_tool_text("\n".join(lines)), sources
 
 
-async def tool_query_corax(db: AsyncSession, question: str) -> tuple[str, list[RagSource]]:
+def _park_overview_text(data: dict[str, Any]) -> tuple[str, list[RagSource]]:
+    computers = list(data.get("computers") or [])
+    printers = [p for p in list(data.get("printers") or []) if not is_noise_printer_name(getattr(p, "name", "") or "")]
+    devices = list(data.get("network_devices") or [])
+    requests = list(data.get("requests") or [])
+    tags = list(data.get("tags") or [])
+    monitors = list(data.get("monitors") or [])
+    notes = list(data.get("notes") or [])
+    lines = [
+        "### tool:query_corax focus=park",
+        "Снимок всего парка CORAX (считаю заново, без узкого фильтра):",
+        f"- ПК: {len(computers)}",
+        f"- Принтеры: {len(printers)}",
+        f"- Сетевые устройства: {len(devices)}",
+        f"- Мониторы: {len(monitors)}",
+        f"- Открытые заявки в снимке: {len(requests)}",
+        f"- Теги: {len(tags)}",
+        f"- Заметки: {len(notes)}",
+    ]
+    sources = [
+        RagSource(
+            kind="corax_live",
+            label=f"Парк CORAX ({len(computers)} ПК, {len(printers)} принтеров)",
+            source_table="snapshot",
+            excerpt=f"pcs={len(computers)}; printers={len(printers)}; tickets={len(requests)}",
+        )
+    ]
+    return _clip_tool_text("\n".join(lines)), sources
+
+
+async def tool_query_corax(
+    db: AsyncSession,
+    question: str,
+    *,
+    scope: str | None = None,
+) -> tuple[str, list[RagSource]]:
     data = await _load_snapshot(db)
+    if (scope or "").strip() == "park":
+        return _park_overview_text(data)
     focus = classify_wikirag_question(question)
     computers: list[Computer] = data["computers"]
     sources: list[RagSource] = [
@@ -1204,3 +1282,117 @@ async def run_wikirag_tools(
     pack.context = ctx
     pack.stats["context_chars"] = len(ctx)
     return pack
+
+
+async def tool_search_warehouse(
+    db: AsyncSession,
+    question: str,
+    *,
+    quarter_start: str = "",
+    quarter_end: str = "",
+    horizon_months: int = 2,
+) -> tuple[str, list[RagSource]]:
+    """Stock on hand and write-offs inside a calendar window. db is the main session (unused)."""
+    del db, question
+    from datetime import date as date_cls
+    from datetime import datetime, time, timezone
+
+    from sqlalchemy import select
+
+    from app.database import WarehouseSessionLocal
+    from app.warehouse_models import StockItem, StockMovement
+    from app.wikirag_execute import classify_chroma, order_qty
+
+    def _parse_day(raw: str) -> date_cls | None:
+        try:
+            return date_cls.fromisoformat((raw or "")[:10])
+        except ValueError:
+            return None
+
+    start = _parse_day(quarter_start)
+    end = _parse_day(quarter_end)
+    months = max(1, int(horizon_months or 2))
+    sources = [
+        RagSource(
+            kind="corax_tool",
+            label="Склад",
+            source_table="stock_items",
+            excerpt=f"{quarter_start}…{quarter_end}",
+        )
+    ]
+    lines = [
+        "### tool:search_warehouse",
+        f"Окно расхода: {quarter_start or '—'} … {quarter_end or '—'} · горизонт {months} мес.",
+    ]
+    try:
+        async with WarehouseSessionLocal() as wdb:
+            items = list((await wdb.execute(select(StockItem).order_by(StockItem.name))).scalars().all())
+            moves = list((await wdb.execute(select(StockMovement))).scalars().all())
+    except Exception as exc:
+        lines.append(f"Склад недоступен: {exc}")
+        lines.append("Сводка склада: color_used=0 color_stock=0 mono_used=0 mono_stock=0 other_used=0 other_stock=0")
+        return _clip_tool_text("\n".join(lines)), sources
+
+    start_dt = datetime.combine(start, time.min, tzinfo=timezone.utc) if start else None
+    end_dt = datetime.combine(end, time.max, tzinfo=timezone.utc) if end else None
+    used_by_item: dict[int, int] = {}
+    for move in moves:
+        if (move.movement_kind or "") != "write_off":
+            continue
+        created = getattr(move, "created_at", None)
+        if start_dt and created is not None:
+            stamp = created
+            if getattr(stamp, "tzinfo", None) is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            if stamp < start_dt or (end_dt and stamp > end_dt):
+                continue
+        elif start_dt and created is None:
+            continue
+        used_by_item[int(move.item_id)] = used_by_item.get(int(move.item_id), 0) + max(0, int(move.quantity or 0))
+
+    buckets = {
+        "color": {"used": 0, "stock": 0},
+        "mono": {"used": 0, "stock": 0},
+        "other": {"used": 0, "stock": 0},
+    }
+    rows: list[str] = []
+    for item in items:
+        chroma = classify_chroma(
+            " ".join(
+                [
+                    item.name or "",
+                    item.preset_key or "",
+                    item.notes or "",
+                    item.manufacturer or "",
+                ]
+            )
+        )
+        bucket = chroma if chroma in buckets else "other"
+        used = used_by_item.get(int(item.id), 0)
+        stock = max(0, int(item.quantity_available or 0))
+        buckets[bucket]["used"] += used
+        buckets[bucket]["stock"] += stock
+        if used or stock:
+            safe = (item.name or "—").replace("|", "/")
+            rows.append(f"- chroma={bucket} | name={safe} | used={used} | stock={stock}")
+
+    c = buckets["color"]
+    m = buckets["mono"]
+    o = buckets["other"]
+    lines.append(f"Позиций на складе: {len(items)}. Строк со списанием или остатком: {len(rows)}.")
+    lines.append(
+        "Сводка склада: "
+        f"color_used={c['used']} color_stock={c['stock']} "
+        f"mono_used={m['used']} mono_stock={m['stock']} "
+        f"other_used={o['used']} other_stock={o['stock']}"
+    )
+    lines.append(
+        "К заказу (правило агента, не модель): "
+        f"color={order_qty(c['used'], c['stock'], months)} "
+        f"mono={order_qty(m['used'], m['stock'], months)} "
+        f"other={order_qty(o['used'], o['stock'], months)}"
+    )
+    lines.extend(rows[:40])
+    if len(rows) > 40:
+        lines.append(f"- … ещё {len(rows) - 40}")
+    return _clip_tool_text("\n".join(lines)), sources

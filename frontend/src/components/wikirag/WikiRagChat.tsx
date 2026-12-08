@@ -9,9 +9,11 @@ import {
   saveWikiRagChats,
   sendWikiRagChatMessage,
   subscribeWikiRagChats,
+  type WikiRagChatMode,
   type WikiRagChatSession,
   type WikiRagChatTurn,
 } from '../../lib/wikiragChatStore'
+import { loadWikiRagLmSettings, subscribeWikiRagLmSettings } from '../../lib/wikiragLmSettings'
 import { cleanAssistantText, streamDisplayText } from '../../lib/wikiragStreamDisplay'
 import { SystemPromptEditor } from './SystemPromptEditor'
 import { IconClose, IconFolder, IconMenu, IconSend } from '../icons'
@@ -21,6 +23,15 @@ import { WikiRagStreamAnswer } from './WikiRagStreamAnswer'
 import { WikiRagTokenRate } from './WikiRagTokenRate'
 
 const EMPTY_ANSWER_MARKERS = new Set(['(пустой ответ)'])
+const CHAT_MODE_KEY = 'inventory-wikirag-chat-mode-v1'
+
+function loadChatMode(): WikiRagChatMode {
+  try {
+    return localStorage.getItem(CHAT_MODE_KEY) === 'agent' ? 'agent' : 'ask'
+  } catch {
+    return 'ask'
+  }
+}
 
 function assistantRawText(t: WikiRagChatTurn): string {
   if (t.role !== 'assistant' || t.error) return t.content
@@ -131,12 +142,26 @@ export function WikiRagChat({
   const [sessionsOpen, setSessionsOpen] = useState(false)
   const [sourcesFor, setSourcesFor] = useState<number | null>(null)
   const [promptOpen, setPromptOpen] = useState(false)
+  const [chatMode, setChatMode] = useState<WikiRagChatMode>(loadChatMode)
+  const [lmModel, setLmModel] = useState(() => loadWikiRagLmSettings().model)
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   const active = sessions.find((s) => s.id === activeId) ?? sessions[0]
   const turns = useMemo(() => active?.turns ?? [], [active])
   const sending = Boolean(active && isWikiRagChatPending(active.id))
+  const modelLabel = lmModel.trim() || t('wikirag.chat.modelAuto')
+
+  useEffect(() => subscribeWikiRagLmSettings(() => setLmModel(loadWikiRagLmSettings().model)), [])
+
+  function chooseMode(next: WikiRagChatMode) {
+    setChatMode(next)
+    try {
+      localStorage.setItem(CHAT_MODE_KEY, next)
+    } catch {
+      /* ignore */
+    }
+  }
   void pendingTick
 
   const hydrate = useCallback(() => {
@@ -232,6 +257,7 @@ export function WikiRagChat({
       fallbackTitle,
       emptyModelResponse,
       errorFallback,
+      chatMode,
     })
     setPendingTick((n) => n + 1)
     focusComposer()
@@ -264,7 +290,7 @@ export function WikiRagChat({
       ) : null}
 
       <aside
-        className={`absolute inset-y-0 left-0 z-30 flex w-[min(17rem,86vw)] shrink-0 flex-col border-r border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_96%,transparent)] p-2.5 backdrop-blur-md transition-transform lg:static lg:z-auto lg:w-[15.5rem] lg:translate-x-0 lg:rounded-bl-[1.35rem] ${
+        className={`absolute inset-y-0 left-0 z-30 flex w-[min(17rem,86vw)] shrink-0 flex-col border-r border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_96%,transparent)] p-3.5 backdrop-blur-md transition-transform lg:static lg:z-auto lg:w-[15.5rem] lg:translate-x-0 lg:rounded-bl-[1.35rem] ${
           sessionsOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -272,7 +298,7 @@ export function WikiRagChat({
           <button
             type="button"
             onClick={addSession}
-            className="inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--color-primary)]/20 bg-[var(--color-primary-muted)] px-2.5 text-[12px] font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)] hover:text-white"
+            className="wikirag-chrome-btn inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 border border-[var(--color-primary)]/20 bg-[var(--color-primary-muted)] px-3 text-[12px] font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-primary)]/40 hover:bg-[var(--color-primary)] hover:text-white"
           >
             <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M8 3.2v9.6M3.2 8h9.6" strokeLinecap="round" />
@@ -345,7 +371,7 @@ export function WikiRagChat({
       </aside>
 
       <div className="wikirag-chat-main flex min-w-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_92%,transparent)] px-3.5 py-2.5 backdrop-blur-md sm:px-5">
+      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_92%,transparent)] px-4 py-3 backdrop-blur-md sm:px-5">
         <button
           type="button"
           onClick={() => setSessionsOpen(true)}
@@ -373,14 +399,35 @@ export function WikiRagChat({
         >
           {t('settingsLlm.systemPrompt')}
         </button>
-        <span className="hidden shrink-0 rounded-full bg-[var(--color-primary-muted)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--color-primary)] sm:inline">
-          {t('wikirag.chat.askMode')}
+        <span className="wikirag-model-chip hidden sm:inline-flex" title={`${t('wikirag.chat.modelChip')}: ${modelLabel}`}>
+          <span>{t('wikirag.chat.modelChip')}</span>
+          <b>{modelLabel}</b>
         </span>
+        <div className="wikirag-mode" role="tablist" aria-label={t('wikirag.chat.agentLine')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={chatMode === 'ask'}
+            className={chatMode === 'ask' ? 'is-on' : ''}
+            onClick={() => chooseMode('ask')}
+          >
+            {t('wikirag.chat.askMode')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={chatMode === 'agent'}
+            className={chatMode === 'agent' ? 'is-on' : ''}
+            onClick={() => chooseMode('agent')}
+          >
+            {t('wikirag.chat.agentMode')}
+          </button>
+        </div>
         {onOpenKnowledge ? (
           <button
             type="button"
             onClick={onOpenKnowledge}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--color-primary)]/25 bg-[var(--color-primary-muted)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-primary)]/50"
+            className="wikirag-chrome-btn inline-flex shrink-0 items-center gap-1.5 border border-[var(--color-primary)]/25 bg-[var(--color-primary-muted)] px-3 py-1 text-[11px] font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-primary)]/50"
           >
             <IconFolder className="h-3.5 w-3.5 text-[var(--color-primary)]" />
             <span className="hidden sm:inline">{t('wikirag.library.title')}</span>
@@ -424,20 +471,20 @@ export function WikiRagChat({
                 Wiki Ассистент
               </h2>
               <p className="mx-auto max-w-md text-[13px] leading-relaxed text-[var(--color-fg-muted)]">
-                {t('wikirag.chat.emptyHint')}
+                {chatMode === 'agent' ? t('wikirag.chat.agentEmptyHint') : t('wikirag.chat.emptyHint')}
               </p>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
-              {[
-                t('wikirag.chat.sample1'),
-                t('wikirag.chat.sample2'),
-                t('wikirag.chat.sample3'),
-                t('wikirag.chat.sample4'),
-              ].map((hint) => (
+              {(chatMode === 'agent'
+                ? [t('wikirag.chat.agentSample1'), t('wikirag.chat.agentSample2'), t('wikirag.chat.agentSample3')]
+                : [t('wikirag.chat.sample1'), t('wikirag.chat.sample2'), t('wikirag.chat.sample3'), t('wikirag.chat.sample4')]
+              ).map((hint, index) => (
                 <button
                   key={hint}
                   type="button"
-                  className="wikirag-suggestion rounded-2xl border border-[var(--color-border)]/80 bg-[var(--color-surface)] px-3.5 py-3 text-left text-[12.5px] leading-snug text-[var(--color-fg-muted)] shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--color-primary)]/35 hover:text-[var(--color-fg)] hover:shadow-md"
+                  className={`wikirag-suggestion rounded-2xl border border-[var(--color-border)]/80 bg-[var(--color-surface)] px-3.5 py-3 text-left text-[12.5px] leading-snug text-[var(--color-fg-muted)] shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--color-primary)]/35 hover:text-[var(--color-fg)] hover:shadow-md ${
+                    chatMode === 'agent' && index === 0 ? 'sm:col-span-2' : ''
+                  }`}
                   onClick={() => setInput(hint)}
                 >
                   {hint}
@@ -457,6 +504,8 @@ export function WikiRagChat({
               : streamingThis
                 ? streamView?.text || ''
                 : cleanAssistantText(raw)
+            const askedAs = turns[turnIdx - 1]?.mode
+            const job = askedAs === 'agent' || (!askedAs && chatMode === 'agent' && streamingThis)
             return (
               <div
                 key={`${activeId}-${turnIdx}-${turn.role}`}
@@ -473,6 +522,11 @@ export function WikiRagChat({
                 >
                   {isUser ? (
                     <div className="group/msg relative">
+                      {turn.mode === 'agent' ? (
+                        <div className="mb-1.5 flex justify-end">
+                          <span className="wikirag-request-badge">{t('wikirag.chat.requestBadge')}</span>
+                        </div>
+                      ) : null}
                       <div className="wikirag-msg-in rounded-[1.35rem] rounded-br-md bg-[var(--color-primary)] px-4 py-2.5 text-[13.5px] leading-relaxed text-white shadow-sm">
                         <p className="whitespace-pre-wrap">{display}</p>
                       </div>
@@ -498,7 +552,14 @@ export function WikiRagChat({
                         <div className="min-w-0 flex-1">
                           <p className="text-[12px] font-semibold text-[var(--color-fg)]">CORAX Wiki</p>
                           <p className="text-[10.5px] text-[var(--color-fg-subtle)]">
-                            {streamingThis ? 'в работе' : 'ответ по базе и тулам'}
+                            {streamingThis
+                              ? job
+                                ? t('wikirag.chat.workingAgent')
+                                : t('wikirag.chat.workingAsk')
+                              : job
+                                ? t('wikirag.chat.doneAgent')
+                                : t('wikirag.chat.doneAsk')}
+                            {turn.meta?.model ? ` · ${turn.meta.model}` : ''}
                           </p>
                         </div>
                         {!streamingThis && display.trim() ? (
@@ -568,7 +629,7 @@ export function WikiRagChat({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             rows={1}
-            placeholder={t('wikirag.chat.promptPlaceholder')}
+            placeholder={chatMode === 'agent' ? t('wikirag.chat.agentPlaceholder') : t('wikirag.chat.promptPlaceholder')}
             className="wikirag-composer-input max-h-[140px] min-h-[44px] flex-1 resize-none border-0 bg-transparent px-1.5 py-2 text-[14px] leading-relaxed outline-none ring-0 placeholder:text-[var(--color-fg-subtle)] focus:outline-none focus:ring-0 focus-visible:outline-none"
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {

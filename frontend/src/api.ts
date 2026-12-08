@@ -150,6 +150,7 @@ export function streamWikiRagChat(
     lm_model?: string | null
     include_corax?: boolean
     response_mode?: 'fast' | 'detailed'
+    chat_mode?: 'ask' | 'agent'
   },
   callbacks: {
     onMeta?: (meta: WikiRagChatResponse['meta']) => void
@@ -4035,6 +4036,8 @@ export type WikiRagChatResponse = {
     lm_base_url?: string
     proxy_bypass?: boolean
     provider?: string
+    model?: string | null
+    chat_mode?: 'ask' | 'agent' | string
     llm?: {
       provider?: string
       completion_tokens?: number

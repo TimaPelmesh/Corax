@@ -28,6 +28,7 @@ def test_tool_schemas_cover_vector_and_inventory():
     assert "get_computer" in names
     assert "get_network_device" in names
     assert "query_corax" in names
+    assert "search_warehouse" in names
 
 
 def test_seed_messages_advertise_tools_flow():

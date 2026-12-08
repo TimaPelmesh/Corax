@@ -82,6 +82,8 @@ export function WikiRagAgentTrace({
     }
   }, [steps])
 
+  const liveStep = [...steps].reverse().find((s) => s.status === 'running')
+
   const summary = useMemo(() => {
     const tools = steps.filter((s) => s.kind === 'tool').length
     const checks = steps.filter((s) => s.kind === 'critique').length
@@ -122,7 +124,7 @@ export function WikiRagAgentTrace({
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="text-[12.5px] font-semibold tracking-tight text-[var(--color-fg)]">
-              {live ? 'Думает и проверяет…' : 'Ход работы'}
+              {live ? liveStep?.title || 'Идёт по шагам…' : 'Ход работы'}
             </span>
             <span className="rounded-full bg-[var(--color-bg-muted)] px-2 py-0.5 text-[10px] font-medium tabular-nums text-[var(--color-fg-subtle)]">
               {steps.length}

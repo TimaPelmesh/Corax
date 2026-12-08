@@ -36,6 +36,7 @@ from app.wikirag_tools import (
     tool_search_printers,
     tool_search_software_catalog,
     tool_search_tickets,
+    tool_search_warehouse,
     tool_search_wiki,
 )
 
@@ -214,6 +215,30 @@ def wikirag_tool_schemas() -> list[dict[str, Any]]:
                             "description": "Тонер меньше или равен N % (без тонера ≈ 5, мало ≈ 15)",
                         },
                         "limit": {"type": "integer", "description": "Сколько показать (1–60)", "default": 25},
+                        "list_all": {
+                            "type": "boolean",
+                            "description": "Весь парк принтеров без фильтра тонера, с делением цвет/ч-б",
+                        },
+                    },
+                    "required": [],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "search_warehouse",
+                "description": (
+                    "Склад CORAX: остатки и списания (write_off) за квартал. "
+                    "Для заявки на расходники — цветные и чёрно-белые позиции."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "quarter_start": {"type": "string", "description": "YYYY-MM-DD"},
+                        "quarter_end": {"type": "string", "description": "YYYY-MM-DD"},
+                        "horizon_months": {"type": "integer", "description": "На сколько месяцев считать заказ", "default": 2},
                     },
                     "required": [],
                 },
@@ -335,11 +360,16 @@ async def execute_wikirag_tool(
             limit=int(args["limit"]) if args.get("limit") is not None else None,
         )
     if n == "search_printers":
+        list_all = bool(args.get("list_all") or args.get("all"))
+        printer_kwargs: dict[str, Any] = {}
+        if list_all:
+            printer_kwargs["list_all"] = True
         return await tool_search_printers(
             db,
             q,
-            toner_lt=int(args["toner_lt"]) if args.get("toner_lt") is not None else None,
+            toner_lt=None if list_all else (int(args["toner_lt"]) if args.get("toner_lt") is not None else None),
             limit=int(args["limit"]) if args.get("limit") is not None else None,
+            **printer_kwargs,
         )
     if n == "get_computer":
         hosts = args.get("hostnames") or args.get("hostname") or []
@@ -352,7 +382,16 @@ async def execute_wikirag_tool(
             needles = [needles]
         return await tool_get_network_device(db, [str(x) for x in needles][:16])
     if n == "query_corax":
-        return await tool_query_corax(db, q)
+        scope = str(args.get("scope") or "").strip() or None
+        return await tool_query_corax(db, q, scope=scope)
+    if n == "search_warehouse":
+        return await tool_search_warehouse(
+            db,
+            q,
+            quarter_start=str(args.get("quarter_start") or ""),
+            quarter_end=str(args.get("quarter_end") or ""),
+            horizon_months=int(args["horizon_months"]) if args.get("horizon_months") is not None else 2,
+        )
     return f"### tool:unknown\nНеизвестный инструмент: {n}", []
 
 
@@ -488,8 +527,25 @@ async def run_wikirag_agent_loop(
     response_mode: str = "fast",
     system_prompt: str | None = None,
     on_progress: ProgressCb | None = None,
+    chat_mode: str = "ask",
 ) -> AgentResult:
     """Goal-driven loop (plan → tool → observe → critique → answer)."""
+    if (chat_mode or "ask") == "agent":
+        from app.wikirag_execute import collect_execute_agent
+
+        return await collect_execute_agent(
+            db=db,
+            question=question,
+            documents=documents,
+            history=history,
+            include_corax=include_corax,
+            base_url=base_url,
+            model=model,
+            response_mode=response_mode,
+            system_prompt=system_prompt,
+            on_progress=on_progress,
+        )
+
     from app.wikirag_goal import run_goal_agent_loop
 
     result = await run_goal_agent_loop(
@@ -526,8 +582,26 @@ async def iter_wikirag_agent_stream(
     model: str | None = None,
     response_mode: str = "fast",
     system_prompt: str | None = None,
+    chat_mode: str = "ask",
 ) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
     """Yield step/progress/delta/done from the goal orchestrator."""
+    if (chat_mode or "ask") == "agent":
+        from app.wikirag_execute import iter_execute_agent
+
+        async for kind, payload in iter_execute_agent(
+            db=db,
+            question=question,
+            documents=documents,
+            history=history,
+            include_corax=include_corax,
+            base_url=base_url,
+            model=model,
+            response_mode=response_mode,
+            system_prompt=system_prompt,
+        ):
+            yield kind, payload
+        return
+
     from app.wikirag_goal import _iter_goal_live
 
     async for kind, payload in _iter_goal_live(

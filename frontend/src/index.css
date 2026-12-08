@@ -594,6 +594,66 @@ body {
   backdrop-filter: blur(10px);
 }
 
+.wikirag-chrome-btn {
+  border-radius: 999px !important;
+}
+
+.wikirag-model-chip {
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 11.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  padding: 0.2rem 0.55rem 0.2rem 0.45rem;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--color-fg-subtle);
+}
+.wikirag-model-chip b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+  color: var(--color-fg);
+}
+
+.wikirag-mode {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  padding: 2px;
+}
+.wikirag-mode button {
+  border-radius: 999px;
+  padding: 0.2rem 0.7rem;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-fg-muted);
+}
+.wikirag-mode button.is-on {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.wikirag-request-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+  padding: 0.12rem 0.55rem;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-primary);
+}
+
 .wikirag-chat-main {
   background:
     linear-gradient(
@@ -626,7 +686,28 @@ body {
 }
 
 .wikirag-trace--live {
+  position: relative;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-primary) 18%, transparent);
+}
+.wikirag-trace--live::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 38%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--color-primary) 16%, transparent),
+    transparent
+  );
+  animation: wikirag-trace-sweep 1.7s ease-in-out infinite;
+}
+@keyframes wikirag-trace-sweep {
+  from { transform: translateX(-130%); }
+  to { transform: translateX(320%); }
 }
 
 .wikirag-trace-orb {

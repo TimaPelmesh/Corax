@@ -1,0 +1,650 @@
+"""Deterministic WikiRAG agent mode.
+
+The server owns the plan, the tool order, and the numbers. A weak local model
+is not asked to invent a consumables forecast: December–January demand is
+scaled from last quarter's warehouse write-offs, split by color vs mono.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import math
+import re
+from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import WikiRagDocument
+from app.wikirag_goal import _obs_summary
+
+ProgressCb = Callable[[dict[str, Any]], Awaitable[None] | None]
+
+_COLOR_RE = re.compile(
+    r"cyan|magenta|yellow|цветн|color|cmyk|голуб|пурпурн|жёлт|желт",
+    re.IGNORECASE,
+)
+_MONO_RE = re.compile(
+    r"ч\s*/?\s*б|черно|чёрно|монохром|mono(?:chrome)?|black(?:\s*[&/]\s*white)?",
+    re.IGNORECASE,
+)
+_COLOR_SUM_RE = re.compile(r"Сводка цвета:\s*color=(\d+)\s+mono=(\d+)\s+unknown=(\d+)")
+_WH_SUM_RE = re.compile(
+    r"Сводка склада:\s*color_used=(\d+)\s+color_stock=(\d+)\s+"
+    r"mono_used=(\d+)\s+mono_stock=(\d+)\s+other_used=(\d+)\s+other_stock=(\d+)"
+)
+_ITEM_RE = re.compile(
+    r"^- chroma=(color|mono|other) \| name=(.*?) \| used=(\d+) \| stock=(\d+)\s*$",
+    re.MULTILINE,
+)
+_PRINTER_RE = re.compile(
+    r"^- chroma=(color|mono|unknown) \| name=(.*?) \| toner=([^|]+?) \| ip=",
+    re.MULTILINE,
+)
+_QUARTER_LABELS = {
+    1: ("I", "январь–март"),
+    4: ("II", "апрель–июнь"),
+    7: ("III", "июль–сентябрь"),
+    10: ("IV", "октябрь–декабрь"),
+}
+_QUARTER_END_DAY = {3: 31, 6: 30, 9: 30, 12: 31}
+
+
+def is_consumables_request(question: str) -> bool:
+    """A stock request, not a plain 'which printers are empty' question."""
+    low = (question or "").lower()
+    job = any(k in low for k in ("расходн", "заявк", "заказ", "расчёт", "расчет"))
+    subject = any(k in low for k in ("картридж", "тонер", "принтер", "чернил", "квартал", "цветн", "черно"))
+    return job and subject
+
+
+def classify_chroma(text: str) -> str:
+    blob = text or ""
+    color = _COLOR_RE.search(blob) is not None
+    mono = _MONO_RE.search(blob) is not None
+    if color and not mono:
+        return "color"
+    if mono and not color:
+        return "mono"
+    if color and mono:
+        return "other"
+    return "unknown"
+
+
+def printer_chroma(*, name: str, model: str, supplies: list[str]) -> str:
+    """Color wins when a color channel is present, even next to a black cartridge."""
+    supply_blob = " ".join(supplies or [])
+    if _COLOR_RE.search(supply_blob):
+        return "color"
+    named = classify_chroma(f"{name} {model}")
+    if named == "color":
+        return "color"
+    if named == "mono" or _MONO_RE.search(supply_blob):
+        return "mono"
+    if supplies and re.search(r"black|черн|чёрн", supply_blob, re.I):
+        return "mono"
+    return "unknown"
+
+
+def previous_quarter(ref: date) -> tuple[date, date, str]:
+    """Calendar quarter immediately before the quarter that contains ref."""
+    q_index = (ref.month - 1) // 3
+    if q_index == 0:
+        year = ref.year - 1
+        start_month = 10
+    else:
+        year = ref.year
+        start_month = (q_index - 1) * 3 + 1
+    end_month = start_month + 2
+    start = date(year, start_month, 1)
+    end = date(year, end_month, _QUARTER_END_DAY[end_month])
+    roman, span = _QUARTER_LABELS[start_month]
+    return start, end, f"{roman} квартал {year} ({span})"
+
+
+def horizon_for(question: str, today: date) -> tuple[str, int, date]:
+    """Return (label, months, anchor date used to pick the previous quarter)."""
+    low = (question or "").lower()
+    dec_jan = ("декабр" in low or "december" in low) and ("январ" in low or "january" in low)
+    if dec_jan and today.month == 1:
+        return f"декабрь {today.year - 1} — январь {today.year}", 2, date(today.year - 1, 12, 1)
+    if dec_jan:
+        return f"декабрь {today.year} — январь {today.year + 1}", 2, date(today.year, 12, 1)
+    return "ближайшие 2 месяца", 2, today
+
+
+def scale_need(used_quarter: int, horizon_months: int = 2) -> int:
+    used = max(0, int(used_quarter))
+    months = max(1, int(horizon_months))
+    if used <= 0:
+        return 0
+    return int(math.ceil(used * months / 3))
+
+
+def order_qty(used_quarter: int, stock: int, horizon_months: int = 2) -> int:
+    return max(0, scale_need(used_quarter, horizon_months) - max(0, int(stock)))
+
+
+def format_tool_catalog() -> str:
+    from app.wikirag_agent import wikirag_tool_schemas
+
+    lines = ["### tool:list_tools", "Инструменты агента (смотрю заново, перед чтением парка):"]
+    seen: set[str] = set()
+    for spec in wikirag_tool_schemas():
+        fn = spec.get("function") or {}
+        name = str(fn.get("name") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        desc = str(fn.get("description") or "").strip().split("\n")[0][:180]
+        lines.append(f"- {name}: {desc}")
+    return "\n".join(lines)
+
+
+def _parse_int_map(match: re.Match[str] | None, keys: tuple[str, ...]) -> dict[str, int]:
+    if not match:
+        return {k: 0 for k in keys}
+    return {k: int(match.group(i + 1)) for i, k in enumerate(keys)}
+
+
+def render_consumables_request(
+    question: str,
+    *,
+    printers_text: str,
+    warehouse_text: str,
+    park_text: str,
+    today: date | None = None,
+) -> str:
+    """Build the request from tool text. Numbers are recomputed here, not by the model."""
+    today = today or datetime.now().date()
+    label, months, anchor = horizon_for(question, today)
+    _q_start, _q_end, quarter_label = previous_quarter(anchor)
+    chroma = _parse_int_map(
+        _COLOR_SUM_RE.search(printers_text or ""),
+        ("color", "mono", "unknown"),
+    )
+    stock = _parse_int_map(
+        _WH_SUM_RE.search(warehouse_text or ""),
+        ("color_used", "color_stock", "mono_used", "mono_stock", "other_used", "other_stock"),
+    )
+    printers: dict[str, list[str]] = {"color": [], "mono": [], "unknown": []}
+    for kind, name, toner in _PRINTER_RE.findall(printers_text or ""):
+        printers.setdefault(kind, []).append(f"{name.strip()} ({toner.strip()})")
+    items: list[tuple[str, str, int, int, int]] = []
+    for kind, name, used_s, stock_s in _ITEM_RE.findall(warehouse_text or ""):
+        used_n = int(used_s)
+        stock_n = int(stock_s)
+        items.append((kind, name.strip(), used_n, stock_n, order_qty(used_n, stock_n, months)))
+
+    def bucket_line(title: str, used_key: str, stock_key: str) -> str:
+        used_n = stock.get(used_key, 0)
+        stock_n = stock.get(stock_key, 0)
+        need = scale_need(used_n, months)
+        order = order_qty(used_n, stock_n, months)
+        return (
+            f"- {title}: расход квартала {used_n}, остаток {stock_n}, "
+            f"на {months} мес. нужно {need}, к заказу {order}."
+        )
+
+    def names(kind: str) -> str:
+        rows = printers.get(kind) or []
+        if not rows:
+            return "нет в выборке"
+        head = ", ".join(rows[:8])
+        extra = len(rows) - 8
+        return head if extra <= 0 else f"{head} и ещё {extra}"
+
+    park_line = ""
+    for line in (park_text or "").splitlines():
+        if line.startswith("- "):
+            park_line = line
+            break
+    sections = [
+        "Заявка на расходные материалы",
+        f"Период: {label}.",
+        f"База: {quarter_label}. Квартал — 3 месяца, период заявки — {months}, коэффициент {months}/3, округление вверх.",
+        "",
+        "Парк принтеров",
+        f"- Цветные: {chroma.get('color', 0)}. {names('color')}",
+        f"- Чёрно-белые: {chroma.get('mono', 0)}. {names('mono')}",
+        f"- Без признака цвета: {chroma.get('unknown', 0)}. {names('unknown')}",
+        "",
+        "Склад и расчёт",
+        bucket_line("Цветные расходники", "color_used", "color_stock"),
+        bucket_line("Чёрно-белые расходники", "mono_used", "mono_stock"),
+        bucket_line("Прочие позиции", "other_used", "other_stock"),
+    ]
+    if items:
+        sections.append("")
+        sections.append("Позиции")
+        for kind, name, used_n, stock_n, order in items[:24]:
+            label_kind = {"color": "цвет", "mono": "ч/б", "other": "прочее"}.get(kind, kind)
+            sections.append(
+                f"- [{label_kind}] {name}: списано {used_n}, остаток {stock_n}, заказать {order}"
+            )
+    else:
+        sections.append("")
+        sections.append("Позиции склада со списаниями за квартал не найдены — к заказу 0, пока не появится журнал склада.")
+    if park_line:
+        sections.extend(["", f"Снимок парка: {park_line[2:]}"])
+    sections.extend(
+        [
+            "",
+            "Цифры посчитал агент по тулам, не языковая модель.",
+            "Проверено по: list_tools, query_corax, search_printers, search_warehouse.",
+        ]
+    )
+    return "\n".join(sections).strip()
+
+
+class _Steps:
+    def __init__(self) -> None:
+        self.n = 0
+        self.rows: list[dict[str, Any]] = []
+
+    def add(
+        self,
+        kind: str,
+        title: str,
+        *,
+        detail: str = "",
+        status: str = "done",
+        iteration: int = 0,
+    ) -> dict[str, Any]:
+        self.n += 1
+        row = {
+            "id": f"a{self.n}",
+            "kind": kind,
+            "title": title,
+            "detail": detail,
+            "status": status,
+            "iteration": iteration,
+        }
+        self.rows.append(row)
+        return row
+
+
+async def _run_tool(
+    name: str,
+    args: dict[str, Any],
+    *,
+    db: AsyncSession,
+    documents: list[WikiRagDocument],
+    question: str,
+    include_corax: bool,
+) -> tuple[str, list[Any]]:
+    from app.wikirag_agent import execute_wikirag_tool
+
+    return await execute_wikirag_tool(
+        name,
+        args,
+        db=db,
+        documents=documents,
+        question=question,
+        include_corax=include_corax,
+    )
+
+
+async def _beat() -> None:
+    await asyncio.sleep(0.06)
+
+
+def _snap(row: dict[str, Any]) -> dict[str, Any]:
+    return dict(row)
+
+
+async def _iter_consumables(
+    *,
+    db: AsyncSession,
+    question: str,
+    documents: list[WikiRagDocument],
+    include_corax: bool,
+    model: str | None,
+    today: date | None = None,
+) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
+    today = today or datetime.now().date()
+    label, months, anchor = horizon_for(question, today)
+    q_start, q_end, quarter_label = previous_quarter(anchor)
+    steps = _Steps()
+    goal = steps.add(
+        "goal",
+        f"Заявка на расходники: {label}",
+        detail=f"База — {quarter_label}. Сначала тулы и весь парк, затем принтеры и склад.",
+    )
+    yield ("step", _snap(goal))
+    yield ("progress", {"stage": "goal", "label": goal["title"]})
+    await _beat()
+
+    catalog = format_tool_catalog()
+    plan = steps.add("plan", "Смотрю, какие инструменты есть", detail="list_tools", status="running", iteration=1)
+    yield ("step", _snap(plan))
+    plan["status"] = "done"
+    yield ("step", _snap(plan))
+    tool = steps.add("tool", "Тул: list_tools", detail="каталог инструментов", status="running", iteration=1)
+    yield ("step", _snap(tool))
+    tool["status"] = "done"
+    tool["detail"] = f"каталог · {len(catalog)} симв."
+    yield ("step", _snap(tool))
+    obs = steps.add("observe", "Каталог инструментов прочитан", detail=catalog[:360], iteration=1)
+    yield ("step", _snap(obs))
+    await _beat()
+
+    if not include_corax:
+        text = (
+            "Заявку по складу и принтерам собрать нельзя: в этом чате выключены живые данные CORAX. "
+            "Включите подмешивание CORAX и отправьте заявку ещё раз."
+        )
+        ans = steps.add("answer", "Заявка не собрана", detail="CORAX выключен", status="done", iteration=1)
+        yield ("step", _snap(ans))
+        yield ("delta", {"text": text, "model": model})
+        yield ("done", _done(text, model, ["list_tools"], steps, focus="consumables"))
+        return
+
+    park = await _one_tool(
+        steps,
+        name="query_corax",
+        title="Читаю парк CORAX целиком",
+        detail="query_corax(scope=park)",
+        args={"query": question, "scope": "park"},
+        db=db,
+        documents=documents,
+        question=question,
+        include_corax=True,
+        iteration=2,
+    )
+    for ev in park.events:
+        yield ev
+    await _beat()
+
+    printers = await _one_tool(
+        steps,
+        name="search_printers",
+        title="Делю принтеры на цветные и чёрно-белые",
+        detail="search_printers(list_all)",
+        args={"query": "все принтеры парка", "list_all": True, "limit": 80},
+        db=db,
+        documents=documents,
+        question="все принтеры парка",
+        include_corax=True,
+        iteration=3,
+    )
+    for ev in printers.events:
+        yield ev
+    await _beat()
+
+    warehouse = await _one_tool(
+        steps,
+        name="search_warehouse",
+        title=f"Склад: списания за {quarter_label}",
+        detail=f"search_warehouse {q_start.isoformat()}…{q_end.isoformat()}",
+        args={
+            "query": question,
+            "quarter_start": q_start.isoformat(),
+            "quarter_end": q_end.isoformat(),
+            "horizon_months": months,
+        },
+        db=db,
+        documents=documents,
+        question=question,
+        include_corax=True,
+        iteration=4,
+    )
+    for ev in warehouse.events:
+        yield ev
+    await _beat()
+
+    draft = render_consumables_request(
+        question,
+        printers_text=printers.facts,
+        warehouse_text=warehouse.facts,
+        park_text=park.facts,
+        today=today,
+    )
+    calc = steps.add(
+        "critique",
+        f"Считал потребность на {label}",
+        detail=f"коэффициент {months}/3 от {quarter_label}, округление вверх, минус остаток",
+        iteration=5,
+    )
+    yield ("step", _snap(calc))
+    ans = steps.add("answer", "Собираю текст заявки…", status="running", iteration=5)
+    yield ("step", _snap(ans))
+    yield ("progress", {"stage": "answer", "label": "Собираю текст заявки…"})
+    await _beat()
+    ans["status"] = "done"
+    ans["title"] = "Заявка готова"
+    ans["detail"] = f"{len(draft)} симв."
+    yield ("step", _snap(ans))
+
+    chunk = max(32, len(draft) // 28)
+    for i in range(0, len(draft), chunk):
+        yield ("delta", {"text": draft[i : i + chunk], "model": model})
+    yield (
+        "done",
+        _done(
+            draft,
+            model,
+            ["list_tools", "query_corax", "search_printers", "search_warehouse"],
+            steps,
+            focus="consumables",
+        ),
+    )
+
+
+class _ToolRun:
+    def __init__(self, facts: str, events: list[tuple[str, dict[str, Any] | None]]) -> None:
+        self.facts = facts
+        self.events = events
+
+
+async def _one_tool(
+    steps: _Steps,
+    *,
+    name: str,
+    title: str,
+    detail: str,
+    args: dict[str, Any],
+    db: AsyncSession,
+    documents: list[WikiRagDocument],
+    question: str,
+    include_corax: bool,
+    iteration: int,
+) -> _ToolRun:
+    events: list[tuple[str, dict[str, Any] | None]] = []
+    plan = steps.add("plan", title, detail=detail, status="running", iteration=iteration)
+    events.append(("step", _snap(plan)))
+    plan["status"] = "done"
+    events.append(("step", _snap(plan)))
+    tool = steps.add("tool", f"Тул: {name}", detail=detail, status="running", iteration=iteration)
+    events.append(("step", _snap(tool)))
+    events.append(("progress", {"stage": "tool", "label": title, "tool": name}))
+    try:
+        facts, _srcs = await _run_tool(
+            name,
+            args,
+            db=db,
+            documents=documents,
+            question=question,
+            include_corax=include_corax,
+        )
+        tool["status"] = "done"
+        tool["detail"] = f"{detail} · {len(facts)} симв."
+    except Exception as exc:
+        facts = f"### tool:{name}\nОшибка: {exc}"
+        tool["status"] = "failed"
+        tool["detail"] = str(exc)[:200]
+    events.append(("step", _snap(tool)))
+    summary, _useful = _obs_summary(name, facts)
+    obs = steps.add(
+        "observe",
+        summary,
+        detail=(facts[:360] + "…") if len(facts) > 360 else facts,
+        iteration=iteration,
+    )
+    events.append(("step", _snap(obs)))
+    return _ToolRun(facts, events)
+
+
+def _done(
+    content: str,
+    model: str | None,
+    tools: list[str],
+    steps: _Steps,
+    *,
+    focus: str,
+) -> dict[str, Any]:
+    return {
+        "content": content,
+        "model": model,
+        "tools_used": tools,
+        "sources": [],
+        "rounds": len(tools),
+        "path": "execute",
+        "focus": focus,
+        "goal": {"text": steps.rows[0]["title"] if steps.rows else "", "focus": focus},
+        "trace": [dict(row) for row in steps.rows],
+    }
+
+
+async def iter_execute_agent(
+    *,
+    db: AsyncSession,
+    question: str,
+    documents: list[WikiRagDocument],
+    history: list[dict[str, str]] | None = None,
+    include_corax: bool = True,
+    base_url: str | None = None,
+    model: str | None = None,
+    response_mode: str = "fast",
+    system_prompt: str | None = None,
+    today: date | None = None,
+) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
+    """Agent mode: inspect tools, read the park, then either a fixed job or the ask loop."""
+    q = (question or "").strip()
+    if is_consumables_request(q):
+        async for ev in _iter_consumables(
+            db=db,
+            question=q,
+            documents=documents,
+            include_corax=include_corax,
+            model=model,
+            today=today,
+        ):
+            yield ev
+        return
+
+    steps = _Steps()
+    goal = steps.add(
+        "goal",
+        "Разбираю задачу агентом",
+        detail="Сначала каталог тулов и весь парк, затем узкие шаги.",
+    )
+    yield ("step", _snap(goal))
+    catalog = format_tool_catalog()
+    listed = steps.add("tool", "Тул: list_tools", detail=f"{len(catalog)} симв.", iteration=1)
+    yield ("step", _snap(listed))
+    seen = steps.add("observe", "Каталог инструментов прочитан", detail=catalog[:360], iteration=1)
+    yield ("step", _snap(seen))
+    await _beat()
+
+    if include_corax:
+        park = await _one_tool(
+            steps,
+            name="query_corax",
+            title="Читаю парк CORAX целиком",
+            detail="query_corax(scope=park)",
+            args={"query": q, "scope": "park"},
+            db=db,
+            documents=documents,
+            question=q,
+            include_corax=True,
+            iteration=2,
+        )
+        for ev in park.events:
+            yield ev
+        await _beat()
+
+    from app.wikirag_goal import _iter_goal_live
+
+    prefix_trace = [dict(row) for row in steps.rows]
+    async for kind, payload in _iter_goal_live(
+        db=db,
+        question=q,
+        documents=documents,
+        history=history,
+        include_corax=include_corax,
+        base_url=base_url,
+        model=model,
+        response_mode=response_mode,
+        system_prompt=system_prompt,
+    ):
+        if kind == "done" and isinstance(payload, dict):
+            merged = prefix_trace + list(payload.get("trace") or [])
+            tools = ["list_tools"]
+            if include_corax:
+                tools.append("query_corax")
+            for name in payload.get("tools_used") or []:
+                if name not in tools:
+                    tools.append(name)
+            payload = {**payload, "trace": merged, "tools_used": tools, "path": "execute"}
+        yield kind, payload
+
+
+async def collect_execute_agent(
+    *,
+    db: AsyncSession,
+    question: str,
+    documents: list[WikiRagDocument],
+    history: list[dict[str, str]] | None = None,
+    include_corax: bool = True,
+    base_url: str | None = None,
+    model: str | None = None,
+    response_mode: str = "fast",
+    system_prompt: str | None = None,
+    on_progress: ProgressCb | None = None,
+    today: date | None = None,
+) -> Any:
+    from app.wikirag_agent import AgentResult
+
+    content = ""
+    done: dict[str, Any] = {}
+    async for kind, payload in iter_execute_agent(
+        db=db,
+        question=question,
+        documents=documents,
+        history=history,
+        include_corax=include_corax,
+        base_url=base_url,
+        model=model,
+        response_mode=response_mode,
+        system_prompt=system_prompt,
+        today=today,
+    ):
+        if kind == "step" and on_progress and isinstance(payload, dict):
+            maybe = on_progress(
+                {
+                    "stage": payload.get("kind") or "step",
+                    "label": payload.get("title") or "",
+                    "detail": payload.get("detail") or "",
+                    "iteration": payload.get("iteration") or 0,
+                }
+            )
+            if maybe is not None and hasattr(maybe, "__await__"):
+                await maybe  # type: ignore[misc]
+        if kind == "done" and isinstance(payload, dict):
+            done = payload
+            content = str(payload.get("content") or "")
+    return AgentResult(
+        content=content,
+        model=done.get("model") or model,
+        tools_used=list(done.get("tools_used") or []),
+        sources=list(done.get("sources") or []),
+        rounds=int(done.get("rounds") or 0),
+        path=str(done.get("path") or "execute"),
+        stats={
+            "focus": done.get("focus"),
+            "goal": done.get("goal"),
+            "trace": done.get("trace") or [],
+        },
+    )

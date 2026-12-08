@@ -1048,7 +1048,9 @@ async def wiki_rag_chat(
     lm_base, lm_model = await _resolve_chat_lm(body.lm_base_url, body.lm_model)
     history = sanitize_chat_history([{"role": m.role, "content": m.content} for m in body.history])
     started = time.perf_counter()
-    use_agent = bool(getattr(settings, "wiki_rag_use_tools", True)) and not is_small_talk(q)
+    use_agent = body.chat_mode == "agent" or (
+        bool(getattr(settings, "wiki_rag_use_tools", True)) and not is_small_talk(q)
+    )
     num_ctx = await ensure_model_num_ctx(base_url=lm_base, model=lm_model)
 
     if use_agent:
@@ -1067,6 +1069,7 @@ async def wiki_rag_chat(
                     model=lm_model,
                     response_mode=body.response_mode,
                     system_prompt=get_system_prompt() or None,
+                    chat_mode=body.chat_mode,
                 )
             except httpx.HTTPError as e:
                 shown_url = lm_base or settings.lm_studio_base_url
@@ -1094,6 +1097,8 @@ async def wiki_rag_chat(
             "sources": rag_sources,
             "goal": stats.get("goal"),
             "trace": stats.get("trace") or [],
+            "model": agent.model or lm_model,
+            "chat_mode": body.chat_mode,
             "lm_base_url": lm_base or settings.lm_studio_base_url,
             "num_ctx": num_ctx,
             "proxy_bypass": True,
@@ -1156,7 +1161,9 @@ async def wiki_rag_chat_stream(
     q = body.message.strip()
     lm_base, lm_model = await _resolve_chat_lm(body.lm_base_url, body.lm_model)
     history = sanitize_chat_history([{"role": m.role, "content": m.content} for m in body.history])
-    use_agent = bool(getattr(settings, "wiki_rag_use_tools", True)) and not is_small_talk(q)
+    use_agent = body.chat_mode == "agent" or (
+        bool(getattr(settings, "wiki_rag_use_tools", True)) and not is_small_talk(q)
+    )
     num_ctx = await ensure_model_num_ctx(base_url=lm_base, model=lm_model)
 
     if use_agent:
@@ -1195,6 +1202,7 @@ async def wiki_rag_chat_stream(
                         model=lm_model,
                         response_mode=body.response_mode,
                         system_prompt=get_system_prompt() or None,
+                        chat_mode=body.chat_mode,
                     ):
                         if kind == "step":
                             yield _sse("step", payload or {})
@@ -1240,7 +1248,9 @@ async def wiki_rag_chat_stream(
                             meta["path"] = (payload or {}).get("path") or "goal"
                             meta["goal"] = (payload or {}).get("goal")
                             meta["trace"] = (payload or {}).get("trace") or []
-                            model = (payload or {}).get("model") or model
+                            meta["chat_mode"] = body.chat_mode
+                            model = (payload or {}).get("model") or model or lm_model
+                            meta["model"] = model
                             if not raw_parts and (payload or {}).get("content"):
                                 raw_parts.append(str(payload["content"]))
                 raw = "".join(raw_parts)

@@ -11,9 +11,13 @@ import { randomId } from './randomId'
 export const WIKIRAG_CHATS_KEY = 'inventory-wikirag-chats-v1'
 const CHANGE_EVENT = 'wikirag-chats'
 
+export type WikiRagChatMode = 'ask' | 'agent'
+
 export type WikiRagChatTurn = {
   role: 'user' | 'assistant'
   content: string
+  /** Ask is a question. Agent is a job the server executes step by step. */
+  mode?: WikiRagChatMode
   parsed?: WikiRagChatParsed | null
   error?: boolean
   meta?: WikiRagChatResponse['meta']
@@ -315,8 +319,10 @@ export function sendWikiRagChatMessage(opts: {
   fallbackTitle: string
   emptyModelResponse: string
   errorFallback: string
+  chatMode?: WikiRagChatMode
 }): boolean {
   const { sessionId, message, fallbackTitle, emptyModelResponse, errorFallback } = opts
+  const chatMode: WikiRagChatMode = opts.chatMode === 'agent' ? 'agent' : 'ask'
   const q = message.trim()
   if (!q || pending.has(sessionId)) return false
 
@@ -327,7 +333,7 @@ export function sendWikiRagChatMessage(opts: {
   const history = historyForLm(session.turns)
   patchSession(fallbackTitle, sessionId, (s) => ({
     ...s,
-    turns: [...s.turns, { role: 'user', content: q }, { role: 'assistant', content: '' }],
+    turns: [...s.turns, { role: 'user', content: q, mode: chatMode }, { role: 'assistant', content: '' }],
   }))
 
   const lm = loadWikiRagLmSettings()
@@ -343,6 +349,7 @@ export function sendWikiRagChatMessage(opts: {
           lm_model: lm.model || null,
           include_corax: lm.includeCorax,
           response_mode: lm.responseMode,
+          chat_mode: chatMode,
         },
         {
           onMeta: (meta) => {

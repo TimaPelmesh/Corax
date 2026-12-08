@@ -1234,6 +1234,7 @@ class WikiRagChatRequest(BaseModel):
     lm_model: str | None = Field(default=None, max_length=256)
     include_corax: bool = True
     response_mode: str = Field(default="detailed", pattern="^(fast|detailed)$")
+    chat_mode: str = Field(default="ask", pattern="^(ask|agent)$")
 
 
 class WikiRagResearchRequest(BaseModel):
