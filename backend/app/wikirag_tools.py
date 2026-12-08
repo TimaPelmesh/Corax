@@ -11,6 +11,7 @@ the right subset without dumping all 50+ hosts into the window.
 
 from __future__ import annotations
 
+import contextvars
 import json
 import re
 from dataclasses import asdict, dataclass, field
@@ -21,7 +22,16 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models import Computer, InstalledSoftware, NetworkDevice, Printer, WikiRagDocument
+from app.models import (
+    Computer,
+    InstalledSoftware,
+    NetworkDevice,
+    Printer,
+    ServiceRequestNote,
+    User,
+    WikiRagDocument,
+    service_request_assignees,
+)
 from app.wikirag_corax import (
     _is_weakest_pc_question,
     _load_snapshot,
@@ -34,6 +44,22 @@ from app.network_classify import infer_network_role
 from app.printer_cleanup import is_noise_printer_name
 from app.wikirag_index import build_context_from_chunks, retrieve_relevant_chunks
 from app.wikirag_lm import QuestionFocus, classify_wikirag_question
+
+_LAST_TOOL_DATA: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
+    "corax_tool_data",
+    default={},
+)
+
+
+def publish_tool_data(data: dict[str, Any]) -> None:
+    _LAST_TOOL_DATA.set(dict(data))
+
+
+def take_tool_data() -> dict[str, Any]:
+    data = dict(_LAST_TOOL_DATA.get() or {})
+    _LAST_TOOL_DATA.set({})
+    return data
+
 
 # Жёсткий потолок tool-контекста (legacy path). Classic RAG uses retrieve top-k instead.
 _TOOL_CONTEXT_MAX_CHARS = 18000
@@ -204,7 +230,7 @@ def _pc_card(pc: Computer, *, software_n: int = 12, compact: bool = False) -> st
         f"- computer_id={pc.id} hostname={pc.hostname} os={pc.os_name or '—'} "
         f"ver={pc.os_version or '—'} ram_gb={pc.ram_gb if pc.ram_gb is not None else '—'} "
         f"cpu={pc.cpu or '—'} ip={pc.ip_address or '—'} location={pc.location or '—'} "
-        f"tags=[{tags}] software=[{sw}]"
+        f"user={_pc_user(pc)} tags=[{tags}] software=[{sw}]"
     )
 
 
@@ -295,6 +321,28 @@ def _printer_card(p: Printer, *, toner: int | None) -> str:
     )
 
 
+def _pc_user(pc: Computer) -> str:
+    assigned = getattr(pc, "assigned_user", None)
+    if assigned is None:
+        return "—"
+    return str(getattr(assigned, "full_name", None) or getattr(assigned, "username", None) or "—")
+
+
+def pick_ticket(requests: list[Any], ticket_id: str) -> Any | None:
+    """One ticket by number. A miss is none, never the rest of the snapshot."""
+    number = re.sub(r"\D", "", ticket_id or "")
+    if not number:
+        return None
+    hits = [
+        req
+        for req in requests
+        if number in {str(getattr(req, "ticket_no", None) or ""), str(getattr(req, "id", None) or "")}
+    ]
+    if len(hits) != 1:
+        return None
+    return hits[0]
+
+
 async def tool_search_printers(
     db: AsyncSession,
     question: str,
@@ -302,11 +350,22 @@ async def tool_search_printers(
     toner_lt: int | None = None,
     limit: int | None = None,
     list_all: bool = False,
+    name: str | None = None,
+    require_match: bool = False,
 ) -> tuple[str, list[RagSource]]:
     """Live printer selection with toner filters — not wiki top-k chunks."""
     data = await _load_snapshot(db)
     printers: list[Printer] = list(data.get("printers") or [])
     real = [p for p in printers if not is_noise_printer_name(p.name or "")]
+    if require_match:
+        needle = (name or "").strip().lower()
+        if not needle:
+            return "### tool:search_printers\nпринтер в снимке не найден", []
+        real = [p for p in real if needle in f"{p.name or ''} {p.location or ''}".lower()]
+        if not real:
+            return "### tool:search_printers\nпринтер в снимке не найден", []
+        list_all = False
+        toner_lt = None
     if list_all:
         threshold = None
         show_n = max(1, min(int(limit or 80), 120))
@@ -330,7 +389,9 @@ async def tool_search_printers(
     matched = scored
     # If strict filter wiped everything, show lowest known toners as sample.
     used_fallback = False
-    if not matched and threshold is not None:
+    if require_match:
+        used_fallback = False
+    elif not matched and threshold is not None:
         used_fallback = True
         all_scored: list[tuple[int, Printer, int | None]] = []
         for p in real:
@@ -367,6 +428,7 @@ async def tool_search_printers(
         from app.wikirag_execute import printer_chroma
 
         counts = {"color": 0, "mono": 0, "unknown": 0}
+        grouped: dict[str, list[str]] = {"color": [], "mono": [], "unknown": []}
         cards: list[str] = []
         for _rank, p, toner in matched:
             supplies = _parse_printer_supplies(getattr(p, "supplies_json", None))
@@ -377,6 +439,7 @@ async def tool_search_printers(
                 supplies=supply_names,
             )
             counts[chroma] = counts.get(chroma, 0) + 1
+            grouped.setdefault(chroma, []).append(p.name or "")
             toner_s = f"{toner}%" if toner is not None else "н/д"
             safe = (p.name or "—").replace("|", "/")
             cards.append(f"- chroma={chroma} | name={safe} | toner={toner_s} | ip={p.ip_address or '—'}")
@@ -395,6 +458,7 @@ async def tool_search_printers(
             )
         if len(cards) > show_n:
             lines.append(f"- … ещё {len(cards) - show_n}")
+        publish_tool_data({"kind": "printers", "chroma": counts, "printers": grouped})
         return _clip_tool_text("\n".join(lines)), sources
 
     for _rank, p, toner in show:
@@ -551,7 +615,11 @@ async def tool_get_computer(db: AsyncSession, hostnames: list[str]) -> tuple[str
     r = await db.execute(
         select(Computer)
         .where(or_(*clauses))
-        .options(selectinload(Computer.tags), selectinload(Computer.software))
+        .options(
+            selectinload(Computer.tags),
+            selectinload(Computer.software),
+            selectinload(Computer.assigned_user),
+        )
         .limit(12)
     )
     pcs = list(r.scalars().unique().all())
@@ -719,8 +787,9 @@ async def tool_search_tickets(db: AsyncSession, question: str) -> tuple[str, lis
             continue
         matched.append(req)
 
+    filter_miss = False
     if not matched and (status_want or terms):
-        matched = list(reqs)
+        filter_miss = True
 
     # Prefer active tickets first for analysis.
     def _rank(req: Any) -> tuple[int, int]:
@@ -731,10 +800,24 @@ async def tool_search_tickets(db: AsyncSession, question: str) -> tuple[str, lis
 
     matched.sort(key=_rank)
     show = matched[:_SEARCH_TICKET_LIMIT]
-    lines = [
-        "### tool:search_tickets",
-        f"Всего заявок в снимке: {len(reqs)}. Под фильтр: {len(matched)}. Показано: {len(show)}.",
-    ]
+    if filter_miss:
+        lines = [
+            "### tool:search_tickets",
+            f"Всего заявок в снимке: {len(reqs)}. Под фильтр: 0. Фильтр пуст. Чужие номера не показаны.",
+        ]
+        return _clip_tool_text("\n".join(lines)), [
+            RagSource(
+                kind="corax_tool",
+                label="Заявки 0",
+                source_table="tickets",
+                excerpt="фильтр пуст",
+            )
+        ]
+    else:
+        lines = [
+            "### tool:search_tickets",
+            f"Всего заявок в снимке: {len(reqs)}. Под фильтр: {len(matched)}. Показано: {len(show)}.",
+        ]
     if status_want:
         lines.append("Статусы: " + ", ".join(sorted(status_want)))
     if terms:
@@ -771,6 +854,88 @@ async def tool_search_tickets(db: AsyncSession, question: str) -> tuple[str, lis
     if len(matched) > len(show):
         lines.append(f"- … ещё {len(matched) - len(show)}")
     return _clip_tool_text("\n".join(lines)), sources
+
+
+def _due_text(value: Any) -> str:
+    if value is None:
+        return ""
+    if hasattr(value, "date"):
+        try:
+            return value.date().isoformat()
+        except Exception:
+            return ""
+    text = str(value).strip()
+    return text[:10]
+
+
+async def _assignee_names(db: AsyncSession, request_id: int) -> list[str]:
+    try:
+        result = await db.execute(
+            select(User.full_name, User.username)
+            .join(service_request_assignees, User.id == service_request_assignees.c.user_id)
+            .where(service_request_assignees.c.request_id == request_id)
+        )
+    except Exception:
+        return []
+    names: list[str] = []
+    for full_name, username in result.all():
+        label = str(full_name or username or "").strip()
+        if label:
+            names.append(label)
+    return names
+
+
+async def tool_get_ticket(db: AsyncSession, ticket_id: str) -> tuple[str, list[RagSource]]:
+    """Zero or one ticket. A miss does not fall back to the rest of the snapshot."""
+    data = await _load_snapshot(db)
+    req = pick_ticket(list(data.get("requests") or []), ticket_id)
+    if req is None:
+        return "### tool:get_ticket\n(пусто)", []
+    number = getattr(req, "ticket_no", None) or getattr(req, "id", None) or ""
+    names = await _assignee_names(db, int(getattr(req, "id", 0) or 0))
+    due = _due_text(getattr(req, "planned_close_at", None))
+    title = str(getattr(req, "title", None) or "")
+    status = str(getattr(req, "status", None) or "")
+    priority = str(getattr(req, "priority", None) or "")
+    line = f"- #{number} status={status} priority={priority} title={title}"
+    lines = [
+        "### tool:get_ticket",
+        line,
+        f"- assignees={', '.join(names)}",
+        f"- due_at={due}",
+    ]
+    source = RagSource(
+        kind="corax_tool",
+        label=f"Заявка #{number}",
+        source_table="tickets",
+        excerpt=line[:220],
+    )
+    return "\n".join(lines), [source]
+
+
+def stage_ticket_note(request: Any, body: str) -> ServiceRequestNote:
+    """A note on an existing ticket. Does not create a ticket and does not touch status."""
+    return ServiceRequestNote(request_id=int(request.id), body=(body or "").strip()[:4000])
+
+
+async def tool_append_ticket_note(
+    db: AsyncSession,
+    ticket_id: str,
+    body: str,
+    *,
+    allow_writes: bool,
+) -> tuple[str, list[RagSource]]:
+    if not allow_writes:
+        return "### tool:append_ticket_note\nЗапись выключена. Статус не менялся. Заявка не создавалась.", []
+    data = await _load_snapshot(db)
+    req = pick_ticket(list(data.get("requests") or []), ticket_id)
+    if req is None or getattr(req, "id", None) is None:
+        return "### tool:append_ticket_note\nЗаявки в снимке нет. Новую не создаю. Статус не меняю.", []
+    note = stage_ticket_note(req, body)
+    if not note.body:
+        return "### tool:append_ticket_note\nПустую заметку не пишу. Статус не меняю.", []
+    db.add(note)
+    return "### tool:append_ticket_note\nЗаметка добавлена. Статус прежний. Заявка не закрыта.", []
 
 
 def _guess_ips(question: str) -> list[str]:
@@ -1391,6 +1556,15 @@ async def tool_search_warehouse(
         "К заказу (правило агента, не модель): "
         f"color={order_qty(c['used'], c['stock'], months)} "
         f"mono={order_qty(m['used'], m['stock'], months)}"
+    )
+    publish_tool_data(
+        {
+            "kind": "warehouse",
+            "color_used": c["used"],
+            "color_stock": c["stock"],
+            "mono_used": m["used"],
+            "mono_stock": m["stock"],
+        }
     )
     lines.extend(rows[:40])
     if len(rows) > 40:

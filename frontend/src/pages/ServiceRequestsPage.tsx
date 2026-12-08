@@ -70,6 +70,7 @@ import { CloseTicketDialog } from './service-requests/CloseTicketDialog'
 import { useConfirmDialog } from '../components/ConfirmDialog'
 import { RequestsTemplatesPanel } from './service-requests/RequestsTemplatesPanel'
 import { useRequestStats } from './service-requests/useRequestStats'
+import { draftMatchesTicket, loadAgentDraft, type AgentDraft } from '../lib/agentDraftStore'
 import { openWikiRagAgentJob } from '../lib/wikiragChatStore'
 
 const RequestsStatsLineChart = lazy(() => import('./service-requests/RequestsStatsLineChart'))
@@ -199,6 +200,17 @@ export function ServiceRequestsPage() {
   const [requestLocation, setRequestLocation] = useState('')
   const [openedAtLocal, setOpenedAtLocal] = useState(defaultOpenedLocal())
   const [plannedCloseLocal, setPlannedCloseLocal] = useState('')
+  const [allowWrites, setAllowWrites] = useState(false)
+  const [agentDraft, setAgentDraft] = useState<AgentDraft | null>(() => loadAgentDraft())
+  useEffect(() => {
+    const sync = () => setAgentDraft(loadAgentDraft())
+    window.addEventListener('corax-agent-draft', sync)
+    window.addEventListener('focus', sync)
+    return () => {
+      window.removeEventListener('corax-agent-draft', sync)
+      window.removeEventListener('focus', sync)
+    }
+  }, [])
   const [usePlannedClose, setUsePlannedClose] = useState(false)
   const [closedAtLocal, setClosedAtLocal] = useState('')
   const [closedSameAsPlanned, setClosedSameAsPlanned] = useState(true)
@@ -916,6 +928,7 @@ export function ServiceRequestsPage() {
       `Ответственные: ${names || '—'}`,
       `Компьютер: ${host || '—'}`,
       `Место: ${requestLocation.trim() || '—'}`,
+      `Срок: ${plannedCloseLocal.trim() || '—'}`,
       '',
       'Разбери заявку по шагам: прочитай текст, найди её в CORAX, посмотри связанные объекты и базу знаний.',
       'Предложи решение сводкой. Статус не меняй и заявку не закрывай — это делает оператор.',
@@ -925,6 +938,7 @@ export function ServiceRequestsPage() {
       fallbackTitle: t('wikirag.chat.newSessionTitle'),
       emptyModelResponse: t('wikirag.chat.emptyModelResponse'),
       errorFallback: t('wikirag.chat.lmError'),
+      allowWrites,
     })
     navigate('/knowledge-base/wikirag')
   }
@@ -1713,6 +1727,15 @@ export function ServiceRequestsPage() {
                     >
                       {t('requests.create.delegate')}
                     </button>
+                    <label className="flex max-w-xs items-start gap-2 text-xs text-[var(--color-fg-muted)]">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        checked={allowWrites}
+                        onChange={(event) => setAllowWrites(event.target.checked)}
+                      />
+                      <span>{t('requests.create.allowWrites')}</span>
+                    </label>
                     {editingRequestId != null && canManageRequests ? (
                       <button
                         type="button"
@@ -1747,6 +1770,40 @@ export function ServiceRequestsPage() {
                     <span className="rounded-lg bg-sky-500/10 px-3 py-1.5 text-sky-900 dark:text-sky-200">
                       {t('requests.create.active')}: <strong>{ticketCounts.active}</strong>
                     </span>
+                  </div>
+                ) : null}
+
+                {draftMatchesTicket(agentDraft, editingRequestId) && agentDraft ? (
+                  <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-muted)] px-4 py-3 text-sm">
+                    <p className="font-medium">{t('requests.create.agentDraft')}</p>
+                    {agentDraft.passed && agentDraft.draft_hash ? (
+                      <p className="mt-1 text-[var(--color-fg-muted)]">
+                        {t('requests.create.agentDraftHash')}: {agentDraft.draft_hash}
+                      </p>
+                    ) : null}
+                    <p className="mt-1">{agentDraft.summary}</p>
+                    {agentDraft.passed ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm font-medium hover:bg-[var(--color-bg-muted)]"
+                          onClick={() => {
+                            const lines = [
+                              agentDraft.summary || '',
+                              ...(agentDraft.steps || []).map((step) => step.text || ''),
+                            ].filter(Boolean)
+                            const block = lines.join('\n')
+                            if (!block) return
+                            setDescription((prev) => (prev.includes(block) ? prev : prev ? `${prev}\n\n${block}` : block))
+                          }}
+                        >
+                          {t('requests.create.agentDraftInsert')}
+                        </button>
+                        <span className="text-[var(--color-fg-muted)]">{t('requests.create.agentDraftIdle')}</span>
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-[var(--color-fg-muted)]">{t('requests.create.agentDraftGap')}</p>
+                    )}
                   </div>
                 ) : null}
 

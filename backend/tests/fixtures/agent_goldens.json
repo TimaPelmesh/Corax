@@ -1,0 +1,25 @@
+{
+  "today": "2026-12-08",
+  "cases": [
+    {
+      "id": "ticket-computer",
+      "playbook": "ticket",
+      "tools": ["get_ticket", "get_computer", "query_corax", "search_printers", "search_wiki"],
+      "phrases": ["#12", "PC-1", "не закрываю"]
+    },
+    {
+      "id": "consumables",
+      "playbook": "consumables",
+      "tools": ["search_printers", "search_warehouse"],
+      "phrases": ["к заказу 4", "к заказу 3"],
+      "quarter": ["2026-07-01", "2026-09-30"]
+    },
+    {
+      "id": "park",
+      "playbook": "park",
+      "tools": ["search_printers"],
+      "phrases": ["## Справка"],
+      "absent": ["не закрываю"]
+    }
+  ]
+}

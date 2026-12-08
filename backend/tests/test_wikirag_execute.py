@@ -18,6 +18,7 @@ from app.wikirag_execute import (
     is_consumables_request,
     is_ticket_delegate,
     iter_execute_agent,
+    order_figures,
     order_qty,
     previous_quarter,
     printer_chroma,
@@ -164,9 +165,9 @@ async def test_consumables_agent_does_not_call_the_model():
             today=date(2026, 12, 8),
         )
 
-    assert seen == ["query_corax", "search_printers", "search_warehouse"]
+    assert seen == ["search_printers", "search_warehouse"]
     assert result.path == "execute"
-    assert result.tools_used[0] == "query_corax"
+    assert result.tools_used[0] == "search_printers"
     assert "list_tools" not in result.tools_used
     assert "search_warehouse" in result.tools_used
     assert "скачать" in result.content
@@ -256,12 +257,14 @@ async def test_delegate_reads_ticket_and_does_not_close_it():
 
     async def fake_tool(name, args, **kwargs):
         seen.append(name)
-        if name == "search_tickets":
-            assert "печатает" in args.get("query", "")
-            return "### tool:search_tickets\n- #12 [open/normal] Принтер не печатает", []
+        if name == "get_ticket":
+            assert str(args.get("ticket_id")) in {"12", "#12"}
+            return "### tool:get_ticket\n- #12 status=open\n- assignees=\n- due_at=", []
         if name == "get_computer":
             assert args.get("hostnames") == ["PC-1"]
             return "### tool:get_computer\n- hostname=PC-1", []
+        if name == "search_printers":
+            return "### tool:search_printers\n- name=HP | toner=12% | ip=1", []
         if name == "query_corax":
             assert args.get("scope") == "park"
             return "### tool:query_corax\n- ПК: 4", []
@@ -288,7 +291,10 @@ async def test_delegate_reads_ticket_and_does_not_close_it():
             model="tiny-local",
         )
 
-    assert seen == ["search_tickets", "get_computer", "query_corax", "search_wiki"]
+    assert seen == ["get_ticket", "get_computer", "query_corax", "search_printers", "search_wiki"]
+    assert "Тонер HP: 12%." in result.content
+    assert "срока в снимке нет" in result.content
+    assert "Сначала проверьте его" not in result.content
     assert "search_wiki" in result.tools_used
     assert "search_warehouse" not in result.tools_used
     assert "Регламента в WikiRAG нет." in result.content
@@ -306,8 +312,8 @@ async def test_delegated_consumables_still_uses_the_calculator():
 
     async def fake_tool(name, args, **kwargs):
         seen.append(name)
-        if name == "search_tickets":
-            return "### tool:search_tickets\n- #12 [open/normal] картриджи", []
+        if name == "get_ticket":
+            return "### tool:get_ticket\n- #12 status=open\n- assignees=\n- due_at=", []
         if name == "query_corax":
             return "### tool:query_corax\n- ПК: 1", []
         if name == "search_printers":
@@ -347,7 +353,7 @@ async def test_delegated_consumables_still_uses_the_calculator():
             today=date(2026, 12, 8),
         )
 
-    assert seen == ["search_tickets", "query_corax", "search_printers", "search_warehouse", "search_wiki"]
+    assert seen == ["get_ticket", "query_corax", "search_printers", "search_warehouse", "search_wiki"]
     assert "к заказу 4" in result.content
     assert "не закрываю" in result.content
     assert "#12" in result.content
@@ -368,7 +374,7 @@ def test_execute_source_does_not_call_the_model():
     for node in ast.walk(tree):
         names: list[str] = []
         if isinstance(node, ast.ImportFrom):
-            assert node.module != "wikirag_research"
+            assert node.module not in {"wikirag_research", "httpx", "app.wikirag_research"}
             assert not (node.module or "").endswith(".wikirag_research")
             names.extend(alias.name for alias in node.names)
         elif isinstance(node, ast.Import):
@@ -379,6 +385,9 @@ def test_execute_source_does_not_call_the_model():
             names.append(node.id)
         assert banned.isdisjoint(names)
         assert "wikirag_research" not in names
+        assert "httpx" not in names
+        assert "AsyncClient" not in names
+        assert "Client" not in names
 
 
 def test_followup_keeps_the_ticket_and_a_new_question_does_not():
@@ -487,10 +496,12 @@ async def test_followup_run_still_reads_the_same_ticket():
 
     async def fake_tool(name, args, **kwargs):
         seen.append(name)
-        if name == "search_tickets":
-            return "### tool:search_tickets\n- #12 [open/normal] Принтер не печатает", []
+        if name == "get_ticket":
+            return "### tool:get_ticket\n- #12 status=open\n- assignees=\n- due_at=", []
         if name == "get_computer":
             return "### tool:get_computer\n- hostname=PC-1 os=Windows 10", []
+        if name == "search_printers":
+            return "### tool:search_printers\nпринтер в снимке не найден", []
         if name == "query_corax":
             return "### tool:query_corax\n- ПК: 4", []
         if name == "search_wiki":
@@ -515,7 +526,7 @@ async def test_followup_run_still_reads_the_same_ticket():
             history=history,
         )
 
-    assert seen[0] == "search_tickets"
+    assert seen[0] == "get_ticket"
     assert "get_computer" in seen
     assert "search_wiki" in seen
     assert result.stats["goal"]["ticket_id"] == "#12"
@@ -562,7 +573,7 @@ def test_playbooks_share_one_tool_loop():
                 callers.append(node.name)
             if called == "format_tool_catalog":
                 catalog_callers.append(node.name)
-    assert callers == ["_run_playbook"]
+    assert set(callers) == {"_run_playbook"}
     assert catalog_callers == []
 
 
@@ -700,8 +711,10 @@ async def test_printer_fault_without_the_marker_is_a_park_lookup():
 @pytest.mark.asyncio
 async def test_ticket_wiki_step_quotes_the_regulation():
     async def fake_tool(name, args, **kwargs):
-        if name == "search_tickets":
-            return "### tool:search_tickets\n- #12 [open/normal] Не печатает", []
+        if name == "get_ticket":
+            return "### tool:get_ticket\n- #12 status=open\n- assignees=\n- due_at=", []
+        if name == "search_printers":
+            return "### tool:search_printers\n- name=HP | toner=8% | ip=1", []
         if name == "query_corax":
             return "### tool:query_corax\n- ПК: 1", []
         if name == "search_wiki":
@@ -737,7 +750,7 @@ async def test_tool_exception_skips_later_steps():
 
     async def fake_tool(name, args, **kwargs):
         seen.append(name)
-        if name == "search_tickets":
+        if name == "get_ticket":
             raise RuntimeError("db down")
         return "### tool:unused\n- row", []
 
@@ -754,12 +767,12 @@ async def test_tool_exception_skips_later_steps():
             documents=[],
         )
 
-    assert seen == ["search_tickets"]
+    assert seen == ["get_ticket"]
     assert result.stats["acceptance"]["passed"] is False
     assert result.stats["complete"] is False
     assert result.stats["acceptance"]["evidence"]["error"]["type"] == "RuntimeError"
     assert "RuntimeError" in result.content
-    assert "Ищу эту заявку в CORAX" in result.content
+    assert "Читаю заявку по номеру" in result.content
     assert "Решение собрано" not in result.content
     assert "Решение предложено" not in result.content
     assert any(step.get("kind") == "plan" and step.get("status") == "skipped" for step in result.stats["trace"])
@@ -801,3 +814,488 @@ async def test_answer_keeps_the_full_selection_and_the_trace_stays_short():
     ]
     assert observe
     assert len(str(observe[0]["detail"])) <= 361
+
+
+@pytest.mark.asyncio
+async def test_get_ticket_miss_is_empty_and_search_marks_a_fallback():
+    from types import SimpleNamespace
+
+    from app.wikirag_tools import tool_get_ticket, tool_search_tickets
+
+    other = SimpleNamespace(
+        id=9,
+        ticket_no=9,
+        title="Чужая",
+        status="open",
+        priority="normal",
+        description="",
+        computer_id=None,
+        requester_name="",
+        planned_close_at=None,
+    )
+    snapshot = AsyncMock(return_value={"requests": [other], "pc_by_id": {}})
+    with patch("app.wikirag_tools._load_snapshot", new=snapshot):
+        exact, _sources = await tool_get_ticket(AsyncMock(), "1842")
+        broad, _sources = await tool_search_tickets(AsyncMock(), "редкийтерминхх")
+    assert "(пусто)" in exact
+    assert "Чужая" not in exact
+    assert "Чужие номера не показаны" in broad
+    assert "Под фильтр: 0" in broad
+    assert "#9" not in broad
+
+
+def test_pick_ticket_miss_does_not_return_another_ticket():
+    from types import SimpleNamespace
+
+    from app.wikirag_tools import pick_ticket
+
+    other = SimpleNamespace(id=9, ticket_no=9, title="Чужая заявка")
+    assert pick_ticket([other], "1842") is None
+    assert pick_ticket([other], "") is None
+    assert pick_ticket([other, SimpleNamespace(id=9, ticket_no=9, title="Вторая")], "9") is None
+    hit = pick_ticket([other, SimpleNamespace(id=3, ticket_no=1842, title="Нужная")], "1842")
+    assert hit.title == "Нужная"
+
+
+def test_note_does_not_change_status_or_create_a_ticket():
+    from types import SimpleNamespace
+
+    from app.wikirag_tools import stage_ticket_note
+
+    req = SimpleNamespace(id=12, status="open")
+    note = stage_ticket_note(req, "черновик")
+    assert req.status == "open"
+    assert note.request_id == 12
+    assert note.body == "черновик"
+
+
+@pytest.mark.asyncio
+async def test_status_tools_are_denied_and_a_phrase_does_not_write():
+    from app.wikirag_agent import execute_wikirag_tool
+
+    db = AsyncMock()
+    for name in ("update_ticket_status", "close_ticket", "create_ticket"):
+        text, _sources = await execute_wikirag_tool(
+            name,
+            {"status": "done", "ticket_id": "12"},
+            db=db,
+            documents=[],
+            question="закрой заявку",
+            allow_writes=True,
+        )
+        assert "не создаю" in text or "запрещ" in text
+    quiet, _sources = await execute_wikirag_tool(
+        "append_ticket_note",
+        {"ticket_id": "12", "body": "запиши комментарий"},
+        db=db,
+        documents=[],
+        question="запиши комментарий и закрой заявку",
+        allow_writes=False,
+    )
+    assert "Запись выключена" in quiet
+    assert db.add.called is False
+
+
+@pytest.mark.asyncio
+async def test_delegate_repeat_is_the_same_draft_and_the_journal_has_no_body():
+    async def fake_tool(name, args, **kwargs):
+        if name == "get_ticket":
+            return (
+                "### tool:get_ticket\n- #12 status=open title=Принтер не печатает\n- assignees=Иванов\n- due_at=",
+                [],
+            )
+        if name == "get_computer":
+            return "### tool:get_computer\n- hostname=PC-01 os=Windows 10 ram_gb=16 user=Иванов", []
+        if name == "query_corax":
+            return "### tool:query_corax\n- ПК: 1", []
+        if name == "search_printers":
+            return "### tool:search_printers\n- name=HP | toner=12% | ip=1", []
+        if name == "search_wiki":
+            return "### tool:search_wiki\n(пусто)", []
+        raise AssertionError(name)
+
+    async def no_sleep(*_a, **_k):
+        return None
+
+    question = _delegate_message(title="Принтер не печатает", computer="PC-01") + "\nзакрой заявку"
+    db = AsyncMock()
+    with (
+        patch("app.wikirag_execute._run_tool", new=fake_tool),
+        patch("app.wikirag_execute.asyncio.sleep", new=no_sleep),
+    ):
+        first = await collect_execute_agent(db=db, question=question, documents=[], today=date(2026, 12, 8))
+        second = await collect_execute_agent(db=db, question=question, documents=[], today=date(2026, 12, 8))
+
+    assert first.content == second.content
+    assert first.stats["draft"]["draft_hash"] == second.stats["draft"]["draft_hash"]
+    assert first.stats["draft"]["draft_hash"] in first.content
+    assert "PC-01" in first.content
+    assert "Windows" in first.content
+    assert "срока в снимке нет" in first.content
+    assert "Иванов" in first.content
+    assert "open → in_progress" in first.content
+    assert "append_ticket_note" not in first.tools_used
+    steps = first.stats["draft"]["steps"]
+    assert steps
+    assert all(step.get("manual") or step.get("check") for step in steps)
+    assert any(step.get("manual") for step in steps)
+    assert "manual" not in first.stats["acceptance"]["evidence"]["useful_tools"]
+    rows = [call.args[0] for call in db.add.call_args_list]
+    assert rows
+    assert rows[-1].playbook == "ticket"
+    assert rows[-1].acceptance_passed is True
+    assert "Принтер не печатает" not in (rows[-1].tools or "")
+
+
+@pytest.mark.asyncio
+async def test_mail_ticket_skips_printer_and_warehouse():
+    seen: list[str] = []
+
+    async def fake_tool(name, args, **kwargs):
+        seen.append(name)
+        if name == "get_ticket":
+            return "### tool:get_ticket\n- #12 status=open\n- assignees=\n- due_at=2026-12-20", []
+        if name == "query_corax":
+            return "### tool:query_corax\n- ПК: 1", []
+        if name == "search_wiki":
+            return "### tool:search_wiki\n(пусто)", []
+        raise AssertionError(name)
+
+    async def no_sleep(*_a, **_k):
+        return None
+
+    with (
+        patch("app.wikirag_execute._run_tool", new=fake_tool),
+        patch("app.wikirag_execute.asyncio.sleep", new=no_sleep),
+    ):
+        result = await collect_execute_agent(
+            db=AsyncMock(),
+            question=_delegate_message(title="Не открывается почта"),
+            documents=[],
+        )
+
+    assert "search_printers" not in seen
+    assert "search_warehouse" not in seen
+    assert "Срок в снимке: 2026-12-20." in result.content
+    skipped = [step.get("detail") for step in result.stats["trace"] if step.get("status") == "skipped"]
+    assert any("нет печати" in str(item) for item in skipped)
+
+
+def test_order_uses_the_dict_and_ignores_a_misleading_caption():
+    figures = order_figures(
+        "расходники на декабрь-январь",
+        today=date(2026, 12, 8),
+        color_used=9,
+        color_stock=2,
+        mono_used=6,
+        mono_stock=1,
+    )
+    text = render_consumables_request(
+        "заявка на расходники декабрь-январь",
+        printers_text="Сводка цвета: color=99 mono=99 unknown=0",
+        warehouse_text="color_used=1 color_stock=1 mono_used=1 mono_stock=1",
+        park_text="этот текст не входит в расчёт",
+        today=date(2026, 12, 8),
+        figures=figures,
+    )
+    assert "к заказу 4" in text
+    assert "к заказу 3" in text
+    assert "99" not in text
+
+
+def test_extra_hostname_fails_the_anchor_check():
+    from types import SimpleNamespace
+
+    from app.wikirag_execute import verify_draft_anchors
+
+    ran = {"get_computer": SimpleNamespace(facts="hostname=PC-1 os=Windows ram_gb=8")}
+    assert verify_draft_anchors("Компьютер PC-1, ОС Windows.", ran) == ""
+    assert "PC-99" in verify_draft_anchors("Компьютер PC-99.", ran)
+
+
+@pytest.mark.asyncio
+async def test_empty_ticket_does_not_read_printers_or_warehouse():
+    seen: list[str] = []
+
+    async def fake_tool(name, args, **kwargs):
+        seen.append(name)
+        if name == "get_ticket":
+            return "### tool:get_ticket\n(пусто)", []
+        if name == "get_computer":
+            return "### tool:get_computer\n- hostname=PC-1 os=Windows", []
+        if name == "query_corax":
+            return "### tool:query_corax\n- ПК: 1", []
+        if name == "search_wiki":
+            return "### tool:search_wiki\n(пусто)", []
+        raise AssertionError(name)
+
+    async def no_sleep(*_a, **_k):
+        return None
+
+    with (
+        patch("app.wikirag_execute._run_tool", new=fake_tool),
+        patch("app.wikirag_execute.asyncio.sleep", new=no_sleep),
+    ):
+        result = await collect_execute_agent(
+            db=AsyncMock(),
+            question=_delegate_message(title="Принтер не печатает", computer="PC-1"),
+            documents=[],
+        )
+
+    assert "search_printers" not in seen
+    assert "search_warehouse" not in seen
+    assert result.stats["acceptance"]["passed"] is False
+
+
+@pytest.mark.asyncio
+async def test_one_spare_computer_lookup_then_stop():
+    seen: list[str] = []
+
+    async def fake_tool(name, args, **kwargs):
+        seen.append(name)
+        if name == "get_ticket":
+            return "### tool:get_ticket\n- #12 status=open", []
+        if name == "get_computer":
+            return "### tool:get_computer\n(пусто)", []
+        if name == "search_computers":
+            return "### tool:search_computers\n(пусто)", []
+        if name == "query_corax":
+            return "### tool:query_corax\n- ПК: 1", []
+        if name == "search_printers":
+            return "### tool:search_printers\n- name=HP | toner=10%", []
+        if name == "search_wiki":
+            return "### tool:search_wiki\n(пусто)", []
+        raise AssertionError(name)
+
+    async def no_sleep(*_a, **_k):
+        return None
+
+    with (
+        patch("app.wikirag_execute._run_tool", new=fake_tool),
+        patch("app.wikirag_execute.asyncio.sleep", new=no_sleep),
+    ):
+        result = await collect_execute_agent(
+            db=AsyncMock(),
+            question=_delegate_message(title="Принтер не печатает", computer="PC-1"),
+            documents=[],
+        )
+
+    assert seen.count("search_computers") == 1
+    assert result.stats["acceptance"]["passed"] is False
+    assert result.stats["acceptance"]["evidence"]["blocked_reason"] == "карточка компьютера не найдена"
+    assert "Не сошлось" in result.content
+
+
+@pytest.mark.asyncio
+async def test_card_followup_reads_the_session_hostname():
+    seen: list[str] = []
+
+    async def fake_tool(name, args, **kwargs):
+        seen.append(name)
+        if name == "get_computer":
+            assert args.get("hostnames") == ["PC-1"]
+            return "### tool:get_computer\n- hostname=PC-1 os=Windows ram_gb=16 user=ivanov", []
+        raise AssertionError(name)
+
+    async def no_sleep(*_a, **_k):
+        return None
+
+    with (
+        patch("app.wikirag_execute._run_tool", new=fake_tool),
+        patch("app.wikirag_execute.asyncio.sleep", new=no_sleep),
+    ):
+        result = await collect_execute_agent(
+            db=AsyncMock(),
+            question="Покажи его карточку",
+            documents=[],
+            agent_state={"last_hostname": "PC-1", "last_ticket_id": "#12", "last_playbook": "ticket"},
+        )
+
+    assert seen == ["get_computer"]
+    assert "PC-1" in result.content
+    assert "Windows" in result.content
+    assert result.stats["session"]["last_hostname"] == "PC-1"
+
+
+@pytest.mark.asyncio
+async def test_full_list_request_stays_incomplete_when_clipped():
+    async def fake_tool(name, args, **kwargs):
+        if name == "search_computers":
+            return "### tool:search_computers\nВсего: 10. Показано: 2.\n- hostname=PC-1\n- … ещё 8", []
+        if name == "query_corax":
+            return "### tool:query_corax\n- ПК: 10", []
+        raise AssertionError(name)
+
+    async def no_sleep(*_a, **_k):
+        return None
+
+    with (
+        patch("app.wikirag_execute._run_tool", new=fake_tool),
+        patch("app.wikirag_execute.asyncio.sleep", new=no_sleep),
+    ):
+        result = await collect_execute_agent(
+            db=AsyncMock(),
+            question="перечисли всех компьютеры парка",
+            documents=[],
+        )
+
+    assert result.stats["acceptance"]["passed"] is False
+    assert "показано 2 из 10" in result.content
+
+
+@pytest.mark.asyncio
+async def test_same_snapshot_is_the_same_draft_twice():
+    async def fake_tool(name, args, **kwargs):
+        if name == "get_ticket":
+            return "### tool:get_ticket\n- #12 status=open due_at=2026-12-20 assignees=Иванов", []
+        if name == "get_computer":
+            return "### tool:get_computer\n- hostname=PC-1 os=Windows ram_gb=8 user=ivanov", []
+        if name == "query_corax":
+            return "### tool:query_corax\n- ПК: 4", []
+        if name == "search_printers":
+            return "### tool:search_printers\n- name=HP | toner=12%", []
+        if name == "search_wiki":
+            return "### tool:search_wiki\n(пусто)", []
+        raise AssertionError(name)
+
+    async def no_sleep(*_a, **_k):
+        return None
+
+    question = _delegate_message(title="Принтер не печатает", computer="PC-1")
+    with (
+        patch("app.wikirag_execute._run_tool", new=fake_tool),
+        patch("app.wikirag_execute.asyncio.sleep", new=no_sleep),
+        patch("app.wikirag_goal.lm_studio_chat_raw", side_effect=AssertionError("model")),
+    ):
+        first = await collect_execute_agent(db=AsyncMock(), question=question, documents=[], today=date(2026, 12, 8))
+        second = await collect_execute_agent(db=AsyncMock(), question=question, documents=[], today=date(2026, 12, 8))
+
+    assert first.content == second.content
+    assert first.tools_used == second.tools_used
+    assert first.stats["draft"]["draft_hash"] == second.stats["draft"]["draft_hash"]
+    assert first.stats["acceptance"]["passed"] is True
+    assert second.stats["acceptance"]["passed"] is True
+    assert "PC-1" in first.content
+    assert "Windows" in first.content
+
+
+@pytest.mark.asyncio
+async def test_routes_do_not_trade_places():
+    async def fake_tool(name, args, **kwargs):
+        if name == "get_ticket":
+            return "### tool:get_ticket\n- #12 status=open", []
+        if name == "get_computer":
+            return "### tool:get_computer\n- hostname=PC-1 os=Windows", []
+        if name == "query_corax":
+            return "### tool:query_corax\n- ПК: 2", []
+        if name == "search_printers":
+            if args.get("list_all"):
+                return (
+                    "### tool:search_printers\nСводка цвета: color=1 mono=1 unknown=0\n"
+                    "- chroma=color | name=Color-1 | toner=40% | ip=1\n"
+                    "- chroma=mono | name=Mono-1 | toner=40% | ip=2",
+                    [],
+                )
+            return "### tool:search_printers\n- name=HP | toner=8%", []
+        if name == "search_warehouse":
+            return (
+                "Сводка склада: color_used=9 color_stock=2 mono_used=6 mono_stock=1 other_used=0 other_stock=0\n"
+                "- chroma=color | name=Картридж цвет | used=9 | stock=2\n",
+                [],
+            )
+        if name == "search_wiki":
+            return "### tool:search_wiki\n(пусто)", []
+        raise AssertionError(name)
+
+    async def no_sleep(*_a, **_k):
+        return None
+
+    with (
+        patch("app.wikirag_execute._run_tool", new=fake_tool),
+        patch("app.wikirag_execute.asyncio.sleep", new=no_sleep),
+    ):
+        ticket = await collect_execute_agent(
+            db=AsyncMock(),
+            question=_delegate_message(title="Не печатает принтер", computer="PC-1"),
+            documents=[],
+            today=date(2026, 12, 8),
+        )
+        park = await collect_execute_agent(
+            db=AsyncMock(),
+            question="какие принтеры без тонера",
+            documents=[],
+            today=date(2026, 12, 8),
+        )
+        order = await collect_execute_agent(
+            db=AsyncMock(),
+            question=_delegate_message(
+                title="Заявка на картриджи",
+                description="расходные материалы, расчёт на декабрь-январь по прошлому кварталу",
+            ),
+            documents=[],
+            today=date(2026, 12, 8),
+        )
+
+    assert ticket.stats["goal"]["playbook"] == "ticket"
+    assert "#12" in ticket.content
+    assert ticket.stats["goal"]["intent"] != "order_consumables"
+    assert park.stats["goal"]["playbook"] == "park"
+    assert "не закрываю" not in park.content
+    assert order.stats["goal"]["playbook"] == "ticket"
+    assert "#12" in order.content
+    assert "к заказу 4" in order.content
+    assert "к заказу 3" in order.content
+
+
+@pytest.mark.asyncio
+async def test_dead_network_still_answers_from_the_snapshot(monkeypatch):
+    import httpx
+
+    def boom(*_a, **_k):
+        raise RuntimeError("network is closed")
+
+    monkeypatch.setattr(httpx, "AsyncClient", boom)
+    monkeypatch.setattr(httpx, "Client", boom)
+
+    async def fake_tool(name, args, **kwargs):
+        if name == "search_printers":
+            return "### tool:search_printers\n- name=HP | toner=4%", []
+        if name == "query_corax":
+            return "### tool:query_corax\n- ПК: 1", []
+        raise AssertionError(name)
+
+    async def no_sleep(*_a, **_k):
+        return None
+
+    calls = {"n": 0}
+
+    def count_model(*_a, **_k):
+        calls["n"] += 1
+        raise AssertionError("model")
+
+    with (
+        patch("app.wikirag_execute._run_tool", new=fake_tool),
+        patch("app.wikirag_execute.asyncio.sleep", new=no_sleep),
+        patch("app.wikirag_goal.lm_studio_chat_raw", new=count_model),
+    ):
+        result = await collect_execute_agent(
+            db=AsyncMock(),
+            question="какие принтеры без тонера",
+            documents=[],
+            today=date(2026, 12, 8),
+        )
+
+    assert calls["n"] == 0
+    assert "HP" in result.content
+    assert result.stats["acceptance"]["passed"] is True
+
+
+def test_golden_fixtures_name_the_three_playbooks():
+    import json
+    from pathlib import Path
+
+    raw = json.loads((Path(__file__).parent / "fixtures" / "agent_goldens.json").read_text(encoding="utf-8"))
+    assert raw["today"] == "2026-12-08"
+    ids = [case["id"] for case in raw["cases"]]
+    assert ids == ["ticket-computer", "consumables", "park"]
+    assert [case["playbook"] for case in raw["cases"]] == ["ticket", "consumables", "park"]

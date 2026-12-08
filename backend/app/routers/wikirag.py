@@ -1042,7 +1042,7 @@ async def _load_chat_documents(
 @router.post("/chat", response_model=WikiRagChatResponse)
 async def wiki_rag_chat(
     body: WikiRagChatRequest,
-    _: User = Depends(require_user),
+    user: User = Depends(require_user),
 ):
     q = body.message.strip()
     lm_base, lm_model = await _resolve_chat_lm(body.lm_base_url, body.lm_model)
@@ -1070,6 +1070,9 @@ async def wiki_rag_chat(
                     response_mode=body.response_mode,
                     system_prompt=get_system_prompt() or None,
                     chat_mode=body.chat_mode,
+                    allow_writes=bool(body.allow_writes),
+                    actor=user.username,
+                    agent_state=body.agent_state.model_dump() if body.agent_state else None,
                 )
             except httpx.HTTPError as e:
                 shown_url = lm_base or settings.lm_studio_base_url
@@ -1099,6 +1102,8 @@ async def wiki_rag_chat(
             "acceptance": stats.get("acceptance"),
             "complete": stats.get("complete"),
             "file": stats.get("file"),
+            "draft": stats.get("draft"),
+            "session": stats.get("session"),
             "trace": stats.get("trace") or [],
             "model": agent.model or lm_model,
             "chat_mode": body.chat_mode,
@@ -1157,7 +1162,7 @@ async def wiki_rag_chat(
 @router.post("/chat/stream")
 async def wiki_rag_chat_stream(
     body: WikiRagChatRequest,
-    _: User = Depends(require_user),
+    user: User = Depends(require_user),
 ):
     """SSE-версия чата: meta → progress* → delta* → done или error."""
     started = time.perf_counter()
@@ -1206,6 +1211,9 @@ async def wiki_rag_chat_stream(
                         response_mode=body.response_mode,
                         system_prompt=get_system_prompt() or None,
                         chat_mode=body.chat_mode,
+                        allow_writes=bool(body.allow_writes),
+                        actor=user.username,
+                        agent_state=body.agent_state.model_dump() if body.agent_state else None,
                     ):
                         if kind == "step":
                             yield _sse("step", payload or {})
@@ -1253,6 +1261,8 @@ async def wiki_rag_chat_stream(
                             meta["acceptance"] = (payload or {}).get("acceptance")
                             meta["complete"] = (payload or {}).get("complete")
                             meta["file"] = (payload or {}).get("file")
+                            meta["draft"] = (payload or {}).get("draft")
+                            meta["session"] = (payload or {}).get("session")
                             meta["trace"] = (payload or {}).get("trace") or []
                             meta["chat_mode"] = body.chat_mode
                             model = (payload or {}).get("model") or model or lm_model

@@ -104,14 +104,31 @@ export function WikiRagAgentTrace({
         <ol className="wikirag-trace-plan">
           {steps
             .filter((step) => step.kind !== 'goal')
-            .map((step, index) => (
-              <li key={step.id}>
-                <div className="wikirag-run-row">
-                  <span className={`wikirag-step-num wikirag-step-num--${step.status === 'running' ? 'run' : 'done'}`}>{index + 1}</span>
-                  <p>{step.title}</p>
-                </div>
-              </li>
-            ))}
+            .map((step, index) => {
+              const status =
+                step.status === 'failed' ? 'fail' : step.status === 'skipped' ? 'skip' : step.status === 'pending' ? 'wait' : step.status === 'running' ? 'run' : 'done'
+              const label =
+                status === 'fail'
+                  ? t('wikirag.chat.traceFail')
+                  : status === 'skip'
+                    ? t('wikirag.chat.traceSkip')
+                    : status === 'wait'
+                      ? t('wikirag.chat.traceWait')
+                      : status === 'run'
+                        ? t('wikirag.chat.traceRunNow')
+                        : t('wikirag.chat.traceReady')
+              return (
+                <li key={step.id}>
+                  <div className="wikirag-run-row">
+                    <span className={`wikirag-step-num wikirag-step-num--${status}`}>{index + 1}</span>
+                    <p>
+                      {step.title}
+                      <span className="wikirag-accept-missing"> {label}</span>
+                    </p>
+                  </div>
+                </li>
+              )
+            })}
         </ol>
       )}
 
@@ -123,6 +140,9 @@ export function WikiRagAgentTrace({
                 ? t('wikirag.chat.agentAcceptOk')
                 : t('wikirag.chat.agentAcceptPark')
               : t('wikirag.chat.agentAcceptGap')}
+            {!acceptance.passed && acceptance.evidence?.blocked_reason ? (
+              <span className="wikirag-accept-missing"> {acceptance.evidence.blocked_reason}</span>
+            ) : null}
             {!acceptance.passed && acceptance.evidence?.missing?.length ? (
               <span className="wikirag-accept-missing">
                 {' '}

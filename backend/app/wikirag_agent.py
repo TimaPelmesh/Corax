@@ -28,9 +28,11 @@ from app.wikirag_tools import (
     ToolPack,
     needs_live_inventory_tools,
     run_wikirag_tools,
+    tool_append_ticket_note,
     tool_get_computer,
     tool_get_network_device,
     tool_get_risk_overview,
+    tool_get_ticket,
     tool_query_corax,
     tool_search_computers,
     tool_search_printers,
@@ -39,6 +41,24 @@ from app.wikirag_tools import (
     tool_search_warehouse,
     tool_search_wiki,
 )
+
+AGENT_READ_TOOLS = frozenset(
+    {
+        "search_wiki",
+        "search_computers",
+        "search_software_catalog",
+        "get_risk_overview",
+        "search_tickets",
+        "search_printers",
+        "search_warehouse",
+        "get_computer",
+        "get_network_device",
+        "query_corax",
+        "get_ticket",
+    }
+)
+AGENT_WRITE_TOOLS = frozenset({"append_ticket_note"})
+AGENT_STATUS_TOOLS = frozenset({"update_ticket_status", "close_ticket", "create_ticket", "set_status"})
 
 _REFUSAL_RE = re.compile(
     r"(в\s+контексте\s+нет|нет\s+информац|не\s+найден[оа]?|не\s+могу\s+найт|"
@@ -187,6 +207,20 @@ def wikirag_tool_schemas() -> list[dict[str, Any]]:
         {
             "type": "function",
             "function": {
+                "name": "get_ticket",
+                "description": "Одна заявка по номеру. Промах — пусто, без чужих заявок.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "ticket_id": {"type": "string", "description": "Номер заявки"},
+                    },
+                    "required": ["ticket_id"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "search_tickets",
                 "description": "Выборка заявок с фильтрами по статусу/тексту.",
                 "parameters": {
@@ -315,10 +349,16 @@ async def execute_wikirag_tool(
     documents: list[WikiRagDocument],
     question: str,
     include_corax: bool = True,
+    allow_writes: bool = False,
 ) -> tuple[str, list[RagSource]]:
-    """Dispatch one tool call to existing tool_* implementations."""
+    """Dispatch one tool call. Writes ignore anything the question text asks for."""
     q = str(args.get("query") or question or "").strip() or question
     n = (name or "").strip()
+    del question
+    if n in AGENT_STATUS_TOOLS or n not in AGENT_READ_TOOLS | AGENT_WRITE_TOOLS:
+        return "### tool:denied\nИнструмент агенту запрещён. Статус не меняю и заявку не создаю.", []
+    if n in AGENT_WRITE_TOOLS and not allow_writes:
+        return "### tool:append_ticket_note\nЗапись выключена. Статус не менялся. Заявка не создавалась.", []
 
     if n == "search_wiki":
         return await tool_search_wiki(
@@ -346,6 +386,15 @@ async def execute_wikirag_tool(
         )
     if n == "search_tickets":
         return await tool_search_tickets(db, q)
+    if n == "get_ticket":
+        return await tool_get_ticket(db, str(args.get("ticket_id") or q))
+    if n == "append_ticket_note":
+        return await tool_append_ticket_note(
+            db,
+            str(args.get("ticket_id") or ""),
+            str(args.get("body") or ""),
+            allow_writes=allow_writes,
+        )
     if n == "search_software_catalog":
         return await tool_search_software_catalog(
             db,
@@ -364,6 +413,10 @@ async def execute_wikirag_tool(
         printer_kwargs: dict[str, Any] = {}
         if list_all:
             printer_kwargs["list_all"] = True
+        if args.get("name"):
+            printer_kwargs["name"] = str(args.get("name") or "")
+        if args.get("require_match"):
+            printer_kwargs["require_match"] = True
         return await tool_search_printers(
             db,
             q,
@@ -528,6 +581,9 @@ async def run_wikirag_agent_loop(
     system_prompt: str | None = None,
     on_progress: ProgressCb | None = None,
     chat_mode: str = "ask",
+    allow_writes: bool = False,
+    actor: str = "operator",
+    agent_state: dict[str, Any] | None = None,
 ) -> AgentResult:
     """Goal-driven loop (plan → tool → observe → critique → answer)."""
     if (chat_mode or "ask") == "agent":
@@ -544,6 +600,9 @@ async def run_wikirag_agent_loop(
             response_mode=response_mode,
             system_prompt=system_prompt,
             on_progress=on_progress,
+            allow_writes=allow_writes,
+            actor=actor,
+            agent_state=agent_state,
         )
 
     from app.wikirag_goal import run_goal_agent_loop
@@ -583,6 +642,9 @@ async def iter_wikirag_agent_stream(
     response_mode: str = "fast",
     system_prompt: str | None = None,
     chat_mode: str = "ask",
+    allow_writes: bool = False,
+    actor: str = "operator",
+    agent_state: dict[str, Any] | None = None,
 ) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
     """Yield step/progress/delta/done from the goal orchestrator."""
     if (chat_mode or "ask") == "agent":
@@ -594,6 +656,9 @@ async def iter_wikirag_agent_stream(
             documents=documents,
             history=history,
             include_corax=include_corax,
+            allow_writes=allow_writes,
+            actor=actor,
+            agent_state=agent_state,
             base_url=base_url,
             model=model,
             response_mode=response_mode,

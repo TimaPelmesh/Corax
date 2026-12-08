@@ -151,6 +151,12 @@ export function streamWikiRagChat(
     include_corax?: boolean
     response_mode?: 'fast' | 'detailed'
     chat_mode?: 'ask' | 'agent'
+    allow_writes?: boolean
+    agent_state?: {
+      last_ticket_id?: string
+      last_hostname?: string
+      last_playbook?: string
+    } | null
   },
   callbacks: {
     onMeta?: (meta: WikiRagChatResponse['meta']) => void
@@ -4075,10 +4081,24 @@ export type WikiRagChatResponse = {
         playbook?: string
         missing?: { tool: string; filter?: string }[]
         prohibitions?: string[]
+        blocked_reason?: string
       }
     } | null
     complete?: boolean
     file?: { name?: string; mime?: string; base64?: string } | null
+    draft?: {
+      ticket_id?: string | null
+      summary?: string
+      draft_hash?: string
+      steps?: { text?: string; manual?: boolean; check?: { tool?: string; expect?: string } | null }[]
+      proposed_transition?: { from?: string; to?: string; actor?: string } | null
+      operator_must_confirm?: boolean
+    } | null
+    session?: {
+      last_ticket_id?: string
+      last_hostname?: string
+      last_playbook?: string
+    } | null
     trace?: WikiRagAgentStep[]
   } | null
 }

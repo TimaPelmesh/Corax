@@ -8,6 +8,8 @@ scaled from last quarter's warehouse write-offs, split by color vs mono.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import math
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -16,7 +18,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import WikiRagDocument
+from app.models import AgentRun, WikiRagDocument
 from app.wikirag_goal import _obs_summary
 
 ProgressCb = Callable[[dict[str, Any]], Awaitable[None] | None]
@@ -168,7 +170,8 @@ def consumable_figures(
     today: date | None = None,
 ) -> dict[str, Any]:
     """One calculation for the prose and the workbook."""
-    today = today or datetime.now().date()
+    if today is None:
+        raise ValueError("today is required")
     label, months, anchor = horizon_for(question, today)
     _q_start, _q_end, quarter_label = previous_quarter(anchor)
     chroma = _parse_int_map(
@@ -305,6 +308,46 @@ def order_file_payload(figures: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def order_figures(
+    question: str,
+    *,
+    today: date,
+    color_used: int,
+    color_stock: int,
+    mono_used: int,
+    mono_stock: int,
+    chroma: dict[str, int] | None = None,
+    printers: dict[str, list[str]] | None = None,
+    items: list[tuple[str, str, int, int, int]] | None = None,
+) -> dict[str, Any]:
+    """Order math from numbers. The wording of a tool line is not an input."""
+    label, months, anchor = horizon_for(question, today)
+    _q_start, _q_end, quarter_label = previous_quarter(anchor)
+    buckets = []
+    for title, used_n, stock_n in (
+        ("Цветные картриджи", int(color_used), int(color_stock)),
+        ("Чёрно-белые картриджи", int(mono_used), int(mono_stock)),
+    ):
+        buckets.append(
+            {
+                "title": title,
+                "used": used_n,
+                "stock": stock_n,
+                "need": scale_need(used_n, months),
+                "order": order_qty(used_n, stock_n, months),
+            }
+        )
+    return {
+        "label": label,
+        "months": months,
+        "quarter_label": quarter_label,
+        "chroma": dict(chroma or {}),
+        "printers": {key: list(value) for key, value in (printers or {}).items()},
+        "items": list(items or []),
+        "buckets": buckets,
+    }
+
+
 def render_consumables_request(
     question: str,
     *,
@@ -313,14 +356,16 @@ def render_consumables_request(
     park_text: str,
     today: date | None = None,
     with_file: bool = True,
+    figures: dict[str, Any] | None = None,
 ) -> str:
-    """Build the request from tool text. Numbers are recomputed here, not by the model."""
-    figures = consumable_figures(
-        question,
-        printers_text=printers_text,
-        warehouse_text=warehouse_text,
-        today=today,
-    )
+    """Build the request from a figures dict. Text is only a fallback for a text-only stub."""
+    if figures is None:
+        figures = consumable_figures(
+            question,
+            printers_text=printers_text,
+            warehouse_text=warehouse_text,
+            today=today,
+        )
     label = figures["label"]
     months = figures["months"]
     quarter_label = figures["quarter_label"]
@@ -435,17 +480,22 @@ async def _run_tool(
     documents: list[WikiRagDocument],
     question: str,
     include_corax: bool,
+    allow_writes: bool = False,
 ) -> tuple[str, list[Any]]:
     from app.wikirag_agent import execute_wikirag_tool
 
-    return await execute_wikirag_tool(
+    from app.wikirag_tools import take_tool_data
+
+    text, sources = await execute_wikirag_tool(
         name,
         args,
         db=db,
         documents=documents,
         question=question,
         include_corax=include_corax,
+        allow_writes=allow_writes,
     )
+    return text, sources, take_tool_data()
 
 
 async def _beat() -> None:
@@ -471,6 +521,7 @@ class _ToolRun:
         self.sources = list(sources or [])
         self.ok = ok
         self.error_type = ""
+        self.data: dict[str, Any] = {}
 
 
 async def _one_tool(
@@ -486,6 +537,7 @@ async def _one_tool(
     include_corax: bool,
     iteration: int,
     with_plan: bool = True,
+    allow_writes: bool = False,
 ) -> _ToolRun:
     events: list[tuple[str, dict[str, Any] | None]] = []
     if with_plan:
@@ -497,17 +549,23 @@ async def _one_tool(
     events.append(("step", _snap(tool)))
     events.append(("progress", {"stage": "tool", "label": title, "tool": name}))
     sources: list[Any] = []
+    data: dict[str, Any] = {}
     ok = True
     error_type = ""
     try:
-        facts, sources = await _run_tool(
+        packed = await _run_tool(
             name,
             args,
             db=db,
             documents=documents,
             question=question,
             include_corax=include_corax,
+            allow_writes=allow_writes,
         )
+        if isinstance(packed, tuple) and len(packed) >= 3:
+            facts, sources, data = packed[0], packed[1], packed[2] or {}
+        else:
+            facts, sources = packed
         tool["status"] = "done"
         tool["detail"] = f"{detail} · {len(facts)} симв."
     except Exception as exc:
@@ -528,6 +586,7 @@ async def _one_tool(
     events.append(("step", _snap(obs)))
     run = _ToolRun(facts, events, sources, ok=ok)
     run.error_type = error_type
+    run.data = dict(data or {})
     return run
 
 
@@ -562,6 +621,7 @@ def _done(
     acceptance: dict[str, Any] | None = None,
     sources: list[dict[str, Any]] | None = None,
     file: dict[str, str] | None = None,
+    draft: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     goal_payload = goal or {"text": steps.rows[0]["title"] if steps.rows else "", "focus": focus}
     acceptance_payload = acceptance or {
@@ -582,6 +642,12 @@ def _done(
         "complete": bool(acceptance_payload.get("passed")),
         "trace": [dict(row) for row in steps.rows],
         "file": file,
+        "draft": draft,
+        "session": {
+            "last_ticket_id": (goal or {}).get("ticket_id") or "",
+            "last_hostname": (goal or {}).get("hostname") or "",
+            "last_playbook": (goal or {}).get("playbook") or focus,
+        },
     }
 
 
@@ -726,16 +792,24 @@ def build_execute_goal(question: str) -> ExecuteGoal:
             playbook="consumables",
             question=q,
         )
+    card = re.search(r"^Компьютер:\s*(\S+)", q, re.MULTILINE)
     return ExecuteGoal(
         ticket_id="",
-        hostname="",
+        hostname=card.group(1) if card else "",
         intent=_INTENT_PARK,
         playbook="park",
         question=q,
     )
 
 
-def resolve_execute_question(question: str, history: list[dict[str, str]] | None) -> str:
+_CARD_RE = re.compile(r"карточк|его пк|этот пк|покажи его", re.IGNORECASE)
+
+
+def resolve_execute_question(
+    question: str,
+    history: list[dict[str, str]] | None,
+    agent_state: dict[str, Any] | None = None,
+) -> str:
     """Stitch a short follow-up to the previous task. A new question stays on its own."""
     from app.wikirag_lm import retrieval_question
 
@@ -759,12 +833,15 @@ def resolve_execute_question(question: str, history: list[dict[str, str]] | None
         and not re.search(r"#\s*\d+", q)
     ):
         return f"{prior}\n{q}"[:12000]
+    host = str((agent_state or {}).get("last_hostname") or "").strip()
+    if host and _CARD_RE.search(q) and "Компьютер:" not in q and not is_ticket_delegate(q):
+        return f"Компьютер: {host}\n{q}"[:12000]
     return q
 
 
 def _filter_label(args: dict[str, Any]) -> str:
     parts: list[str] = []
-    for key in ("scope", "toner_lt", "query", "hostnames", "quarter_start", "quarter_end"):
+    for key in ("scope", "toner_lt", "query", "hostnames", "quarter_start", "quarter_end", "ticket_id"):
         value = args.get(key)
         if value in (None, "", []):
             continue
@@ -777,6 +854,8 @@ def _filter_label(args: dict[str, Any]) -> str:
 
 
 def _facts_useful(tool: str, facts: str) -> bool:
+    if "Чужие номера не показаны" in (facts or ""):
+        return False
     _summary, useful = _obs_summary(tool, facts)
     return useful
 
@@ -793,14 +872,37 @@ def build_acceptance(goal: ExecuteGoal, runs: list[tuple[str, str, str, bool, st
         passed = any(name in useful for name in ("search_printers", "search_warehouse"))
         predicate = "execute.consumables.ready"
     elif goal.intent == _INTENT_ORDER:
-        passed = bool(goal.ticket_id) and any(name in useful for name in ("search_printers", "search_warehouse"))
+        read = "get_ticket" in useful or "search_tickets" in useful
+        passed = bool(goal.ticket_id) and read and any(name in useful for name in ("search_printers", "search_warehouse"))
         predicate = "execute.ticket.ready"
     elif goal.playbook == "ticket":
-        passed = "search_tickets" in useful
+        passed = "get_ticket" in useful or "search_tickets" in useful
         predicate = "execute.ticket.ready"
     else:
         passed = bool(useful)
         predicate = "execute.park.ready"
+    low = (goal.question or "").lower()
+    wants_all = any(token in low for token in ("всех", "перечисли", "полный список", "весь список"))
+    truncated = any(re.search(r"ещё\s+\d+", facts or "") for _t, _tool, facts, _ok, _f in runs)
+    blocked_reason = ""
+    if goal.playbook == "park" and wants_all and truncated:
+        passed = False
+        shown_n = 0
+        extra_n = 0
+        for _t, _tool, facts, _ok, _f in runs:
+            shown_m = re.search(r"Показано:\s*(\d+)", facts or "")
+            extra_m = re.search(r"ещё\s+(\d+)", facts or "")
+            if shown_m:
+                shown_n = int(shown_m.group(1))
+            if extra_m:
+                extra_n = int(extra_m.group(1))
+        blocked_reason = (
+            f"выборка обрезана: показано {shown_n} из {shown_n + extra_n}"
+            if shown_n or extra_n
+            else "выборка обрезана"
+        )
+    if goal.playbook == "park" and not useful:
+        blocked_reason = blocked_reason or "в парке нет строк"
     return {
         "predicate_id": predicate,
         "passed": passed,
@@ -814,6 +916,8 @@ def build_acceptance(goal: ExecuteGoal, runs: list[tuple[str, str, str, bool, st
             "missing": missing,
             "prohibitions": list(goal.prohibitions),
             "kind": "park_lookup" if goal.playbook == "park" else goal.playbook,
+            "blocked_reason": blocked_reason,
+            "exact": not any("не точное попадание" in (facts or "") or "Чужие номера не показаны" in (facts or "") for _t, _tool, facts, _ok, _f in runs),
         },
     }
 
@@ -830,6 +934,10 @@ def render_gap(question: str, acceptance: dict[str, Any]) -> str:
         f"По вопросу «{(question or '').strip()[:160]}» в парке нет строк, на которых можно закончить задачу."
     )
     lines.append("")
+    reason = str(evidence.get("blocked_reason") or "").strip()
+    if reason:
+        lines.append(f"Не сошлось: {reason}.")
+        lines.append("")
     if missing:
         for item in missing:
             lines.append(f"- {item.get('tool')}: пусто ({item.get('filter') or 'без фильтра'})")
@@ -855,57 +963,191 @@ def _open_plans(
     return opened
 
 
-def render_ticket_delegate(
+STATUS_TRANSITIONS: tuple[dict[str, str], ...] = (
+    {"from": "open", "to": "in_progress", "actor": "operator"},
+    {"from": "in_progress", "to": "done", "actor": "operator"},
+)
+
+
+def _status_code(raw: str) -> str:
+    low = (raw or "").strip().lower()
+    if any(k in low for k in ("in_progress", "в работе", "принят")):
+        return "in_progress"
+    if any(k in low for k in ("done", "выполн", "закрыт", "решен", "решён")):
+        return "done"
+    if "отмен" in low or "cancel" in low:
+        return "cancelled"
+    return "open"
+
+
+def _token(facts: str, key: str) -> str:
+    match = re.search(rf"(?:^|[\s|]){re.escape(key)}=([^\s|]+)", facts or "")
+    if not match:
+        return ""
+    value = match.group(1).strip()
+    if value.lower() in _EMPTY_FIELD or value in {"н/д"}:
+        return ""
+    return value
+
+
+def _work_step(text: str, *, check: dict[str, str] | None = None, manual: bool = False) -> dict[str, Any]:
+    if check is None and not manual:
+        manual = True
+    return {"text": text, "check": check, "manual": manual if check is None else False}
+
+
+def _computer_step(host: str, facts: str) -> dict[str, Any] | None:
+    if not host:
+        return None
+    hostname = _token(facts, "hostname")
+    if not hostname:
+        return _work_step(
+            "компьютер в снимке не найден",
+            check={"tool": "get_computer", "expect": "карточка"},
+        )
+    bits = [f"Компьютер {hostname}"]
+    os_name = _token(facts, "os")
+    ram = _token(facts, "ram_gb") or _token(facts, "ram")
+    user = _token(facts, "user")
+    if os_name:
+        bits.append(f"ОС {os_name}")
+    if ram:
+        bits.append(f"RAM {ram}")
+    if user:
+        bits.append(f"пользователь {user}")
+    return _work_step(", ".join(bits) + ".", check={"tool": "get_computer", "expect": f"hostname={hostname}"})
+
+
+def _printer_step(facts: str) -> dict[str, Any]:
+    if not facts or "не найден" in facts or (facts or "").strip().endswith("(пусто)"):
+        return _work_step("принтер в снимке не найден", check={"tool": "search_printers", "expect": "принтер"})
+    toner = re.search(r"toner=(\d+)\s*%", facts)
+    name = re.search(r"name=([^|\n]+)", facts)
+    if not toner:
+        return _work_step("принтер в снимке не найден", check={"tool": "search_printers", "expect": "toner"})
+    label = name.group(1).strip() if name else "принтер"
+    pct = toner.group(1)
+    return _work_step(
+        f"Тонер {label}: {pct}%.",
+        check={"tool": "search_printers", "expect": f"toner={pct}%"},
+    )
+
+
+def _due_phrase(facts: str) -> str:
+    match = re.search(r"due_at=(\S*)", facts or "")
+    if match and match.group(1).strip():
+        return f"Срок в снимке: {match.group(1).strip()}."
+    return "срока в снимке нет"
+
+
+def _assignee_phrase(facts: str) -> str:
+    match = re.search(r"assignees=([^\n]*)", facts or "")
+    names = match.group(1).strip() if match else ""
+    if not names:
+        return "Ответственного в снимке нет."
+    return f"Ответственный: {names}."
+
+
+def resolution_hash(payload: dict[str, Any]) -> str:
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def build_resolution_draft(
     fields: dict[str, str],
     *,
-    tickets_text: str,
+    ticket_text: str,
     computer_text: str,
-    wiki_text: str,
-    include_corax: bool,
-) -> str:
-    """Proposal only. The operator closes the ticket. No raw tool dump."""
-    del tickets_text, computer_text, wiki_text
+    printer_text: str,
+    print_ticket: bool,
+) -> dict[str, Any]:
+    """A proposal. operator_must_confirm stays true. Status is not part of the draft."""
     number = (fields.get("Номер") or "").strip() or "без номера"
     title = (fields.get("Заголовок") or "").strip() or "заявка"
+    host = (fields.get("Компьютер") or "").strip()
+    if host.lower() in _EMPTY_FIELD:
+        host = ""
+    steps: list[dict[str, Any]] = [
+        _work_step(
+            f"Держите заявку {number} «{title}» открытой, пока оператор не закончит работу.",
+            manual=True,
+        )
+    ]
+    computer = _computer_step(host, computer_text)
+    if computer is not None:
+        steps.append(computer)
+    if print_ticket:
+        steps.append(_printer_step(printer_text))
+    steps.append(
+        _work_step("Закрытие заявки делает оператор. Агент заявку не закрывает и не создаёт.", manual=True)
+    )
+    code = _status_code(fields.get("Статус") or "")
+    nxt = next((row["to"] for row in STATUS_TRANSITIONS if row["from"] == code), "")
+    proposed = {"from": code, "to": nxt, "actor": "operator"} if nxt else None
+    missing = ["подтверждение оператора"] if nxt else ["перехода из этого статуса нет"]
+    evidence = [
+        {"tool": "get_ticket", "quote": (ticket_text or "").strip()[:180], "id": number},
+    ]
+    if computer_text:
+        evidence.append({"tool": "get_computer", "quote": computer_text.strip()[:180], "id": host or number})
+    if print_ticket:
+        evidence.append({"tool": "search_printers", "quote": (printer_text or "").strip()[:180], "id": number})
+    form_fields = {
+        name: (fields.get(name) or "").strip()
+        for name in ("Номер", "Заголовок", "Статус", "Категория", "Компьютер", "Место")
+    }
+    digest_body = {
+        "ticket_id": number,
+        "fields": form_fields,
+        "steps": steps,
+        "evidence": evidence,
+        "proposed_transition": proposed,
+        "missing_confirmations": missing,
+    }
+    return {
+        "summary": f"Заявку {number} не закрываю. Статус не меняю.",
+        "steps": steps,
+        "evidence": evidence,
+        "operator_must_confirm": True,
+        "proposed_transition": proposed,
+        "missing_confirmations": missing,
+        "ticket_id": number,
+        "draft_hash": resolution_hash(digest_body),
+        "due": _due_phrase(ticket_text),
+        "assignees": _assignee_phrase(ticket_text),
+        "fields": form_fields,
+    }
+
+
+def format_resolution_draft(draft: dict[str, Any]) -> str:
+    number = draft.get("ticket_id") or "без номера"
     lines = [
         "## Решение",
         "",
         f"Заявку {number} не закрываю. Ниже порядок работ. Статус меняет оператор, когда работа сделана.",
+        f"draft_hash: {draft.get('draft_hash')}",
         "",
         "## Что сделать",
         "",
     ]
-    steps = [
-        f"Откройте заявку {number} «{title}» и держите её открытой до конца работы.",
-    ]
-    description = (fields.get("Описание") or "").strip()
-    if description.lower() not in _EMPTY_FIELD:
-        steps.append(f"Держитесь текста заявки: {description}")
-    host = (fields.get("Компьютер") or "").strip()
-    if host.lower() not in _EMPTY_FIELD:
-        steps.append(f"Компьютер в заявке — {host}. Сначала проверьте его, потом расходники и замену железа.")
-    place = (fields.get("Место") or "").strip()
-    if place.lower() not in _EMPTY_FIELD:
-        steps.append(f"Место работы: {place}.")
-    subject = f"{title} {description}".lower()
-    if any(word in subject for word in ("принтер", "тонер", "картридж", "печат")):
-        steps.append("Смотрите принтер и его картриджи. Раздел склада «прочее» к этой заявке не относится.")
-        steps.append("Проверьте питание, очередь печати и тонер. Когда печать восстановлена, закройте заявку сами.")
+    for index, step in enumerate(draft.get("steps") or [], start=1):
+        if step.get("manual"):
+            mark = "ручной"
+        else:
+            check = step.get("check") or {}
+            mark = f"проверка {check.get('tool')}: {check.get('expect')}"
+        lines.append(f"{index}. {step.get('text')} ({mark})")
+    proposed = draft.get("proposed_transition") or None
+    lines.extend(["", "## Снимок", "", str(draft.get("due") or "срока в снимке нет"), str(draft.get("assignees") or "")])
+    if proposed:
+        lines.append(
+            f"Предлагаемый переход: {proposed.get('from')} → {proposed.get('to')}. Его делает оператор."
+        )
     else:
-        steps.append("Сделайте работу по тексту заявки. Когда она выполнена, закройте заявку сами.")
-    owners = (fields.get("Ответственные") or "").strip()
-    if owners.lower() not in _EMPTY_FIELD:
-        steps.append(f"Ответственные за исполнение: {owners}.")
-    if not include_corax:
-        steps.append("Живые данные CORAX в этом чате выключены, поэтому парк по заявке не читал.")
-    for index, step in enumerate(steps, start=1):
-        lines.append(f"{index}. {step}")
-    lines.extend(["", "## Заявка", ""])
-    for name in _DELEGATE_FIELDS:
-        value = (fields.get(name) or "").strip()
-        if value.lower() in _EMPTY_FIELD:
-            continue
-        lines.append(f"- {name}: {value}")
+        lines.append("Предлагаемого перехода нет. Статус не меняю.")
+    missing = draft.get("missing_confirmations") or []
+    if missing:
+        lines.append("Не хватает подтверждений: " + ", ".join(str(item) for item in missing) + ".")
     lines.extend(
         [
             "",
@@ -919,6 +1161,31 @@ def render_ticket_delegate(
     return "\n".join(lines).strip()
 
 
+def render_ticket_delegate(
+    fields: dict[str, str],
+    *,
+    tickets_text: str,
+    computer_text: str,
+    wiki_text: str,
+    include_corax: bool,
+    printer_text: str = "",
+    print_ticket: bool = False,
+) -> str:
+    """Proposal only. The operator closes the ticket."""
+    del wiki_text
+    if not include_corax:
+        computer_text = ""
+        printer_text = ""
+    draft = build_resolution_draft(
+        fields,
+        ticket_text=tickets_text,
+        computer_text=computer_text,
+        printer_text=printer_text,
+        print_ticket=print_ticket,
+    )
+    return format_resolution_draft(draft)
+
+
 
 def park_steps(question: str) -> list[tuple[str, str, dict[str, Any]]]:
     """Tools for one question. Park only: no wiki and no public web."""
@@ -926,6 +1193,9 @@ def park_steps(question: str) -> list[tuple[str, str, dict[str, Any]]]:
 
     q = (question or "").strip()
     low = q.lower()
+    card = re.search(r"^Компьютер:\s*(\S+)", q, re.MULTILINE)
+    if card and "карточ" in low:
+        return [("Открываю карточку компьютера", "get_computer", {"hostnames": [card.group(1)]})]
     focus = classify_wikirag_question(q)
     if focus == "printers":
         if any(k in low for k in ("без тонер", "пуст", "закончил")):
@@ -1068,6 +1338,8 @@ class Action:
         args: dict[str, Any] | None = None,
         question: str = "",
         note: str = "",
+        skip: str = "",
+        hold: bool = False,
     ) -> None:
         self.title = title
         self.detail = detail
@@ -1075,6 +1347,8 @@ class Action:
         self.args = dict(args or {})
         self.question = question
         self.note = note
+        self.skip = skip
+        self.hold = hold
 
 
 class Playbook:
@@ -1143,13 +1417,25 @@ def _wiki_query(fields: dict[str, str], fallback: str) -> str:
     return (" ".join(parts) or fallback)[:300]
 
 
-def plan_for(goal: ExecuteGoal, today: date) -> list[Action]:
+def _is_print_ticket(fields: dict[str, str], question: str) -> bool:
+    blob = " ".join((fields.get(key) or "") for key in ("Категория", "Заголовок", "Описание", "Место"))
+    low = f"{blob}\n{question}".lower()
+    return any(key in low for key in ("принтер", "печат", "тонер", "картридж", "мфу"))
+
+
+def _place_name(fields: dict[str, str]) -> str:
+    place = (fields.get("Место") or "").strip()
+    if place.lower() in _EMPTY_FIELD:
+        return ""
+    return place
+
+
+def plan_for(goal: ExecuteGoal, today: date, *, allow_writes: bool = False) -> list[Action]:
     q = goal.question
     if goal.playbook == "consumables":
         label, months, anchor = horizon_for(q, today)
         q_start, q_end, quarter_label = previous_quarter(anchor)
         return [
-            Action("Читаю парк CORAX целиком", "query_corax", tool="query_corax", args={"query": q, "scope": "park"}, question=q),
             Action(
                 "Делю принтеры на цветные и чёрно-белые",
                 "search_printers",
@@ -1182,10 +1468,22 @@ def plan_for(goal: ExecuteGoal, today: date) -> list[Action]:
     host = delegate_hostname(fields)
     subject = _ticket_subject(fields, q)
     brief = "; ".join(f"{name}: {fields[name]}" for name in ("Номер", "Заголовок", "Статус") if fields.get(name))
-    actions = [
-        Action("Читаю текст заявки", "поля формы", note=brief[:360]),
-        Action("Ищу эту заявку в CORAX", "search_tickets", tool="search_tickets", args={"query": subject}, question=subject),
-    ]
+    number = re.sub(r"\D", "", goal.ticket_id or "")
+    actions = [Action("Читаю текст заявки", "поля формы", note=brief[:360])]
+    if number:
+        actions.append(
+            Action(
+                "Читаю заявку по номеру",
+                "get_ticket",
+                tool="get_ticket",
+                args={"ticket_id": number},
+                question=number,
+            )
+        )
+    else:
+        actions.append(
+            Action("Читаю заявку по номеру", "номера нет", skip="номера нет, заявку не создаю")
+        )
     if host:
         actions.append(
             Action(
@@ -1231,6 +1529,25 @@ def plan_for(goal: ExecuteGoal, today: date) -> list[Action]:
                 ),
             ]
         )
+    elif _is_print_ticket(fields, q):
+        actions.append(
+            Action(
+                "Смотрю принтер заявки",
+                "search_printers",
+                tool="search_printers",
+                args={
+                    "query": subject,
+                    "name": _place_name(fields),
+                    "require_match": True,
+                    "limit": 8,
+                },
+                question=subject,
+            )
+        )
+        actions.append(Action("Склад для этой заявки не читаю", "не заказ картриджей", skip="не заказ картриджей"))
+    else:
+        actions.append(Action("Принтеры этой заявки не читаю", "в заявке нет печати", skip="в заявке нет печати"))
+        actions.append(Action("Склад этой заявки не читаю", "в заявке нет печати", skip="в заявке нет печати"))
     actions.append(
         Action(
             "Сверяю регламент в WikiRAG",
@@ -1240,6 +1557,23 @@ def plan_for(goal: ExecuteGoal, today: date) -> list[Action]:
             question=_wiki_query(fields, subject),
         )
     )
+    if allow_writes:
+        actions.append(
+            Action(
+                "Записать заметку в заявку",
+                "append_ticket_note",
+                hold=True,
+                args={"ticket_id": goal.ticket_id},
+            )
+        )
+    else:
+        actions.append(
+            Action(
+                "Записать заметку в заявку",
+                "запись выключена",
+                skip="запись выключена оператором, статус не меняю",
+            )
+        )
     actions.append(Action("Перепроверяю себя: только парк, заявку не закрываю", "перепроверка"))
     return actions
 
@@ -1280,8 +1614,9 @@ def _regulation_block(run: _ToolRun | None) -> str:
             excerpt = str(src.get("excerpt") or "")
         else:
             continue
+        chunk = src.get("chunk_index") if isinstance(src, dict) else getattr(src, "chunk_index", None)
         if filename:
-            names.append(filename)
+            names.append(f"{filename} · чанк {chunk}" if chunk is not None else filename)
         if excerpt.strip():
             excerpts.append(excerpt.strip())
     useful = _facts_useful("search_wiki", run.facts)
@@ -1300,50 +1635,97 @@ def _regulation_block(run: _ToolRun | None) -> str:
     return "\n".join(lines).strip()
 
 
+def _ticket_resolution(goal: ExecuteGoal, ran: dict[str, _ToolRun]) -> dict[str, Any]:
+    fields = parse_delegate(goal.question)
+    ticket_text = ""
+    if ran.get("get_ticket"):
+        ticket_text = ran["get_ticket"].facts
+    elif ran.get("search_tickets"):
+        ticket_text = ran["search_tickets"].facts
+    return build_resolution_draft(
+        fields,
+        ticket_text=ticket_text,
+        computer_text=ran["get_computer"].facts if ran.get("get_computer") else "",
+        printer_text=ran["search_printers"].facts if ran.get("search_printers") else "",
+        print_ticket=goal.intent == _INTENT_ORDER or _is_print_ticket(fields, goal.question),
+    )
+
+
+def _structured_figures(question: str, ran: dict[str, _ToolRun], today: date) -> dict[str, Any] | None:
+    warehouse = ran.get("search_warehouse")
+    printers = ran.get("search_printers")
+    data = warehouse.data if warehouse else {}
+    if data.get("kind") != "warehouse":
+        return None
+    printer_data = printers.data if printers else {}
+    return order_figures(
+        question,
+        today=today,
+        color_used=int(data.get("color_used") or 0),
+        color_stock=int(data.get("color_stock") or 0),
+        mono_used=int(data.get("mono_used") or 0),
+        mono_stock=int(data.get("mono_stock") or 0),
+        chroma=printer_data.get("chroma") if printer_data.get("kind") == "printers" else None,
+        printers=printer_data.get("printers") if printer_data.get("kind") == "printers" else None,
+    )
+
+
+def verify_draft_anchors(content: str, ran: dict[str, _ToolRun]) -> str:
+    """Hostnames in the draft must come from the computer card. An extra name fails the check."""
+    computer = ran.get("get_computer")
+    facts = computer.facts if computer else ""
+    for host in re.findall(r"Компьютер ([A-Za-z0-9._-]{2,})", content or ""):
+        host = host.strip(".")
+        if host and host not in (facts or ""):
+            return f"hostname {host} нет в карточке"
+    return ""
+
+
 def _render_success(
     goal: ExecuteGoal,
     ran: dict[str, _ToolRun],
     *,
     today: date,
     with_file: bool,
-) -> str:
+) -> tuple[str, dict[str, Any] | None]:
     if goal.playbook == "park":
         plan_titles = [action.title for action in plan_for(goal, today)]
         runs = [(title, name, ran[name].facts) for title, name, _args in park_steps(goal.question) if name in ran]
-        return render_park_answer(goal.question, plan_titles, runs)
+        return render_park_answer(goal.question, plan_titles, runs), None
     if goal.playbook == "consumables" or goal.intent == _INTENT_ORDER:
         body = render_consumables_request(
             goal.question,
-            printers_text=ran["search_printers"].facts,
-            warehouse_text=ran["search_warehouse"].facts,
+            printers_text=ran["search_printers"].facts if ran.get("search_printers") else "",
+            warehouse_text=ran["search_warehouse"].facts if ran.get("search_warehouse") else "",
             park_text=ran.get("query_corax").facts if ran.get("query_corax") else "",
             today=today,
             with_file=with_file,
+            figures=_structured_figures(goal.question, ran, today),
         )
+        resolution = None
         if goal.playbook == "ticket":
             number = goal.ticket_id or "без номера"
             fields = parse_delegate(goal.question)
             initiator = (fields.get("Инициатор") or "").strip()
             who = f" Инициатор: {initiator}." if initiator and initiator.lower() not in _EMPTY_FIELD else ""
-            body = f"Номер заявки: {number}.{who}\n\n{body}\n\n{_regulation_block(ran.get('search_wiki'))}"
-        return body
-    fields = parse_delegate(goal.question)
-    draft = render_ticket_delegate(
-        fields,
-        tickets_text=ran["search_tickets"].facts if ran.get("search_tickets") else "",
-        computer_text=ran["get_computer"].facts if ran.get("get_computer") else "",
-        wiki_text=ran["query_corax"].facts if ran.get("query_corax") else "",
-        include_corax=True,
-    )
+            resolution = _ticket_resolution(goal, ran)
+            body = (
+                f"Номер заявки: {number}.{who}\n\n{body}\n\n"
+                f"{format_resolution_draft(resolution)}\n\n{_regulation_block(ran.get('search_wiki'))}"
+            )
+        return body, resolution
+    resolution = _ticket_resolution(goal, ran)
+    draft = format_resolution_draft(resolution)
     seen = _evidence_lines(
         [
-            ("Заявка в CORAX", ran["search_tickets"].facts if ran.get("search_tickets") else ""),
+            ("Заявка в CORAX", ran["get_ticket"].facts if ran.get("get_ticket") else ""),
             ("Компьютер", ran["get_computer"].facts if ran.get("get_computer") else ""),
+            ("Принтер", ran["search_printers"].facts if ran.get("search_printers") else ""),
         ]
     )
     if seen:
         draft = f"{draft}\n\n## Что видно в CORAX\n\n{seen}"
-    return f"{draft}\n\n{_regulation_block(ran.get('search_wiki'))}"
+    return f"{draft}\n\n{_regulation_block(ran.get('search_wiki'))}", resolution
 
 
 def render_tool_error(acceptance: dict[str, Any], *, step_title: str, tool: str, error_type: str) -> str:
@@ -1382,6 +1764,58 @@ def _order_file(goal: ExecuteGoal, ran: dict[str, _ToolRun], today: date) -> dic
     return order_file_payload(figures)
 
 
+def _public_draft(resolution: dict[str, Any] | None, content: str) -> dict[str, Any]:
+    if resolution:
+        return {
+            "ticket_id": resolution.get("ticket_id"),
+            "summary": resolution.get("summary"),
+            "draft_hash": resolution.get("draft_hash"),
+            "steps": [
+                {
+                    "text": step.get("text"),
+                    "manual": bool(step.get("manual")),
+                    "check": step.get("check"),
+                }
+                for step in resolution.get("steps") or []
+            ],
+            "proposed_transition": resolution.get("proposed_transition"),
+            "missing_confirmations": list(resolution.get("missing_confirmations") or []),
+            "operator_must_confirm": True,
+        }
+    digest = hashlib.sha256((content or "").encode("utf-8")).hexdigest()[:16]
+    return {"draft_hash": digest, "operator_must_confirm": True, "steps": [], "summary": ""}
+
+
+async def _record_run(
+    db: AsyncSession,
+    *,
+    actor: str,
+    playbook: str,
+    tools: list[str],
+    passed: bool,
+    draft_hash: str,
+    as_of: str,
+) -> None:
+    row = AgentRun(
+        actor=(actor or "operator")[:64],
+        playbook=(playbook or "")[:32],
+        tools=",".join(tools)[:500],
+        acceptance_passed=bool(passed),
+        draft_hash=(draft_hash or "")[:64],
+        as_of=(as_of or "")[:64],
+    )
+    try:
+        added = db.add(row)
+        if hasattr(added, "__await__"):
+            await added
+        await db.commit()
+    except Exception:
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+
+
 async def _run_playbook(
     book: Playbook,
     goal: ExecuteGoal,
@@ -1391,8 +1825,10 @@ async def _run_playbook(
     include_corax: bool,
     model: str | None,
     today: date,
+    allow_writes: bool = False,
+    actor: str = "operator",
 ) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
-    actions = plan_for(goal, today)
+    actions = plan_for(goal, today, allow_writes=allow_writes)
     steps = _Steps()
     if goal.playbook == "consumables":
         label, _months, _anchor = horizon_for(goal.question, today)
@@ -1414,8 +1850,22 @@ async def _run_playbook(
     collected: list[Any] = []
     used: list[str] = []
     failed: tuple[str, str, str] | None = None
+    held: list[tuple[int, Action]] = []
+    seen_ahead: set[int] = set()
     for index, action in enumerate(actions):
+        if index in seen_ahead:
+            continue
         row = opened[index]
+        if action.skip and failed is None:
+            row["status"] = "skipped"
+            row["detail"] = action.skip
+            yield ("step", _snap(row))
+            continue
+        if action.hold and failed is None:
+            row["status"] = "running"
+            yield ("step", _snap(row))
+            held.append((index, action))
+            continue
         if failed is not None:
             row["status"] = "skipped"
             row["detail"] = "остановлено после ошибки предыдущего шага"
@@ -1437,32 +1887,93 @@ async def _run_playbook(
             row["status"] = "done"
             yield ("step", _snap(row))
             continue
-        row["status"] = "running"
-        yield ("step", _snap(row))
-        done = await _one_tool(
+        ticket_run = ran.get("get_ticket")
+        if (
+            action.tool in {"search_printers", "search_warehouse"}
+            and ticket_run is not None
+            and not _facts_useful("get_ticket", ticket_run.facts)
+        ):
+            row["status"] = "skipped"
+            row["detail"] = "заявка в снимке не найдена, склад и принтеры не читаю"
+            yield ("step", _snap(row))
+            continue
+        nxt = actions[index + 1] if index + 1 < len(actions) else None
+        paired = (
+            nxt is not None
+            and bool(nxt.tool)
+            and not nxt.skip
+            and {action.tool, nxt.tool} == {"search_printers", "search_warehouse"}
+        )
+        batch = [action, nxt] if paired else [action]
+        calls = [
+            _one_tool(
+                steps,
+                name=item.tool,
+                title=item.title,
+                detail=item.detail,
+                args=item.args,
+                db=db,
+                documents=documents,
+                question=item.question or goal.question,
+                include_corax=include_corax or item.tool == "search_wiki",
+                iteration=index + offset + 1,
+                with_plan=False,
+            )
+            for offset, item in enumerate(batch)
+        ]
+        if len(calls) == 2:
+            finished = list(await asyncio.gather(*calls))
+        else:
+            finished = [await calls[0]]
+        for offset, (item, done) in enumerate(zip(batch, finished)):
+            plan_row = opened[index + offset]
+            plan_row["status"] = "running"
+            yield ("step", _snap(plan_row))
+            for ev in done.events:
+                yield ev
+            used.append(item.tool)
+            ran[item.tool] = done
+            recorded.append((item.title, item.tool, done.facts, done.ok, _filter_label(item.args)))
+            collected.extend(done.sources)
+            plan_row["status"] = "done" if done.ok else "failed"
+            yield ("step", _snap(plan_row))
+            if not done.ok and failed is None:
+                failed = (item.title, item.tool, done.error_type or "Exception")
+        if paired:
+            seen_ahead.add(index + 1)
+        await _beat()
+
+    blocked_reason = ""
+    computer = ran.get("get_computer")
+    if (
+        failed is None
+        and goal.hostname
+        and computer is not None
+        and not _facts_useful("get_computer", computer.facts)
+        and "search_computers" not in used
+    ):
+        spare = await _one_tool(
             steps,
-            name=action.tool,
-            title=action.title,
-            detail=action.detail,
-            args=action.args,
+            name="search_computers",
+            title="Ищу карточку компьютера ещё раз",
+            detail=goal.hostname,
+            args={"query": goal.hostname, "limit": 5},
             db=db,
             documents=documents,
-            question=action.question or goal.question,
-            include_corax=include_corax or action.tool == "search_wiki",
-            iteration=index + 1,
-            with_plan=False,
+            question=goal.hostname,
+            include_corax=include_corax,
+            iteration=len(actions) + 1,
+            with_plan=True,
         )
-        for ev in done.events:
+        for ev in spare.events:
             yield ev
-        used.append(action.tool)
-        ran[action.tool] = done
-        recorded.append((action.title, action.tool, done.facts, done.ok, _filter_label(action.args)))
-        collected.extend(done.sources)
-        row["status"] = "done" if done.ok else "failed"
-        yield ("step", _snap(row))
-        if not done.ok:
-            failed = (action.title, action.tool, done.error_type or "Exception")
-        await _beat()
+        used.append("search_computers")
+        recorded.append(("Ищу карточку компьютера ещё раз", "search_computers", spare.facts, spare.ok, goal.hostname))
+        collected.extend(spare.sources)
+        if spare.ok and goal.hostname in (spare.facts or ""):
+            ran["get_computer"] = spare
+        else:
+            blocked_reason = "карточка компьютера не найдена"
 
     acceptance = build_acceptance(goal, recorded)
     acceptance["predicate_id"] = book.predicate_id
@@ -1470,16 +1981,65 @@ async def _run_playbook(
     if failed is not None:
         acceptance["passed"] = False
         acceptance["evidence"]["error"] = {"step": failed[0], "tool": failed[1], "type": failed[2]}
+    if blocked_reason:
+        acceptance["passed"] = False
+        acceptance["evidence"]["blocked_reason"] = blocked_reason
+    elif acceptance["evidence"].get("blocked_reason"):
+        blocked_reason = str(acceptance["evidence"]["blocked_reason"])
     with_file = output_preference(goal.question) != "summary" and failed is None and acceptance["passed"]
+    resolution: dict[str, Any] | None = None
     if failed is not None:
         draft = render_tool_error(acceptance, step_title=failed[0], tool=failed[1], error_type=failed[2])
         answer_title = "Не хватает данных"
     elif acceptance["passed"]:
-        draft = _render_success(goal, ran, today=today, with_file=with_file)
-        answer_title = book.success_title
+        draft, resolution = _render_success(goal, ran, today=today, with_file=with_file)
+        anchor = verify_draft_anchors(draft, ran)
+        if anchor:
+            acceptance["passed"] = False
+            acceptance["evidence"]["blocked_reason"] = anchor
+            resolution = None
+            with_file = False
+            draft = render_gap(goal.question, acceptance)
+            answer_title = "Не хватает данных"
+        else:
+            answer_title = book.success_title
     else:
         draft = render_gap(goal.question, acceptance)
         answer_title = "Не хватает данных"
+    if held and failed is None and allow_writes and acceptance["passed"]:
+        note_body = (resolution or {}).get("summary") or "Черновик. Статус не меняю."
+        for index, action in held:
+            row = opened[index]
+            done = await _one_tool(
+                steps,
+                name="append_ticket_note",
+                title=action.title,
+                detail=action.detail,
+                args={"ticket_id": goal.ticket_id, "body": note_body},
+                db=db,
+                documents=documents,
+                question=goal.ticket_id,
+                include_corax=include_corax,
+                iteration=index + 1,
+                with_plan=False,
+                allow_writes=True,
+            )
+            for ev in done.events:
+                yield ev
+            used.append("append_ticket_note")
+            row["status"] = "done" if done.ok else "failed"
+            yield ("step", _snap(row))
+            if not done.ok:
+                failed = (action.title, "append_ticket_note", done.error_type or "Exception")
+                acceptance["passed"] = False
+                acceptance["evidence"]["error"] = {"step": failed[0], "tool": failed[1], "type": failed[2]}
+                draft = render_tool_error(acceptance, step_title=failed[0], tool=failed[1], error_type=failed[2])
+                resolution = None
+                answer_title = "Не хватает данных"
+    if resolution is not None:
+        acceptance["evidence"]["steps"] = resolution["steps"]
+        acceptance["evidence"]["proposed_transition"] = resolution["proposed_transition"]
+        acceptance["evidence"]["operator_must_confirm"] = True
     critique = steps.add(
         "critique",
         "Сверка сошлась" if acceptance["passed"] else "Сверки не хватило",
@@ -1489,7 +2049,17 @@ async def _run_playbook(
     yield ("step", _snap(critique))
     ans = steps.add("answer", answer_title, status="done", iteration=len(actions))
     yield ("step", _snap(ans))
-    file_payload = _order_file(goal, ran, today) if with_file else None
+    file_payload = _order_file(goal, ran, today) if with_file and failed is None else None
+    public_draft = _public_draft(resolution, draft)
+    await _record_run(
+        db,
+        actor=actor,
+        playbook=book.id,
+        tools=used,
+        passed=bool(acceptance.get("passed")),
+        draft_hash=str(public_draft.get("draft_hash") or ""),
+        as_of=today.isoformat(),
+    )
     chunk = max(32, len(draft) // 28) if draft else 32
     for i in range(0, len(draft), chunk):
         yield ("delta", {"text": draft[i : i + chunk], "model": model})
@@ -1505,6 +2075,7 @@ async def _run_playbook(
             acceptance=acceptance,
             sources=_public_sources(collected),
             file=file_payload,
+            draft=public_draft,
         ),
     )
 
@@ -1521,10 +2092,13 @@ async def iter_execute_agent(
     response_mode: str = "fast",
     system_prompt: str | None = None,
     today: date | None = None,
+    allow_writes: bool = False,
+    actor: str = "operator",
+    agent_state: dict[str, Any] | None = None,
 ) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
     """Agent mode: one runner, the playbook registry picks the plan. No web and no model."""
     del base_url, response_mode, system_prompt
-    q = resolve_execute_question((question or "").strip(), history)
+    q = resolve_execute_question((question or "").strip(), history, agent_state)
     aim = build_execute_goal(q)
     book = PLAYBOOKS[aim.playbook]
     async for ev in _run_playbook(
@@ -1535,6 +2109,8 @@ async def iter_execute_agent(
         include_corax=include_corax,
         model=model,
         today=today or datetime.now().date(),
+        allow_writes=bool(allow_writes),
+        actor=actor,
     ):
         yield ev
 
@@ -1552,6 +2128,9 @@ async def collect_execute_agent(
     system_prompt: str | None = None,
     on_progress: ProgressCb | None = None,
     today: date | None = None,
+    allow_writes: bool = False,
+    actor: str = "operator",
+    agent_state: dict[str, Any] | None = None,
 ) -> Any:
     from app.wikirag_agent import AgentResult
 
@@ -1568,6 +2147,9 @@ async def collect_execute_agent(
         response_mode=response_mode,
         system_prompt=system_prompt,
         today=today,
+        allow_writes=allow_writes,
+        actor=actor,
+        agent_state=agent_state,
     ):
         if kind == "step" and on_progress and isinstance(payload, dict):
             maybe = on_progress(
@@ -1597,5 +2179,7 @@ async def collect_execute_agent(
             "acceptance": done.get("acceptance"),
             "complete": done.get("complete"),
             "file": done.get("file"),
+            "draft": done.get("draft"),
+            "session": done.get("session"),
         },
     )

@@ -7,6 +7,7 @@ import {
 import { measuredTokenRate, settledTokenRate } from './wikiragTokenRate'
 import { loadWikiRagLmSettings } from './wikiragLmSettings'
 import { randomId } from './randomId'
+import { loadAgentSession, rememberAgentSession, saveAgentDraft } from './agentDraftStore'
 
 export const WIKIRAG_CHATS_KEY = 'inventory-wikirag-chats-v1'
 const CHANGE_EVENT = 'wikirag-chats'
@@ -320,6 +321,7 @@ export function sendWikiRagChatMessage(opts: {
   emptyModelResponse: string
   errorFallback: string
   chatMode?: WikiRagChatMode
+  allowWrites?: boolean
 }): boolean {
   const { sessionId, message, fallbackTitle, emptyModelResponse, errorFallback } = opts
   const chatMode: WikiRagChatMode = opts.chatMode === 'agent' ? 'agent' : 'ask'
@@ -350,6 +352,8 @@ export function sendWikiRagChatMessage(opts: {
           include_corax: lm.includeCorax,
           response_mode: lm.responseMode,
           chat_mode: chatMode,
+          allow_writes: opts.allowWrites === true,
+          agent_state: chatMode === 'agent' ? loadAgentSession() : null,
         },
         {
           onMeta: (meta) => {
@@ -411,6 +415,23 @@ export function sendWikiRagChatMessage(opts: {
           },
           onDone: (res) => {
             receivedDone = true
+            rememberAgentSession(res.meta?.session)
+            const draft = res.meta?.draft
+            const passed = res.meta?.acceptance?.passed === true
+            if (passed && draft?.draft_hash) {
+              saveAgentDraft({ ...draft, passed: true })
+            } else if (res.meta?.acceptance && res.meta.acceptance.passed === false) {
+              const goal = res.meta.goal
+              const ticketId = goal && typeof goal === 'object' ? goal.ticket_id : draft?.ticket_id
+              const reason = res.meta.acceptance.evidence?.blocked_reason
+              if (ticketId) {
+                saveAgentDraft({
+                  ticket_id: ticketId,
+                  summary: reason ? `Не сошлось: ${reason}.` : 'Не сошлось. Решение в заявку не подставляю.',
+                  passed: false,
+                })
+              }
+            }
             patchSession(fallbackTitle, sessionId, (s) => {
               const turns = [...s.turns]
               const last = turns.length - 1
@@ -483,6 +504,7 @@ export function openWikiRagAgentJob(opts: {
   fallbackTitle: string
   emptyModelResponse: string
   errorFallback: string
+  allowWrites?: boolean
 }): void {
   const state = loadWikiRagChats(opts.fallbackTitle)
   const session = newWikiRagSession(opts.fallbackTitle)
@@ -499,5 +521,6 @@ export function openWikiRagAgentJob(opts: {
     emptyModelResponse: opts.emptyModelResponse,
     errorFallback: opts.errorFallback,
     chatMode: 'agent',
+    allowWrites: opts.allowWrites === true,
   })
 }

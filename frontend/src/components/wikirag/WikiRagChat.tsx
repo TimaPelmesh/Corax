@@ -609,6 +609,12 @@ export function WikiRagChat({
                         </div>
                       ) : null}
 
+                      {job && !streamingThis && turn.meta?.draft?.draft_hash ? (
+                        <p className="mt-2 text-[12px] text-[var(--color-fg-muted)]">
+                          {t('wikirag.chat.draftHash')}: {turn.meta.draft.draft_hash}
+                        </p>
+                      ) : null}
+
                       {offersFile ? (
                         <div className="wikirag-deliver">
                           <p className="wikirag-deliver-name">{attached?.name || 'corax-zayavka.md'}</p>

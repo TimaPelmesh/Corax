@@ -1226,6 +1226,14 @@ class WikiRagChatMessage(BaseModel):
     content: str = Field(max_length=12_000)
 
 
+class WikiRagAgentState(BaseModel):
+    """Three slots from the last agent run. Not a clipped transcript."""
+
+    last_ticket_id: str = ""
+    last_hostname: str = ""
+    last_playbook: str = ""
+
+
 class WikiRagChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     document_ids: list[int] | None = None
@@ -1235,6 +1243,8 @@ class WikiRagChatRequest(BaseModel):
     include_corax: bool = True
     response_mode: str = Field(default="detailed", pattern="^(fast|detailed)$")
     chat_mode: str = Field(default="ask", pattern="^(ask|agent)$")
+    allow_writes: bool = False
+    agent_state: WikiRagAgentState | None = None
 
 
 class WikiRagResearchRequest(BaseModel):

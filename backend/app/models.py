@@ -277,6 +277,32 @@ class FleetEvent(Base):
     summary: Mapped[str] = mapped_column(String(240))
 
 
+class ServiceRequestNote(Base):
+    """Operator-gated note. Never a status change and never a new ticket."""
+
+    __tablename__ = "service_request_notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("service_requests.id", ondelete="CASCADE"), index=True)
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AgentRun(Base):
+    """Journal of an agent pass. Tool names and the verdict only, no document bodies."""
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    actor: Mapped[str] = mapped_column(String(64), default="operator")
+    playbook: Mapped[str] = mapped_column(String(32), index=True)
+    tools: Mapped[str] = mapped_column(String(500), default="")
+    acceptance_passed: Mapped[bool] = mapped_column(Boolean, default=False)
+    draft_hash: Mapped[str] = mapped_column(String(64), default="")
+    as_of: Mapped[str] = mapped_column(String(64), default="")
+
+
 service_request_assignees = Table(
     "service_request_assignees",
     Base.metadata,
