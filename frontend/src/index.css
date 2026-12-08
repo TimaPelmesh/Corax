@@ -664,16 +664,11 @@ body {
 
 .wikirag-chat-scroll {
   scroll-behavior: auto;
-  overflow-anchor: auto;
+  overflow-anchor: none;
 }
 
 .wikirag-turn {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 148px;
-}
-
-.wikirag-suggestion {
-  animation: wikirag-msg-in 130ms var(--motion-snap) both;
+  overflow-anchor: none;
 }
 
 .wikirag-composer-dock {
@@ -2442,9 +2437,8 @@ body {
 }
 
 .wikirag-word-in {
-  display: inline-block;
-  vertical-align: baseline;
-  animation: wikirag-word-in 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  display: inline;
+  animation: none;
 }
 
 @keyframes wikirag-progress-pulse {

@@ -29,7 +29,6 @@ describe('WikiRagStreamAnswer', () => {
     })
     expect(view.container.textContent).toContain('два')
     expect(view.container.textContent).not.toContain('десять')
-    expect(view.container.querySelectorAll('.wikirag-word-in').length).toBeGreaterThan(0)
   })
 
   it('keeps revealing after the stream closes', () => {

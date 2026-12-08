@@ -1955,6 +1955,7 @@ export const ru = {
       traceReady: 'Готово',
       traceFail: 'Не вышло',
       traceMore: 'Подробнее',
+      traceCheck: 'Перепроверка',
       traceHide: 'Скрыть',
       deliverFile: 'Скачать файл',
       openRequest: 'Заявка открыта. Решение можно оставить сводкой здесь или забрать файлом.',

@@ -238,32 +238,8 @@ const headingClass: Record<1 | 2 | 3 | 4, string> = {
   4: 'text-[13px] font-medium text-[var(--color-fg)]',
 }
 
-/** One span per word. Stable keys so a word flashes in once and then stays put. */
-function renderWords(text: string, keyPrefix: string): ReactNode[] {
-  const parts = text.split(/(\s+)/)
-  let word = 0
-  const nodes: ReactNode[] = []
-  for (let i = 0; i < parts.length; i += 1) {
-    const part = parts[i]
-    if (!part) continue
-    if (/^\s+$/.test(part)) {
-      nodes.push(<Fragment key={`${keyPrefix}-s${i}`}>{part}</Fragment>)
-      continue
-    }
-    const idx = word
-    word += 1
-    nodes.push(
-      <span key={`${keyPrefix}-w${idx}`} className="wikirag-word-in">
-        {renderInline(part, `${keyPrefix}-w${idx}`)}
-      </span>,
-    )
-  }
-  return nodes
-}
-
-function renderStreamText(text: string, keyPrefix: string, animate: boolean): ReactNode {
-  if (!animate) return renderInline(text, keyPrefix)
-  return renderWords(text, keyPrefix)
+function renderStreamText(text: string, keyPrefix: string, _animate: boolean): ReactNode {
+  return renderInline(text, keyPrefix)
 }
 
 export function WikiRagMarkdown({
@@ -280,14 +256,14 @@ export function WikiRagMarkdown({
   const lastIdx = blocks.length - 1
 
   return (
-    <div className={`wikirag-md space-y-3 text-[13.5px] leading-[1.65] text-[var(--color-fg)] ${className}`}>
+    <div className={`wikirag-md space-y-4 text-[14px] leading-[1.7] text-[var(--color-fg)] ${className}`}>
       {blocks.map((b, idx) => {
         const tail = streaming && idx === lastIdx
         const caret = tail ? <span className="wikirag-caret" aria-hidden /> : null
         if (b.type === 'heading') {
           const Tag = (`h${b.level}` as 'h1' | 'h2' | 'h3' | 'h4')
           return (
-            <Tag key={idx} className={`${headingClass[b.level]} ${idx > 0 ? 'mt-1' : ''}`}>
+            <Tag key={idx} className={`${headingClass[b.level]} ${idx > 0 ? 'pt-1' : ''}`}>
               {renderStreamText(b.text, `h${idx}`, tail)}
               {caret}
             </Tag>
@@ -299,11 +275,11 @@ export function WikiRagMarkdown({
         if (b.type === 'ul') {
           const lastItem = b.items.length - 1
           return (
-            <ul key={idx} className="m-0 list-none space-y-1.5 p-0">
+            <ul key={idx} className="m-0 list-disc space-y-1.5 pl-5 marker:text-[var(--color-fg-subtle)]">
               {b.items.map((item, j) => (
                 <li
                   key={j}
-                  className="rounded-xl border border-[var(--color-border)]/60 bg-[var(--color-bg-muted)]/55 px-3 py-1.5 text-[13px] leading-relaxed"
+                  className="pl-0.5 text-[14px] leading-relaxed"
                 >
                   {renderStreamText(item, `ul${idx}-${j}`, tail && j === lastItem)}
                   {tail && j === lastItem ? caret : null}
@@ -326,19 +302,14 @@ export function WikiRagMarkdown({
         if (b.type === 'ol') {
           const lastItem = b.items.length - 1
           return (
-            <ol key={idx} className="m-0 list-none space-y-1.5 p-0">
+            <ol key={idx} className="m-0 list-decimal space-y-2 pl-5 marker:font-semibold marker:text-[var(--color-fg-muted)]">
               {b.items.map((item, j) => (
                 <li
                   key={j}
-                  className="flex gap-2.5 rounded-xl border border-[var(--color-border)]/60 bg-[var(--color-bg-muted)]/55 px-3 py-1.5 text-[13px] leading-relaxed"
+                  className="pl-1 text-[14px] leading-relaxed"
                 >
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary-muted)] text-[10px] font-bold tabular-nums text-[var(--color-primary)]">
-                    {j + 1}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    {renderStreamText(item, `ol${idx}-${j}`, tail && j === lastItem)}
-                    {tail && j === lastItem ? caret : null}
-                  </span>
+                  {renderStreamText(item, `ol${idx}-${j}`, tail && j === lastItem)}
+                  {tail && j === lastItem ? caret : null}
                 </li>
               ))}
             </ol>

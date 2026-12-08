@@ -198,9 +198,21 @@ export function WikiRagChat({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [sourcesFor])
 
+  const pinScroll = useRef(true)
+
   useEffect(() => {
+    pinScroll.current = true
+  }, [activeId])
+
+  function onChatScroll() {
     const el = scrollRef.current
     if (!el) return
+    pinScroll.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72
+  }
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || !pinScroll.current) return
     el.scrollTop = el.scrollHeight
   }, [turns, sending, activeId])
 
@@ -450,6 +462,7 @@ export function WikiRagChat({
 
       <div
         ref={scrollRef}
+        onScroll={onChatScroll}
         className="wikirag-chat-scroll min-h-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-6 [scrollbar-gutter:stable]"
       >
         <div className="mx-auto w-full max-w-3xl space-y-5">
@@ -474,7 +487,7 @@ export function WikiRagChat({
                 <button
                   key={hint}
                   type="button"
-                  className={`wikirag-suggestion rounded-2xl border border-[var(--color-border)]/80 bg-[var(--color-surface)] px-3.5 py-3 text-left text-[12.5px] leading-snug text-[var(--color-fg-muted)] shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--color-primary)]/35 hover:text-[var(--color-fg)] hover:shadow-md ${
+                  className={`wikirag-suggestion rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-3 text-left text-[13px] leading-relaxed text-[var(--color-fg-muted)] transition-colors hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)] ${
                     chatMode === 'agent' && index === 0 ? 'sm:col-span-2' : ''
                   }`}
                   onClick={() => setInput(hint)}

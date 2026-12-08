@@ -1956,6 +1956,7 @@ export const en: MessageTree = {
       traceReady: 'Done',
       traceFail: 'Failed',
       traceMore: 'Details',
+      traceCheck: 'Self-check',
       traceHide: 'Hide',
       deliverFile: 'Download file',
       openRequest: 'The request stays open. Keep the summary here or download the file.',

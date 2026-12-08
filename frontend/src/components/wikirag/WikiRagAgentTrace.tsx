@@ -117,6 +117,27 @@ export function WikiRagAgentTrace({
           </ol>
         </section>
       ) : null}
+
+      {steps.some((step) => step.kind === 'critique') ? (
+        <section className="wikirag-trace-block" aria-label={t('wikirag.chat.traceCheck')}>
+          <h3>{t('wikirag.chat.traceCheck')}</h3>
+          <ol>
+            {steps
+              .filter((step) => step.kind === 'critique')
+              .map((step, index) => (
+                <li key={`check-${step.id}`}>
+                  <span className="wikirag-step-num wikirag-step-num--done">{index + 1}</span>
+                  <span>
+                    {step.title}
+                    {step.detail ? (
+                      <span className="mt-0.5 block text-[12px] leading-snug text-[var(--color-fg-muted)]">{step.detail}</span>
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+          </ol>
+        </section>
+      ) : null}
     </div>
   )
 }

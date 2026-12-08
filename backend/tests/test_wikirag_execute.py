@@ -147,44 +147,29 @@ async def test_consumables_agent_does_not_call_the_model():
 
 
 @pytest.mark.asyncio
-async def test_generic_agent_reads_tools_and_park_then_goal_loop():
-    async def fake_tool(name, args, **kwargs):
-        assert name == "query_corax"
-        assert args.get("scope") == "park"
-        return "### tool:query_corax\n- ПК: 3", []
+async def test_generic_agent_plans_then_reads_only_the_park():
+    seen: list[str] = []
 
-    async def fake_goal(**kwargs):
-        yield (
-            "done",
-            {
-                "content": "В парке три ПК.",
-                "model": "m",
-                "tools_used": ["search_computers"],
-                "sources": [],
-                "rounds": 1,
-                "path": "goal",
-                "focus": "os_hardware",
-                "goal": {},
-                "trace": [
-                    {
-                        "id": "s1",
-                        "kind": "goal",
-                        "title": "ПК",
-                        "detail": "",
-                        "status": "done",
-                        "iteration": 0,
-                    }
-                ],
-            },
-        )
+    async def fake_tool(name, args, **kwargs):
+        seen.append(name)
+        assert name != "search_wiki"
+        if name == "query_corax":
+            assert args.get("scope") == "park"
+            return "### tool:query_corax\n- ПК: 3", []
+        if name == "search_computers":
+            return "### tool:search_computers\n- PC-1 Windows 10", []
+        raise AssertionError(name)
 
     async def no_sleep(*_a, **_k):
         return None
 
+    def boom(*_a, **_k):
+        raise AssertionError("model must not be called")
+
     with (
         patch("app.wikirag_execute._run_tool", new=fake_tool),
         patch("app.wikirag_execute.asyncio.sleep", new=no_sleep),
-        patch("app.wikirag_goal._iter_goal_live", new=fake_goal),
+        patch("app.wikirag_goal.lm_studio_chat_raw", new=boom),
     ):
         result = await collect_execute_agent(
             db=AsyncMock(),
@@ -192,12 +177,15 @@ async def test_generic_agent_reads_tools_and_park_then_goal_loop():
             documents=[],
         )
 
-    assert result.content == "В парке три ПК."
-    assert result.tools_used[:2] == ["list_tools", "query_corax"]
-    assert "search_computers" in result.tools_used
-    ids = [step["id"] for step in result.stats["trace"]]
-    assert "s1" in ids
-    assert any(str(i).startswith("a") for i in ids)
+    assert seen == ["query_corax", "search_computers"]
+    assert "search_wiki" not in result.tools_used
+    assert "## План" in result.content
+    assert "## Перепроверка" in result.content
+    assert "PC-1" in result.content
+    assert "не языковая модель" in result.content
+    kinds = [step["kind"] for step in result.stats["trace"]]
+    assert kinds.index("plan") < kinds.index("tool")
+    assert "critique" in kinds
 
 
 def _delegate_message(*, title: str, description: str = "—", computer: str = "—") -> str:
@@ -236,8 +224,9 @@ async def test_delegate_reads_ticket_and_does_not_close_it():
         if name == "get_computer":
             assert args.get("hostnames") == ["PC-1"]
             return "### tool:get_computer\n- hostname=PC-1", []
-        if name == "search_wiki":
-            return "### tool:search_wiki\n- очередь печати", []
+        if name == "query_corax":
+            assert args.get("scope") == "park"
+            return "### tool:query_corax\n- ПК: 4", []
         raise AssertionError(name)
 
     async def no_sleep(*_a, **_k):
@@ -258,7 +247,8 @@ async def test_delegate_reads_ticket_and_does_not_close_it():
             model="tiny-local",
         )
 
-    assert seen == ["search_tickets", "get_computer", "search_wiki"]
+    assert seen == ["search_tickets", "get_computer", "query_corax"]
+    assert "search_wiki" not in result.tools_used
     assert "search_warehouse" not in result.tools_used
     assert "не закрываю" in result.content
     assert "Заявка остаётся открытой" in result.content

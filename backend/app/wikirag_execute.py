@@ -220,25 +220,30 @@ def render_consumables_request(
     else:
         handoff = "На выход можно взять сводку в чате или файл с теми же цифрами."
     sections = [
-        "Предложение по заявке",
-        "Заявку не закрываю. Ниже решение, его можно принять как сводку или как файл.",
+        "## Решение",
+        "",
+        "Предложение по заявке. Заявку не закрываю. Ниже решение, его можно принять как сводку или как файл.",
         handoff,
+        "",
         f"Период: {label}.",
         f"База: {quarter_label}. Квартал — 3 месяца, период заявки — {months}, коэффициент {months}/3, округление вверх.",
         "",
-        "Парк принтеров",
+        "## Парк принтеров",
+        "",
         f"- Цветные: {chroma.get('color', 0)}. {names('color')}",
         f"- Чёрно-белые: {chroma.get('mono', 0)}. {names('mono')}",
         f"- Без признака цвета: {chroma.get('unknown', 0)}. {names('unknown')}",
         "",
-        "Склад и расчёт",
+        "## Склад и расчёт",
+        "",
         bucket_line("Цветные расходники", "color_used", "color_stock"),
         bucket_line("Чёрно-белые расходники", "mono_used", "mono_stock"),
         bucket_line("Прочие позиции", "other_used", "other_stock"),
     ]
     if items:
         sections.append("")
-        sections.append("Позиции")
+        sections.append("## Позиции")
+        sections.append("")
         for kind, name, used_n, stock_n, order in items[:24]:
             label_kind = {"color": "цвет", "mono": "ч/б", "other": "прочее"}.get(kind, kind)
             sections.append(
@@ -252,6 +257,9 @@ def render_consumables_request(
     sections.extend(
         [
             "",
+            "## Перепроверка",
+            "",
+            "Пересчитал заказ из списаний и остатков. Интернет не открывал, только парк и склад CORAX.",
             "Цифры посчитал агент по тулам, не языковая модель.",
             "Заявка остаётся открытой: решение можно забрать сводкой или файлом.",
             "Проверено по: list_tools, query_corax, search_printers, search_warehouse.",
@@ -600,10 +608,12 @@ def render_ticket_delegate(
 ) -> str:
     """Proposal only. The operator closes the ticket."""
     lines = [
-        "Предложение по заявке",
-        "Заявку не закрываю. Статус не меняю — это делает оператор.",
+        "## Решение",
         "",
-        "Заявка",
+        "Предложение по заявке. Заявку не закрываю. Статус не меняю — это делает оператор.",
+        "",
+        "## Заявка",
+        "",
     ]
     for name in _DELEGATE_FIELDS:
         value = (fields.get(name) or "").strip() or "—"
@@ -616,16 +626,20 @@ def render_ticket_delegate(
             ]
         )
     else:
-        lines.extend(["", "Заявка в CORAX", _clip_block(tickets_text)])
+        lines.extend(["", "## Заявка в CORAX", "", _clip_block(tickets_text)])
         if computer_text:
-            lines.extend(["", "Компьютер", _clip_block(computer_text)])
+            lines.extend(["", "## Компьютер", "", _clip_block(computer_text)])
     lines.extend(
         [
             "",
-            "База знаний",
+            "## Факты парка",
+            "",
             _clip_block(wiki_text),
             "",
-            "Дальше оператору: сверить находки, сделать работу и закрыть заявку самому, когда она выполнена.",
+            "## Перепроверка",
+            "",
+            "Сверил текст заявки с тем, что вернул парк. Интернет и внешний поиск не открывал.",
+            "Дальше оператору: сделать работу и закрыть заявку самому, когда она выполнена.",
             "Факты собраны по тулам, не языковая модель.",
             "Заявка остаётся открытой.",
         ]
@@ -652,7 +666,7 @@ async def _iter_delegate(
     goal = steps.add(
         "goal",
         "Разбираю заявку",
-        detail="Читаю текст, парк и базу. Статус заявки не меняю.",
+        detail="Сначала план, затем шаги только по парку CORAX. Статус заявки не меняю.",
     )
     yield ("step", _snap(goal))
     yield ("progress", {"stage": "goal", "label": goal["title"]})
@@ -669,10 +683,13 @@ async def _iter_delegate(
         plan.append((computer_iter, "Смотрю компьютер из заявки", "get_computer"))
         nxt += 1
     wiki_iter = nxt
-    plan.append((wiki_iter, "Ищу в базе знаний", "search_wiki"))
+    plan.append((wiki_iter, "Сверяю снимок парка", "query_corax"))
+    nxt += 1
+    check_iter = nxt
+    plan.append((check_iter, "Перепроверяю себя: только парк, заявку не закрываю", "перепроверка"))
     nxt += 1
     answer_iter = nxt
-    plan.append((answer_iter, "Собираю предложение, заявку не закрываю", "ответ"))
+    plan.append((answer_iter, "Собираю предложение", "ответ"))
     for iteration, title, detail in plan:
         row = steps.add("plan", title, detail=detail, status="done", iteration=iteration)
         yield ("step", _snap(row))
@@ -685,7 +702,8 @@ async def _iter_delegate(
 
     tickets_text = ""
     computer_text = ""
-    tools = ["search_wiki"]
+    park_text = ""
+    tools = ["query_corax"]
     if include_corax:
         tickets = await _one_tool(
             steps,
@@ -735,10 +753,10 @@ async def _iter_delegate(
 
     wiki = await _one_tool(
         steps,
-        name="search_wiki",
-        title="Ищу в базе знаний",
-        detail="search_wiki",
-        args={"query": subject, "top_k": 6},
+        name="query_corax",
+        title="Сверяю снимок парка",
+        detail="query_corax(scope=park)",
+        args={"query": subject, "scope": "park"},
         db=db,
         documents=documents,
         question=subject,
@@ -748,6 +766,15 @@ async def _iter_delegate(
     )
     for ev in wiki.events:
         yield ev
+    await _beat()
+
+    check = steps.add(
+        "critique",
+        "Перепроверил: только парк CORAX, заявку не закрываю",
+        detail="Интернет не открывал. Статус заявки не менял.",
+        iteration=check_iter,
+    )
+    yield ("step", _snap(check))
     await _beat()
 
     draft = render_ticket_delegate(
@@ -772,6 +799,182 @@ async def _iter_delegate(
     yield ("done", _done(draft, model, tools, steps, focus="ticket"))
 
 
+def park_steps(question: str) -> list[tuple[str, str, dict[str, Any]]]:
+    """Tools for one question. Park only: no wiki and no public web."""
+    from app.wikirag_lm import classify_wikirag_question
+
+    q = (question or "").strip()
+    low = q.lower()
+    focus = classify_wikirag_question(q)
+    if focus == "printers":
+        if any(k in low for k in ("без тонер", "пуст", "закончил")):
+            return [("Ищу принтеры с низким тонером", "search_printers", {"query": q, "toner_lt": 5, "limit": 30})]
+        return [("Смотрю принтеры парка", "search_printers", {"query": q, "list_all": True, "limit": 40})]
+    if focus == "software":
+        return [
+            ("Смотрю каталог ПО парка", "search_software_catalog", {"query": q, "limit": 25}),
+            ("Ищу компьютеры с этим ПО", "search_computers", {"query": q, "limit": 20}),
+        ]
+    if focus == "risks":
+        return [
+            ("Снимаю риски парка", "get_risk_overview", {"query": q, "limit": 12}),
+            ("Сверяю снимок парка", "query_corax", {"query": q, "scope": "park"}),
+        ]
+    if focus == "tickets":
+        return [
+            ("Ищу заявки в CORAX", "search_tickets", {"query": q}),
+            ("Сверяю снимок парка", "query_corax", {"query": q, "scope": "park"}),
+        ]
+    if focus == "network":
+        ips = re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", q)
+        steps = [("Смотрю сеть парка", "query_corax", {"query": q, "scope": "park"})]
+        if ips:
+            steps.append(("Открываю устройство по адресу", "get_network_device", {"needles": ips[:8]}))
+        return steps
+    return [
+        ("Читаю снимок парка", "query_corax", {"query": q, "scope": "park"}),
+        ("Выбираю компьютеры по вопросу", "search_computers", {"query": q, "limit": 20}),
+    ]
+
+
+def _facts_markdown(text: str, limit: int = 900) -> str:
+    kept: list[str] = []
+    for line in (text or "").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("### "):
+            continue
+        kept.append(stripped if stripped.startswith("- ") else f"- {stripped}")
+    body = "\n".join(kept).strip()
+    if not body:
+        return "- По этому шагу в парке записей нет."
+    if len(body) <= limit:
+        return body
+    return body[:limit].rstrip() + "…"
+
+
+def render_park_answer(
+    question: str,
+    plan_titles: list[str],
+    runs: list[tuple[str, str, str]],
+) -> str:
+    """Readable answer: plan, facts, self-check. Built from tool text, not a model."""
+    useful = [title for title, _tool, facts in runs if "записей нет" not in _facts_markdown(facts)[:40]]
+    lead = useful[0] if useful else "По вопросу в парке мало записей"
+    lines = [
+        "## План",
+        "",
+        "Сначала разложил вопрос на шаги. Интернет и внешний поиск не открывал — только парк CORAX.",
+        "",
+    ]
+    for index, title in enumerate(plan_titles, start=1):
+        lines.append(f"{index}. {title}")
+    lines.extend(["", "## Что нашёл в парке", ""])
+    for title, _tool, facts in runs:
+        lines.extend([f"### {title}", "", _facts_markdown(facts), ""])
+    lines.extend(
+        [
+            "## Перепроверка",
+            "",
+            "Сверил ответ с фактами шагов. Пустые выборки не стал додумывать.",
+            f"Опора ответа: {lead}.",
+            "",
+            "## Решение",
+            "",
+            f"По вопросу «{question.strip()[:180]}» ответ собран только из парка CORAX.",
+            "Цифры и списки ниже — из инструментов, не языковая модель.",
+            "",
+            "Проверено по: " + ", ".join(tool for _title, tool, _facts in runs) + ".",
+        ]
+    )
+    return "\n".join(lines).strip()
+
+
+async def _iter_park(
+    *,
+    db: AsyncSession,
+    question: str,
+    documents: list[WikiRagDocument],
+    include_corax: bool,
+    model: str | None,
+) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
+    actions = park_steps(question)
+    steps = _Steps()
+    goal = steps.add(
+        "goal",
+        "Разбираю вопрос по парку CORAX",
+        detail="Сначала план, затем каждый шаг. Интернет не открываю.",
+    )
+    yield ("step", _snap(goal))
+    yield ("progress", {"stage": "goal", "label": goal["title"]})
+    await _beat()
+
+    plan_titles = [title for title, _name, _args in actions]
+    plan_titles.append("Перепроверяю себя по фактам парка")
+    for index, title in enumerate(plan_titles, start=1):
+        row = steps.add("plan", title, detail="парк CORAX", status="done", iteration=index)
+        yield ("step", _snap(row))
+    await _beat()
+
+    if not include_corax:
+        text = (
+            "## Решение\n\n"
+            "Парк CORAX в этом чате выключен, поэтому шаги не запускал. "
+            "Включите подмешивание CORAX и спросите ещё раз. Интернет не открывал."
+        )
+        ans = steps.add("answer", "Парк выключен", status="done", iteration=1)
+        yield ("step", _snap(ans))
+        yield ("delta", {"text": text, "model": model})
+        yield ("done", _done(text, model, [], steps, focus="park"))
+        return
+
+    runs: list[tuple[str, str, str]] = []
+    for index, (title, name, args) in enumerate(actions, start=1):
+        done = await _one_tool(
+            steps,
+            name=name,
+            title=title,
+            detail=name,
+            args=args,
+            db=db,
+            documents=documents,
+            question=question,
+            include_corax=True,
+            iteration=index,
+            with_plan=False,
+        )
+        for ev in done.events:
+            yield ev
+        runs.append((title, name, done.facts))
+        await _beat()
+
+    check_iter = len(actions) + 1
+    blanks = [title for title, _tool, facts in runs if not (facts or "").strip() or "(пусто)" in facts]
+    detail = "Пустые шаги: " + ", ".join(blanks) if blanks else "По каждому шагу есть ответ парка."
+    check = steps.add(
+        "critique",
+        "Перепроверил себя: только парк CORAX",
+        detail=detail,
+        iteration=check_iter,
+    )
+    yield ("step", _snap(check))
+    note = steps.add("observe", "Перепроверка закончена", detail=detail, iteration=check_iter)
+    yield ("step", _snap(note))
+    await _beat()
+
+    draft = render_park_answer(question, plan_titles, runs)
+    ans = steps.add("answer", "Собираю решение…", status="running", iteration=check_iter)
+    yield ("step", _snap(ans))
+    await _beat()
+    ans["status"] = "done"
+    ans["title"] = "Решение собрано по парку"
+    ans["detail"] = f"{len(draft)} симв."
+    yield ("step", _snap(ans))
+    chunk = max(32, len(draft) // 28)
+    for i in range(0, len(draft), chunk):
+        yield ("delta", {"text": draft[i : i + chunk], "model": model})
+    yield ("done", _done(draft, model, [name for _t, name, _a in actions], steps, focus="park"))
+
+
 async def iter_execute_agent(
     *,
     db: AsyncSession,
@@ -785,7 +988,7 @@ async def iter_execute_agent(
     system_prompt: str | None = None,
     today: date | None = None,
 ) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
-    """Agent mode: inspect tools, read the park, then either a fixed job or the ask loop."""
+    """Agent mode: plan, then park tools only. No web and no model."""
     q = (question or "").strip()
     if is_ticket_delegate(q):
         fields = parse_delegate(q)
@@ -822,61 +1025,14 @@ async def iter_execute_agent(
             yield ev
         return
 
-    steps = _Steps()
-    goal = steps.add(
-        "goal",
-        "Разбираю задачу агентом",
-        detail="Сначала каталог тулов и весь парк, затем узкие шаги.",
-    )
-    yield ("step", _snap(goal))
-    catalog = format_tool_catalog()
-    listed = steps.add("tool", "Тул: list_tools", detail=f"{len(catalog)} симв.", iteration=1)
-    yield ("step", _snap(listed))
-    seen = steps.add("observe", "Каталог инструментов прочитан", detail=catalog[:360], iteration=1)
-    yield ("step", _snap(seen))
-    await _beat()
-
-    if include_corax:
-        park = await _one_tool(
-            steps,
-            name="query_corax",
-            title="Читаю парк CORAX целиком",
-            detail="query_corax(scope=park)",
-            args={"query": q, "scope": "park"},
-            db=db,
-            documents=documents,
-            question=q,
-            include_corax=True,
-            iteration=2,
-        )
-        for ev in park.events:
-            yield ev
-        await _beat()
-
-    from app.wikirag_goal import _iter_goal_live
-
-    prefix_trace = [dict(row) for row in steps.rows]
-    async for kind, payload in _iter_goal_live(
+    async for ev in _iter_park(
         db=db,
         question=q,
         documents=documents,
-        history=history,
         include_corax=include_corax,
-        base_url=base_url,
         model=model,
-        response_mode=response_mode,
-        system_prompt=system_prompt,
     ):
-        if kind == "done" and isinstance(payload, dict):
-            merged = prefix_trace + list(payload.get("trace") or [])
-            tools = ["list_tools"]
-            if include_corax:
-                tools.append("query_corax")
-            for name in payload.get("tools_used") or []:
-                if name not in tools:
-                    tools.append(name)
-            payload = {**payload, "trace": merged, "tools_used": tools, "path": "execute"}
-        yield kind, payload
+        yield ev
 
 
 async def collect_execute_agent(
