@@ -542,6 +542,236 @@ def _done(
     }
 
 
+_DELEGATE_MARK = "[[corax-delegate]]"
+_DELEGATE_FIELDS = (
+    "Номер",
+    "Заголовок",
+    "Описание",
+    "Инициатор",
+    "Категория",
+    "Статус",
+    "Приоритет",
+    "Ответственные",
+    "Компьютер",
+    "Место",
+)
+_DELEGATE_FIELD_RE = re.compile(
+    r"^(Номер|Заголовок|Описание|Инициатор|Категория|Статус|Приоритет|Ответственные|Компьютер|Место):\s*(.*)$"
+)
+_EMPTY_FIELD = {"", "—", "-", "нет", "черновик, ещё не сохранена"}
+
+
+def is_ticket_delegate(question: str) -> bool:
+    return _DELEGATE_MARK in (question or "")
+
+
+def parse_delegate(question: str) -> dict[str, str]:
+    fields = {name: "" for name in _DELEGATE_FIELDS}
+    for line in (question or "").splitlines():
+        match = _DELEGATE_FIELD_RE.match(line.strip())
+        if match:
+            fields[match.group(1)] = match.group(2).strip()
+    return fields
+
+
+def delegate_hostname(fields: dict[str, str]) -> str:
+    host = (fields.get("Компьютер") or "").strip()
+    if host.lower() in _EMPTY_FIELD:
+        return ""
+    return host
+
+
+def _clip_block(text: str, limit: int = 700) -> str:
+    body = (text or "").strip()
+    if not body:
+        return "—"
+    if len(body) <= limit:
+        return body
+    return body[:limit].rstrip() + "…"
+
+
+def render_ticket_delegate(
+    fields: dict[str, str],
+    *,
+    tickets_text: str,
+    computer_text: str,
+    wiki_text: str,
+    include_corax: bool,
+) -> str:
+    """Proposal only. The operator closes the ticket."""
+    lines = [
+        "Предложение по заявке",
+        "Заявку не закрываю. Статус не меняю — это делает оператор.",
+        "",
+        "Заявка",
+    ]
+    for name in _DELEGATE_FIELDS:
+        value = (fields.get(name) or "").strip() or "—"
+        lines.append(f"- {name}: {value}")
+    if not include_corax:
+        lines.extend(
+            [
+                "",
+                "Живые данные CORAX в этом чате выключены, поэтому заявку и компьютер в парке не читал.",
+            ]
+        )
+    else:
+        lines.extend(["", "Заявка в CORAX", _clip_block(tickets_text)])
+        if computer_text:
+            lines.extend(["", "Компьютер", _clip_block(computer_text)])
+    lines.extend(
+        [
+            "",
+            "База знаний",
+            _clip_block(wiki_text),
+            "",
+            "Дальше оператору: сверить находки, сделать работу и закрыть заявку самому, когда она выполнена.",
+            "Факты собраны по тулам, не языковая модель.",
+            "Заявка остаётся открытой.",
+        ]
+    )
+    return "\n".join(lines).strip()
+
+
+async def _iter_delegate(
+    *,
+    db: AsyncSession,
+    question: str,
+    documents: list[WikiRagDocument],
+    include_corax: bool,
+    model: str | None,
+) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
+    fields = parse_delegate(question)
+    host = delegate_hostname(fields)
+    subject = " ".join(
+        part
+        for part in (fields.get("Заголовок"), fields.get("Описание"), fields.get("Номер"))
+        if part and part.strip("— ")
+    ).strip() or question
+    steps = _Steps()
+    goal = steps.add(
+        "goal",
+        "Разбираю заявку",
+        detail="Читаю текст, парк и базу. Статус заявки не меняю.",
+    )
+    yield ("step", _snap(goal))
+    yield ("progress", {"stage": "goal", "label": goal["title"]})
+    await _beat()
+
+    plan: list[tuple[int, str, str]] = [
+        (1, "Читаю текст заявки", "поля формы"),
+        (2, "Ищу эту заявку в CORAX", "search_tickets"),
+    ]
+    nxt = 3
+    computer_iter = 0
+    if host and include_corax:
+        computer_iter = nxt
+        plan.append((computer_iter, "Смотрю компьютер из заявки", "get_computer"))
+        nxt += 1
+    wiki_iter = nxt
+    plan.append((wiki_iter, "Ищу в базе знаний", "search_wiki"))
+    nxt += 1
+    answer_iter = nxt
+    plan.append((answer_iter, "Собираю предложение, заявку не закрываю", "ответ"))
+    for iteration, title, detail in plan:
+        row = steps.add("plan", title, detail=detail, status="done", iteration=iteration)
+        yield ("step", _snap(row))
+    await _beat()
+
+    brief = "; ".join(f"{name}: {fields[name]}" for name in ("Номер", "Заголовок", "Статус") if fields.get(name))
+    read = steps.add("observe", "Текст заявки прочитан", detail=brief[:360], iteration=1)
+    yield ("step", _snap(read))
+    await _beat()
+
+    tickets_text = ""
+    computer_text = ""
+    tools = ["search_wiki"]
+    if include_corax:
+        tickets = await _one_tool(
+            steps,
+            name="search_tickets",
+            title="Ищу эту заявку в CORAX",
+            detail="search_tickets",
+            args={"query": subject},
+            db=db,
+            documents=documents,
+            question=subject,
+            include_corax=True,
+            iteration=2,
+            with_plan=False,
+        )
+        for ev in tickets.events:
+            yield ev
+        tickets_text = tickets.facts
+        tools.insert(0, "search_tickets")
+        await _beat()
+        if computer_iter:
+            computer = await _one_tool(
+                steps,
+                name="get_computer",
+                title="Смотрю компьютер из заявки",
+                detail=f"get_computer {host}",
+                args={"hostnames": [host]},
+                db=db,
+                documents=documents,
+                question=host,
+                include_corax=True,
+                iteration=computer_iter,
+                with_plan=False,
+            )
+            for ev in computer.events:
+                yield ev
+            computer_text = computer.facts
+            tools.append("get_computer")
+            await _beat()
+    else:
+        skipped = steps.add(
+            "observe",
+            "Парк CORAX в этом чате выключен",
+            detail="заявку и компьютер не читал",
+            iteration=2,
+        )
+        yield ("step", _snap(skipped))
+
+    wiki = await _one_tool(
+        steps,
+        name="search_wiki",
+        title="Ищу в базе знаний",
+        detail="search_wiki",
+        args={"query": subject, "top_k": 6},
+        db=db,
+        documents=documents,
+        question=subject,
+        include_corax=include_corax,
+        iteration=wiki_iter,
+        with_plan=False,
+    )
+    for ev in wiki.events:
+        yield ev
+    await _beat()
+
+    draft = render_ticket_delegate(
+        fields,
+        tickets_text=tickets_text,
+        computer_text=computer_text,
+        wiki_text=wiki.facts,
+        include_corax=include_corax,
+    )
+    ans = steps.add("answer", "Собираю предложение…", status="running", iteration=answer_iter)
+    yield ("step", _snap(ans))
+    yield ("progress", {"stage": "answer", "label": "Собираю предложение…"})
+    await _beat()
+    ans["status"] = "done"
+    ans["title"] = "Решение предложено, заявка открыта"
+    ans["detail"] = f"{len(draft)} симв."
+    yield ("step", _snap(ans))
+
+    chunk = max(32, len(draft) // 28)
+    for i in range(0, len(draft), chunk):
+        yield ("delta", {"text": draft[i : i + chunk], "model": model})
+    yield ("done", _done(draft, model, tools, steps, focus="ticket"))
+
+
 async def iter_execute_agent(
     *,
     db: AsyncSession,
@@ -557,6 +787,29 @@ async def iter_execute_agent(
 ) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
     """Agent mode: inspect tools, read the park, then either a fixed job or the ask loop."""
     q = (question or "").strip()
+    if is_ticket_delegate(q):
+        fields = parse_delegate(q)
+        body = f"{fields.get('Заголовок', '')}\n{fields.get('Описание', '')}"
+        if is_consumables_request(body):
+            async for ev in _iter_consumables(
+                db=db,
+                question=body,
+                documents=documents,
+                include_corax=include_corax,
+                model=model,
+                today=today,
+            ):
+                yield ev
+            return
+        async for ev in _iter_delegate(
+            db=db,
+            question=q,
+            documents=documents,
+            include_corax=include_corax,
+            model=model,
+        ):
+            yield ev
+        return
     if is_consumables_request(q):
         async for ev in _iter_consumables(
             db=db,

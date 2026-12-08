@@ -476,3 +476,28 @@ export function sendWikiRagChatMessage(opts: {
   emitChange()
   return true
 }
+
+/** Opens a fresh agent chat and starts the job. The ticket itself is not changed. */
+export function openWikiRagAgentJob(opts: {
+  message: string
+  fallbackTitle: string
+  emptyModelResponse: string
+  errorFallback: string
+}): void {
+  const state = loadWikiRagChats(opts.fallbackTitle)
+  const session = newWikiRagSession(opts.fallbackTitle)
+  saveWikiRagChats([...state.sessions, session], session.id)
+  try {
+    localStorage.setItem('inventory-wikirag-chat-mode-v1', 'agent')
+  } catch {
+    /* ignore */
+  }
+  sendWikiRagChatMessage({
+    sessionId: session.id,
+    message: opts.message,
+    fallbackTitle: opts.fallbackTitle,
+    emptyModelResponse: opts.emptyModelResponse,
+    errorFallback: opts.errorFallback,
+    chatMode: 'agent',
+  })
+}

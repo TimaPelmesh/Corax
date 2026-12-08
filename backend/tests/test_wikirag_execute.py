@@ -12,6 +12,7 @@ from app.wikirag_execute import (
     collect_execute_agent,
     horizon_for,
     is_consumables_request,
+    is_ticket_delegate,
     order_qty,
     previous_quarter,
     printer_chroma,
@@ -197,3 +198,118 @@ async def test_generic_agent_reads_tools_and_park_then_goal_loop():
     ids = [step["id"] for step in result.stats["trace"]]
     assert "s1" in ids
     assert any(str(i).startswith("a") for i in ids)
+
+
+def _delegate_message(*, title: str, description: str = "—", computer: str = "—") -> str:
+    return "\n".join(
+        [
+            "[[corax-delegate]]",
+            "Номер: #12",
+            f"Заголовок: {title}",
+            f"Описание: {description}",
+            "Инициатор: Иванов",
+            "Категория: —",
+            "Статус: Открыта",
+            "Приоритет: Обычный",
+            "Ответственные: —",
+            f"Компьютер: {computer}",
+            "Место: —",
+            "Разбери заявку. Статус не меняй и заявку не закрывай.",
+        ]
+    )
+
+
+def test_delegate_marker_is_not_a_plain_question():
+    assert is_ticket_delegate("какие принтеры без тонера") is False
+    assert is_ticket_delegate(_delegate_message(title="Принтер не печатает")) is True
+
+
+@pytest.mark.asyncio
+async def test_delegate_reads_ticket_and_does_not_close_it():
+    seen: list[str] = []
+
+    async def fake_tool(name, args, **kwargs):
+        seen.append(name)
+        if name == "search_tickets":
+            assert "печатает" in args.get("query", "")
+            return "### tool:search_tickets\n- #12 [open/normal] Принтер не печатает", []
+        if name == "get_computer":
+            assert args.get("hostnames") == ["PC-1"]
+            return "### tool:get_computer\n- hostname=PC-1", []
+        if name == "search_wiki":
+            return "### tool:search_wiki\n- очередь печати", []
+        raise AssertionError(name)
+
+    async def no_sleep(*_a, **_k):
+        return None
+
+    def boom(*_a, **_k):
+        raise AssertionError("model must not be called")
+
+    with (
+        patch("app.wikirag_execute._run_tool", new=fake_tool),
+        patch("app.wikirag_execute.asyncio.sleep", new=no_sleep),
+        patch("app.wikirag_goal.lm_studio_chat_raw", new=boom),
+    ):
+        result = await collect_execute_agent(
+            db=AsyncMock(),
+            question=_delegate_message(title="Принтер не печатает", computer="PC-1"),
+            documents=[],
+            model="tiny-local",
+        )
+
+    assert seen == ["search_tickets", "get_computer", "search_wiki"]
+    assert "search_warehouse" not in result.tools_used
+    assert "не закрываю" in result.content
+    assert "Заявка остаётся открытой" in result.content
+    assert "#12" in result.content
+    assert result.model == "tiny-local"
+    kinds = [step["kind"] for step in result.stats["trace"]]
+    assert kinds.index("plan") < kinds.index("tool")
+
+
+@pytest.mark.asyncio
+async def test_delegated_consumables_still_uses_the_calculator():
+    seen: list[str] = []
+
+    async def fake_tool(name, args, **kwargs):
+        seen.append(name)
+        if name == "query_corax":
+            return "### tool:query_corax\n- ПК: 1", []
+        if name == "search_printers":
+            return (
+                "Сводка цвета: color=1 mono=0 unknown=0\n"
+                "- chroma=color | name=ColorJet | toner=40% | ip=1\n",
+                [],
+            )
+        if name == "search_warehouse":
+            return (
+                "Сводка склада: color_used=9 color_stock=2 mono_used=0 mono_stock=0 other_used=0 other_stock=0\n"
+                "- chroma=color | name=Картридж цвет | used=9 | stock=2\n",
+                [],
+            )
+        raise AssertionError(name)
+
+    async def no_sleep(*_a, **_k):
+        return None
+
+    with (
+        patch("app.wikirag_execute._run_tool", new=fake_tool),
+        patch("app.wikirag_execute.asyncio.sleep", new=no_sleep),
+        patch("app.wikirag_goal.lm_studio_chat_raw", side_effect=AssertionError("model")),
+    ):
+        result = await collect_execute_agent(
+            db=AsyncMock(),
+            question=_delegate_message(
+                title=(
+                    "заявка на расходные материалы из расчёта на декабрь-январь "
+                    "для цветных и чёрно-белых принтеров"
+                )
+            ),
+            documents=[],
+            today=date(2026, 12, 8),
+        )
+
+    assert seen == ["query_corax", "search_printers", "search_warehouse"]
+    assert "к заказу 4" in result.content
+    assert "не закрываю" in result.content

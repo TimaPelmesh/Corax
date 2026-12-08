@@ -42,6 +42,7 @@ import {
   readRecentTitles,
   pushRecentTitle,
   removeRecentTitle,
+  clearRecentTitles,
   parseIsoToDate,
   toDatetimeLocalValue,
   fromDatetimeLocalValue,
@@ -69,6 +70,7 @@ import { CloseTicketDialog } from './service-requests/CloseTicketDialog'
 import { useConfirmDialog } from '../components/ConfirmDialog'
 import { RequestsTemplatesPanel } from './service-requests/RequestsTemplatesPanel'
 import { useRequestStats } from './service-requests/useRequestStats'
+import { openWikiRagAgentJob } from '../lib/wikiragChatStore'
 
 const RequestsStatsLineChart = lazy(() => import('./service-requests/RequestsStatsLineChart'))
 
@@ -894,6 +896,39 @@ export function ServiceRequestsPage() {
     stripEditQuery()
   }
 
+  function delegateToAssistant() {
+    const subject = title.trim()
+    if (!subject || saving || editDeleting) return
+    const host =
+      pcList.find((c) => String(c.id) === computerId)?.hostname ||
+      rows.find((r) => r.id === editingRequestId)?.computer_hostname ||
+      ''
+    const names = createFormAssignees.map((u) => userDirectoryLabel(u)).join(', ')
+    const lines = [
+      '[[corax-delegate]]',
+      editingRequestId != null ? `Номер: #${editingRequestId}` : 'Номер: черновик, ещё не сохранена',
+      `Заголовок: ${subject}`,
+      `Описание: ${description.trim() || '—'}`,
+      `Инициатор: ${requesterName.trim() || '—'}`,
+      `Категория: ${category.trim() || '—'}`,
+      `Статус: ${requestStatusLabel(createStatus)}`,
+      `Приоритет: ${requestPriorityLabel(priority)}`,
+      `Ответственные: ${names || '—'}`,
+      `Компьютер: ${host || '—'}`,
+      `Место: ${requestLocation.trim() || '—'}`,
+      '',
+      'Разбери заявку по шагам: прочитай текст, найди её в CORAX, посмотри связанные объекты и базу знаний.',
+      'Предложи решение сводкой. Статус не меняй и заявку не закрывай — это делает оператор.',
+    ]
+    openWikiRagAgentJob({
+      message: lines.join('\n'),
+      fallbackTitle: t('wikirag.chat.newSessionTitle'),
+      emptyModelResponse: t('wikirag.chat.emptyModelResponse'),
+      errorFallback: t('wikirag.chat.lmError'),
+    })
+    navigate('/knowledge-base/wikirag')
+  }
+
   useEffect(() => {
     if (!ticketFormOpen) return
     function onKey(e: KeyboardEvent) {
@@ -1664,9 +1699,19 @@ export function ServiceRequestsPage() {
                       type="button"
                       disabled={saving || editDeleting}
                       onClick={cancelEditing}
+                      title={t('requests.create.cancelHint')}
                       className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm font-medium hover:bg-[var(--color-bg-muted)] disabled:opacity-50"
                     >
                       {t('requests.create.cancel')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving || editDeleting || !title.trim()}
+                      title={t('requests.create.delegateHint')}
+                      onClick={() => delegateToAssistant()}
+                      className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm font-medium hover:bg-[var(--color-bg-muted)] disabled:opacity-50"
+                    >
+                      {t('requests.create.delegate')}
                     </button>
                     {editingRequestId != null && canManageRequests ? (
                       <button
@@ -1676,19 +1721,6 @@ export function ServiceRequestsPage() {
                         className="rounded-lg border border-red-300/80 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-500/10"
                       >
                         {editDeleting ? t('requests.create.deleting') : t('requests.create.deleteRequest')}
-                      </button>
-                    ) : null}
-                    {editingRequestId != null && canManageRequests && isCloseableStatus(createStatus) ? (
-                      <button
-                        type="button"
-                        disabled={saving || editDeleting}
-                        className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm font-medium hover:bg-[var(--color-bg-muted)] disabled:opacity-50"
-                        onClick={() => {
-                          const row = rows.find((r) => r.id === editingRequestId)
-                          if (row) void openCloseDialog(row)
-                        }}
-                      >
-                        {t('requests.close.button')}
                       </button>
                     ) : null}
                     <button
@@ -1765,7 +1797,7 @@ export function ServiceRequestsPage() {
                     <label className="block">
                       <span className={CREATE_FORM_LABEL_CLS}>{t('requests.create.title')}</span>
                       {recentTitles.length > 0 ? (
-                        <div className="mb-2 flex flex-wrap gap-1.5">
+                        <div className="mb-2 flex flex-wrap items-center gap-1.5">
                           {recentTitles.map((rt) => (
                             <span
                               key={rt}
@@ -1792,6 +1824,16 @@ export function ServiceRequestsPage() {
                               </button>
                             </span>
                           ))}
+                          <button
+                            type="button"
+                            className="rounded-full px-2 py-1 text-xs font-medium text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]"
+                            onClick={() => {
+                              clearRecentTitles()
+                              setRecentTitles([])
+                            }}
+                          >
+                            {t('requests.create.clearRecent')}
+                          </button>
                         </div>
                       ) : null}
                       <input
@@ -1946,7 +1988,7 @@ export function ServiceRequestsPage() {
                       <CategoryPicker value={category} onChange={setCategory} tree={categoryTree} label={t('requests.categoryPicker.label')} />
                     </div>
 
-                    <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
+                    <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
                       <DirectoryAssigneesPicker
                         users={userDir}
                         selectedIds={assigneeIds}
@@ -2029,6 +2071,20 @@ export function ServiceRequestsPage() {
                             ))}
                           </select>
                         </label>
+                        {editingRequestId != null && canManageRequests && isCloseableStatus(createStatus) ? (
+                          <button
+                            type="button"
+                            disabled={saving || editDeleting}
+                            title={t('requests.close.hint')}
+                            className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm font-medium hover:bg-[var(--color-bg-muted)] disabled:opacity-50"
+                            onClick={() => {
+                              const row = rows.find((r) => r.id === editingRequestId)
+                              if (row) void openCloseDialog(row)
+                            }}
+                          >
+                            {t('requests.close.confirm')}
+                          </button>
+                        ) : null}
                         <label className="block">
                           <span className={CREATE_FORM_LABEL_CLS}>{t('requests.create.priority')}</span>
                           <select

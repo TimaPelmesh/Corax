@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import {
   type Computer,
   type RequestCategoryTreeNode,
@@ -33,7 +34,7 @@ export const STATUS_PILL: Record<string, string> = {
 }
 
 export const RECENT_TITLE_KEY = 'service_request_recent_titles_v1'
-export const RECENT_TITLES_MAX = 8
+export const RECENT_TITLES_MAX = 3
 export const DB_PAGE_SIZE_KEY = 'service_request_database_page_size_v3'
 export const DB_PAGE_SIZE_OPTIONS = [50, 100, 0] as const
 
@@ -139,6 +140,86 @@ export function pushRecentTitle(title: string) {
 export function removeRecentTitle(title: string) {
   const next = readRecentTitles().filter((x) => x !== title)
   localStorage.setItem(RECENT_TITLE_KEY, JSON.stringify(next))
+}
+
+export function clearRecentTitles() {
+  try {
+    localStorage.removeItem(RECENT_TITLE_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Dropdown overlay. Stays on the field while the modal scrolls, and does not push the form. */
+function AnchoredList({
+  open,
+  anchorRef,
+  children,
+  footer,
+}: {
+  open: boolean
+  anchorRef: RefObject<HTMLElement | null>
+  children: ReactNode
+  footer?: ReactNode
+}) {
+  const [style, setStyle] = useState<CSSProperties | null>(null)
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const place = () => {
+      const el = anchorRef.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      const gap = 4
+      const want = 220
+      const spaceBelow = window.innerHeight - rect.bottom - gap - 8
+      const spaceAbove = rect.top - gap - 8
+      const openUp = spaceBelow < 160 && spaceAbove > spaceBelow
+      const maxHeight = Math.max(96, Math.min(want, openUp ? spaceAbove : spaceBelow))
+      const top = openUp ? Math.max(8, rect.top - gap - maxHeight) : rect.bottom + gap
+      setStyle({
+        position: 'fixed',
+        top,
+        left: rect.left,
+        width: Math.max(rect.width, 180),
+        maxHeight,
+        zIndex: 260,
+      })
+    }
+    place()
+    const observed = anchorRef.current
+    const parent = observed?.parentElement
+    const ro = new ResizeObserver(place)
+    if (observed) ro.observe(observed)
+    if (parent) ro.observe(parent)
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', place)
+    }
+  }, [open, anchorRef])
+
+  if (!open || !style || typeof document === 'undefined') return null
+  return createPortal(
+    <div
+      data-anchored-menu
+      style={style}
+      className="flex flex-col overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] shadow-lg"
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      <ul className="min-h-0 flex-1 overflow-auto py-1" role="listbox">
+        {children}
+      </ul>
+      {footer}
+    </div>,
+    document.body,
+  )
+}
+
+function isAnchoredMenuTarget(target: EventTarget | null) {
+  return target instanceof Element && Boolean(target.closest('[data-anchored-menu]'))
 }
 
 /** Значение для input[type=datetime-local] в локальной зоне */
@@ -318,6 +399,7 @@ export function CategoryPicker({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState(value)
   const boxRef = useRef<HTMLDivElement>(null)
+  const anchorRef = useRef<HTMLDivElement>(null)
 
   const filteredTree = useMemo(() => filterCategoryTree(tree, query), [tree, query])
 
@@ -327,6 +409,7 @@ export function CategoryPicker({
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {
+      if (isAnchoredMenuTarget(e.target)) return
       if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('mousedown', onDoc)
@@ -342,7 +425,7 @@ export function CategoryPicker({
       <label className="mb-1.5 block text-[13px] font-semibold text-[var(--color-fg-muted)]">
         {label ?? t('requests.categoryPicker.label')}
       </label>
-      <div className="relative">
+      <div ref={anchorRef} className="relative">
         <input
           type="text"
           role="combobox"
@@ -387,11 +470,7 @@ export function CategoryPicker({
           </button>
         ) : null}
       </div>
-      {open ? (
-        <ul
-          className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] py-1 shadow-lg"
-          role="listbox"
-        >
+      <AnchoredList open={open} anchorRef={anchorRef}>
           <li>
             <button
               type="button"
@@ -438,8 +517,7 @@ export function CategoryPicker({
           {flatFiltered.length === 0 && allPaths.length > 0 ? (
             <li className="px-3 py-2 text-sm text-[var(--color-fg-subtle)]">{t('requests.categoryPicker.nothingFound')}</li>
           ) : null}
-        </ul>
-      ) : null}
+      </AnchoredList>
     </div>
   )
 }
@@ -725,6 +803,7 @@ export function ComputerPicker({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const boxRef = useRef<HTMLDivElement>(null)
+  const anchorRef = useRef<HTMLDivElement>(null)
 
   const selected = useMemo(
     () => (valueId ? computers.find((c) => String(c.id) === valueId) : undefined),
@@ -739,6 +818,7 @@ export function ComputerPicker({
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {
+      if (isAnchoredMenuTarget(e.target)) return
       if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('mousedown', onDoc)
@@ -754,7 +834,7 @@ export function ComputerPicker({
       >
         {t('requests.computerPicker.label')}
       </label>
-      <div className="relative">
+      <div ref={anchorRef} className="relative">
         <input
           type="text"
           role="combobox"
@@ -791,11 +871,7 @@ export function ComputerPicker({
           </button>
         )}
       </div>
-      {open && (
-        <ul
-          className="absolute z-20 mt-1 max-h-52 w-full overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] py-1 shadow-lg"
-          role="listbox"
-        >
+      <AnchoredList open={open} anchorRef={anchorRef}>
           <li>
             <button
               type="button"
@@ -827,8 +903,7 @@ export function ComputerPicker({
           {filtered.length === 0 ? (
             <li className="px-3 py-2 text-sm text-[var(--color-fg-subtle)]">{t('requests.computerPicker.nothingFound')}</li>
           ) : null}
-        </ul>
-      )}
+      </AnchoredList>
     </div>
   )
 }
@@ -862,6 +937,7 @@ export function DirectoryRequesterPicker({
   const t = useT()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState(value)
+  const anchorRef = useRef<HTMLDivElement>(null)
   useEffect(() => setQuery(value), [value])
 
   const normalizedLabelMap = useMemo(() => {
@@ -897,7 +973,7 @@ export function DirectoryRequesterPicker({
       <span className={labelClassName ?? 'mb-1.5 block text-[13px] font-semibold text-[var(--color-fg-muted)]'}>
         {label}
       </span>
-      <div className="relative">
+      <div ref={anchorRef} className="relative">
         <input
           value={query}
           onChange={(e) => {
@@ -945,16 +1021,11 @@ export function DirectoryRequesterPicker({
             'w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm text-[var(--color-fg)] shadow-sm placeholder:text-[var(--color-fg-subtle)] transition focus:border-zinc-500 focus:ring-2 focus:ring-blue-500/20'
           }
         />
-        {open ? (
-          <ul
-            className="absolute z-30 mt-1 max-h-52 w-full overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] py-1 shadow-lg"
-            role="listbox"
-          >
+        <AnchoredList open={open} anchorRef={anchorRef}>
             <li>
               <button
                 type="button"
                 className="w-full px-3 py-2 text-left text-sm text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-muted)]"
-                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   onChange('')
                   setQuery('')
@@ -969,7 +1040,6 @@ export function DirectoryRequesterPicker({
                 <button
                   type="button"
                   className="w-full px-3 py-2 text-left text-sm text-[var(--color-fg)] hover:bg-zinc-50/80"
-                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     const lab = userDirectoryLabel(u)
                     onChange(lab)
@@ -984,8 +1054,7 @@ export function DirectoryRequesterPicker({
             {filtered.length === 0 ? (
               <li className="px-3 py-2 text-sm text-[var(--color-fg-subtle)]">{t('requests.requesterPicker.noMatches')}</li>
             ) : null}
-          </ul>
-        ) : null}
+        </AnchoredList>
       </div>
       {hint != null && hint !== '' ? <p className="mt-1 text-[10px] text-[var(--color-fg-muted)]">{hint}</p> : null}
     </label>
@@ -1017,6 +1086,7 @@ export function DirectoryAssigneesPicker({
   const t = useT()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const anchorRef = useRef<HTMLDivElement>(null)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -1075,7 +1145,7 @@ export function DirectoryAssigneesPicker({
           ))}
         </div>
       ) : null}
-      <div className="relative">
+      <div ref={anchorRef} className="relative">
         <input
           value={query}
           onChange={(e) => {
@@ -1088,26 +1158,20 @@ export function DirectoryAssigneesPicker({
           autoComplete="off"
           className={inputCls}
         />
-        {open ? (
-          <ul
-            className="absolute z-30 mt-1 max-h-52 w-full overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] py-1 shadow-lg"
-            role="listbox"
-          >
-            {selectedIds.length > 0 ? (
-              <li>
-                <button
-                  type="button"
-                  className="w-full px-3 py-2 text-left text-sm text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-muted)]"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    onChange([])
-                    setOpen(false)
-                  }}
-                >
-                  {t('requests.assigneesPicker.clearAll')}
-                </button>
-              </li>
-            ) : null}
+        <AnchoredList
+          open={open}
+          anchorRef={anchorRef}
+          footer={
+            <button
+              type="button"
+              disabled={selectedIds.length === 0}
+              className="shrink-0 border-t border-[var(--color-border)] px-3 py-2 text-left text-sm text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-muted)] disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+              onClick={() => onChange([])}
+            >
+              {t('requests.assigneesPicker.clearAll')}
+            </button>
+          }
+        >
             {filtered.map((u) => {
               const sel = selectedIds.includes(u.id)
               return (
@@ -1115,7 +1179,6 @@ export function DirectoryAssigneesPicker({
                   <button
                     type="button"
                     className={`w-full px-3 py-2 text-left text-sm hover:bg-zinc-50/80 ${sel ? 'bg-blue-50/40 font-semibold text-[var(--color-fg)]' : 'text-[var(--color-fg)]'}`}
-                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => toggle(u.id)}
                   >
                     <span className="mr-2 inline-block w-4 text-center tabular-nums">{sel ? '✓' : ''}</span>
@@ -1129,8 +1192,7 @@ export function DirectoryAssigneesPicker({
             ) : filtered.length === 0 ? (
               <li className="px-3 py-2 text-sm text-[var(--color-fg-subtle)]">{t('requests.assigneesPicker.noMatches')}</li>
             ) : null}
-          </ul>
-        ) : null}
+        </AnchoredList>
       </div>
       {hint != null && hint !== '' ? <p className="mt-1 text-[10px] text-[var(--color-fg-muted)]">{hint}</p> : null}
     </div>
