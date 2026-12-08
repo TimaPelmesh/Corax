@@ -4056,7 +4056,29 @@ export type WikiRagChatResponse = {
       completion_tokens?: number
       tokens_per_second?: number
     } | null
-    goal?: string
+    goal?: {
+      text?: string
+      focus?: string
+      ticket_id?: string | null
+      hostname?: string | null
+      intent?: string
+      playbook?: string
+      prohibitions?: string[]
+    } | string
+    acceptance?: {
+      predicate_id?: string
+      passed?: boolean
+      evidence?: {
+        ticket_id?: string | null
+        hostname?: string | null
+        intent?: string
+        playbook?: string
+        missing?: { tool: string; filter?: string }[]
+        prohibitions?: string[]
+      }
+    } | null
+    complete?: boolean
+    file?: { name?: string; mime?: string; base64?: string } | null
     trace?: WikiRagAgentStep[]
   } | null
 }

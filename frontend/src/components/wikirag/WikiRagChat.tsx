@@ -33,12 +33,27 @@ function loadChatMode(): WikiRagChatMode {
   }
 }
 
-function downloadAgentFile(text: string) {
-  const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' })
+function downloadAgentFile(
+  text: string,
+  file?: { name?: string; mime?: string; base64?: string } | null,
+) {
+  let blob: Blob
+  let filename = 'corax-zayavka.md'
+  if (file?.base64) {
+    const binary = atob(file.base64)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+    blob = new Blob([bytes], {
+      type: file.mime || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+    filename = file.name || 'corax-zayavka.xlsx'
+  } else {
+    blob = new Blob([text], { type: 'text/markdown;charset=utf-8' })
+  }
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = 'corax-zayavka.md'
+  link.download = filename
   document.body.appendChild(link)
   link.click()
   link.remove()
@@ -511,7 +526,11 @@ export function WikiRagChat({
                 : cleanAssistantText(raw)
             const askedAs = turns[turnIdx - 1]?.mode
             const job = askedAs === 'agent' || (!askedAs && chatMode === 'agent' && streamingThis)
-            const offersFile = job && !streamingThis && /скачать/i.test(display)
+            const acceptance = turn.meta?.acceptance
+            const agentGap = Boolean(job && !streamingThis && acceptance && acceptance.passed === false)
+            const attached = turn.meta?.file
+            const offersFile =
+              job && !streamingThis && (Boolean(attached?.base64) || /скачать/i.test(display))
             return (
               <div
                 key={`${activeId}-${turnIdx}-${turn.role}`}
@@ -551,7 +570,7 @@ export function WikiRagChat({
                       </div>
                     </div>
                   ) : (
-                    <div className="wikirag-assistant-card group/msg space-y-3">
+                    <div className={`wikirag-assistant-card group/msg space-y-3 ${agentGap ? 'wikirag-assistant-card--gap' : ''}`}>
                       <div className="flex items-center gap-2">
                         <p className="min-w-0 flex-1 text-[12px] text-[var(--color-fg-muted)]">
                           <span className="font-semibold text-[var(--color-primary)]">CORAX</span>
@@ -561,7 +580,9 @@ export function WikiRagChat({
                               ? t('wikirag.chat.workingAgent')
                               : t('wikirag.chat.workingAsk')
                             : job
-                              ? t('wikirag.chat.doneAgent')
+                              ? agentGap
+                                ? t('wikirag.chat.agentGap')
+                                : t('wikirag.chat.doneAgent')
                               : t('wikirag.chat.doneAsk')}
                         </p>
                         {!streamingThis && display.trim() ? <WikiRagMessageCopy text={display} /> : null}
@@ -572,6 +593,7 @@ export function WikiRagChat({
                           steps={turn.trace}
                           streaming={streamingThis}
                           defaultOpen={streamingThis}
+                          acceptance={streamingThis ? null : acceptance}
                         />
                       ) : null}
 
@@ -589,7 +611,7 @@ export function WikiRagChat({
 
                       {offersFile ? (
                         <div className="wikirag-deliver">
-                          <p className="wikirag-deliver-name">corax-zayavka.md</p>
+                          <p className="wikirag-deliver-name">{attached?.name || 'corax-zayavka.md'}</p>
                           <p>{t('wikirag.chat.openRequest')}</p>
                           <div className="flex gap-1.5">
                             <button
@@ -598,7 +620,7 @@ export function WikiRagChat({
                             >
                               {filePreview === turnIdx ? t('wikirag.chat.deliverHide') : t('wikirag.chat.deliverPreview')}
                             </button>
-                            <button type="button" className="is-primary" onClick={() => downloadAgentFile(display)}>
+                            <button type="button" className="is-primary" onClick={() => downloadAgentFile(display, attached)}>
                               {t('wikirag.chat.deliverFile')}
                             </button>
                           </div>

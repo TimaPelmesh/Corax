@@ -1096,6 +1096,9 @@ async def wiki_rag_chat(
             },
             "sources": rag_sources,
             "goal": stats.get("goal"),
+            "acceptance": stats.get("acceptance"),
+            "complete": stats.get("complete"),
+            "file": stats.get("file"),
             "trace": stats.get("trace") or [],
             "model": agent.model or lm_model,
             "chat_mode": body.chat_mode,
@@ -1247,6 +1250,9 @@ async def wiki_rag_chat_stream(
                             meta["sources"] = rag_sources
                             meta["path"] = (payload or {}).get("path") or "goal"
                             meta["goal"] = (payload or {}).get("goal")
+                            meta["acceptance"] = (payload or {}).get("acceptance")
+                            meta["complete"] = (payload or {}).get("complete")
+                            meta["file"] = (payload or {}).get("file")
                             meta["trace"] = (payload or {}).get("trace") or []
                             meta["chat_mode"] = body.chat_mode
                             model = (payload or {}).get("model") or model or lm_model

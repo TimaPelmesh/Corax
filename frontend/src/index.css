@@ -761,6 +761,45 @@ body {
 .wikirag-trace-plan > li.is-run {
   background: color-mix(in srgb, var(--color-primary) 8%, transparent);
 }
+.wikirag-trace-plan > li.is-wait {
+  opacity: 0.72;
+}
+.wikirag-trace-plan > li.is-fail {
+  background: color-mix(in srgb, var(--color-warning-fg) 10%, transparent);
+}
+.wikirag-step-num--skip {
+  border-color: var(--color-border);
+  color: var(--color-fg-subtle);
+}
+.wikirag-accept {
+  margin: 0;
+  border-radius: 0.7rem;
+  padding: 0.55rem 0.7rem;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.wikirag-accept p {
+  margin: 0;
+}
+.wikirag-accept--ok {
+  background: var(--color-success-bg);
+  color: var(--color-success-fg);
+  border: 1px solid var(--color-success-border);
+}
+.wikirag-accept--gap {
+  background: var(--color-warning-bg);
+  color: var(--color-warning-fg);
+  border: 1px solid var(--color-warning-border);
+}
+.wikirag-accept-missing {
+  font-weight: 650;
+}
+.wikirag-assistant-card--gap {
+  border: 1px solid var(--color-warning-border);
+  border-radius: 1rem;
+  padding: 0.85rem 0.95rem 0.95rem;
+  background: color-mix(in srgb, var(--color-warning-bg) 55%, var(--color-surface));
+}
 .wikirag-step-num {
   display: inline-flex;
   width: 1.45rem;
