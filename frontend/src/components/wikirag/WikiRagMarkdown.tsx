@@ -232,10 +232,10 @@ function demoteOlBeforeBullets(blocks: Block[]): Block[] {
 }
 
 const headingClass: Record<1 | 2 | 3 | 4, string> = {
-  1: 'text-[15px] font-semibold tracking-tight text-[var(--color-fg)]',
-  2: 'text-[14px] font-semibold text-[var(--color-fg)]',
+  1: 'text-[15px] font-semibold tracking-tight text-[var(--color-primary)]',
+  2: 'text-[13.5px] font-semibold tracking-tight text-[var(--color-primary)]',
   3: 'text-[13px] font-semibold text-[var(--color-fg)]',
-  4: 'text-[13px] font-medium text-[var(--color-fg)]',
+  4: 'text-[13px] font-medium text-[var(--color-fg-muted)]',
 }
 
 function renderStreamText(text: string, keyPrefix: string, _animate: boolean): ReactNode {
@@ -256,7 +256,7 @@ export function WikiRagMarkdown({
   const lastIdx = blocks.length - 1
 
   return (
-    <div className={`wikirag-md space-y-4 text-[14px] leading-[1.7] text-[var(--color-fg)] ${className}`}>
+    <div className={`wikirag-md space-y-3 text-[14px] leading-[1.65] text-[var(--color-fg)] ${className}`}>
       {blocks.map((b, idx) => {
         const tail = streaming && idx === lastIdx
         const caret = tail ? <span className="wikirag-caret" aria-hidden /> : null
@@ -275,7 +275,7 @@ export function WikiRagMarkdown({
         if (b.type === 'ul') {
           const lastItem = b.items.length - 1
           return (
-            <ul key={idx} className="m-0 list-disc space-y-1.5 pl-5 marker:text-[var(--color-fg-subtle)]">
+            <ul key={idx} className="m-0 list-disc space-y-1 pl-5 marker:text-[var(--color-primary)]">
               {b.items.map((item, j) => (
                 <li
                   key={j}
@@ -302,7 +302,7 @@ export function WikiRagMarkdown({
         if (b.type === 'ol') {
           const lastItem = b.items.length - 1
           return (
-            <ol key={idx} className="m-0 list-decimal space-y-2 pl-5 marker:font-semibold marker:text-[var(--color-fg-muted)]">
+            <ol key={idx} className="m-0 list-decimal space-y-1.5 pl-5 marker:font-semibold marker:text-[var(--color-primary)]">
               {b.items.map((item, j) => (
                 <li
                   key={j}

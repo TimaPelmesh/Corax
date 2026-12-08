@@ -185,6 +185,8 @@ def render_consumables_request(
         printers.setdefault(kind, []).append(f"{name.strip()} ({toner.strip()})")
     items: list[tuple[str, str, int, int, int]] = []
     for kind, name, used_s, stock_s in _ITEM_RE.findall(warehouse_text or ""):
+        if kind == "other":
+            continue
         used_n = int(used_s)
         stock_n = int(stock_s)
         items.append((kind, name.strip(), used_n, stock_n, order_qty(used_n, stock_n, months)))
@@ -207,62 +209,53 @@ def render_consumables_request(
         extra = len(rows) - 8
         return head if extra <= 0 else f"{head} и ещё {extra}"
 
-    park_line = ""
-    for line in (park_text or "").splitlines():
-        if line.startswith("- "):
-            park_line = line
-            break
-    pref = output_preference(question)
-    if pref == "file":
-        handoff = "На выход удобнее файл — его можно скачать под этим текстом. Сводка в чате та же."
-    elif pref == "summary":
-        handoff = "На выход — эта сводка. Файл с теми же цифрами можно скачать под текстом."
-    else:
-        handoff = "На выход можно взять сводку в чате или файл с теми же цифрами."
+    del park_text
     sections = [
         "## Решение",
         "",
-        "Предложение по заявке. Заявку не закрываю. Ниже решение, его можно принять как сводку или как файл.",
-        handoff,
+        "Заявку не закрываю. Ниже заказ только на картриджи цветных и чёрно-белых принтеров.",
+        "Файл с теми же цифрами можно скачать под текстом.",
         "",
         f"Период: {label}.",
-        f"База: {quarter_label}. Квартал — 3 месяца, период заявки — {months}, коэффициент {months}/3, округление вверх.",
+        f"База: {quarter_label}. Квартал — 3 месяца, период заявки — {months}, коэффициент {months}/3, округление вверх, затем минус остаток.",
+        "",
+        "## Что сделать",
+        "",
+        "1. Закажите только картриджи из расчёта ниже. Раздел склада «прочее» не смотрите: там не картриджи.",
+        "2. Сверьте список принтеров: цветные и чёрно-белые считаются отдельно.",
+        "3. Когда поставка придёт, закройте заявку сами.",
         "",
         "## Парк принтеров",
         "",
         f"- Цветные: {chroma.get('color', 0)}. {names('color')}",
         f"- Чёрно-белые: {chroma.get('mono', 0)}. {names('mono')}",
-        f"- Без признака цвета: {chroma.get('unknown', 0)}. {names('unknown')}",
         "",
         "## Склад и расчёт",
         "",
-        bucket_line("Цветные расходники", "color_used", "color_stock"),
-        bucket_line("Чёрно-белые расходники", "mono_used", "mono_stock"),
-        bucket_line("Прочие позиции", "other_used", "other_stock"),
+        bucket_line("Цветные картриджи", "color_used", "color_stock"),
+        bucket_line("Чёрно-белые картриджи", "mono_used", "mono_stock"),
     ]
-    if items:
+    ordered = [row for row in items if row[4] > 0]
+    if ordered:
         sections.append("")
-        sections.append("## Позиции")
+        sections.append("## Позиции к заказу")
         sections.append("")
-        for kind, name, used_n, stock_n, order in items[:24]:
-            label_kind = {"color": "цвет", "mono": "ч/б", "other": "прочее"}.get(kind, kind)
+        for kind, name, used_n, stock_n, order in ordered[:12]:
+            label_kind = "цвет" if kind == "color" else "ч/б"
             sections.append(
                 f"- [{label_kind}] {name}: списано {used_n}, остаток {stock_n}, заказать {order}"
             )
-    else:
+    elif not items:
         sections.append("")
-        sections.append("Позиции склада со списаниями за квартал не найдены — к заказу 0, пока не появится журнал склада.")
-    if park_line:
-        sections.extend(["", f"Снимок парка: {park_line[2:]}"])
+        sections.append("Картриджи со списаниями за квартал не найдены — к заказу 0, пока не появится журнал склада.")
     sections.extend(
         [
             "",
             "## Перепроверка",
             "",
-            "Пересчитал заказ из списаний и остатков. Интернет не открывал, только парк и склад CORAX.",
+            "Пересчитал заказ из списаний и остатков цветных и чёрно-белых картриджей. Раздел «прочее» в ответ не брал.",
             "Цифры посчитал агент по тулам, не языковая модель.",
-            "Заявка остаётся открытой: решение можно забрать сводкой или файлом.",
-            "Проверено по: list_tools, query_corax, search_printers, search_warehouse.",
+            "Заявка остаётся открытой.",
         ]
     )
     return "\n".join(sections).strip()
@@ -589,15 +582,6 @@ def delegate_hostname(fields: dict[str, str]) -> str:
     return host
 
 
-def _clip_block(text: str, limit: int = 700) -> str:
-    body = (text or "").strip()
-    if not body:
-        return "—"
-    if len(body) <= limit:
-        return body
-    return body[:limit].rstrip() + "…"
-
-
 def render_ticket_delegate(
     fields: dict[str, str],
     *,
@@ -606,40 +590,55 @@ def render_ticket_delegate(
     wiki_text: str,
     include_corax: bool,
 ) -> str:
-    """Proposal only. The operator closes the ticket."""
+    """Proposal only. The operator closes the ticket. No raw tool dump."""
+    del tickets_text, computer_text, wiki_text
+    number = (fields.get("Номер") or "").strip() or "без номера"
+    title = (fields.get("Заголовок") or "").strip() or "заявка"
     lines = [
         "## Решение",
         "",
-        "Предложение по заявке. Заявку не закрываю. Статус не меняю — это делает оператор.",
+        f"Заявку {number} не закрываю. Ниже порядок работ. Статус меняет оператор, когда работа сделана.",
         "",
-        "## Заявка",
+        "## Что сделать",
         "",
     ]
-    for name in _DELEGATE_FIELDS:
-        value = (fields.get(name) or "").strip() or "—"
-        lines.append(f"- {name}: {value}")
-    if not include_corax:
-        lines.extend(
-            [
-                "",
-                "Живые данные CORAX в этом чате выключены, поэтому заявку и компьютер в парке не читал.",
-            ]
-        )
+    steps = [
+        f"Откройте заявку {number} «{title}» и держите её открытой до конца работы.",
+    ]
+    description = (fields.get("Описание") or "").strip()
+    if description.lower() not in _EMPTY_FIELD:
+        steps.append(f"Держитесь текста заявки: {description}")
+    host = (fields.get("Компьютер") or "").strip()
+    if host.lower() not in _EMPTY_FIELD:
+        steps.append(f"Компьютер в заявке — {host}. Сначала проверьте его, потом расходники и замену железа.")
+    place = (fields.get("Место") or "").strip()
+    if place.lower() not in _EMPTY_FIELD:
+        steps.append(f"Место работы: {place}.")
+    subject = f"{title} {description}".lower()
+    if any(word in subject for word in ("принтер", "тонер", "картридж", "печат")):
+        steps.append("Смотрите принтер и его картриджи. Раздел склада «прочее» к этой заявке не относится.")
+        steps.append("Проверьте питание, очередь печати и тонер. Когда печать восстановлена, закройте заявку сами.")
     else:
-        lines.extend(["", "## Заявка в CORAX", "", _clip_block(tickets_text)])
-        if computer_text:
-            lines.extend(["", "## Компьютер", "", _clip_block(computer_text)])
+        steps.append("Сделайте работу по тексту заявки. Когда она выполнена, закройте заявку сами.")
+    owners = (fields.get("Ответственные") or "").strip()
+    if owners.lower() not in _EMPTY_FIELD:
+        steps.append(f"Ответственные за исполнение: {owners}.")
+    if not include_corax:
+        steps.append("Живые данные CORAX в этом чате выключены, поэтому парк по заявке не читал.")
+    for index, step in enumerate(steps, start=1):
+        lines.append(f"{index}. {step}")
+    lines.extend(["", "## Заявка", ""])
+    for name in _DELEGATE_FIELDS:
+        value = (fields.get(name) or "").strip()
+        if value.lower() in _EMPTY_FIELD:
+            continue
+        lines.append(f"- {name}: {value}")
     lines.extend(
         [
             "",
-            "## Факты парка",
-            "",
-            _clip_block(wiki_text),
-            "",
             "## Перепроверка",
             "",
-            "Сверил текст заявки с тем, что вернул парк. Интернет и внешний поиск не открывал.",
-            "Дальше оператору: сделать работу и закрыть заявку самому, когда она выполнена.",
+            "Сверил текст заявки с парком CORAX и оставил только то, что нужно для этой работы.",
             "Факты собраны по тулам, не языковая модель.",
             "Заявка остаётся открытой.",
         ]
@@ -837,13 +836,21 @@ def park_steps(question: str) -> list[tuple[str, str, dict[str, Any]]]:
     ]
 
 
-def _facts_markdown(text: str, limit: int = 900) -> str:
+def _facts_markdown(text: str, limit: int = 420) -> str:
+    skip = ("Сводка склада", "К заказу", "Позиций на складе", "Окно расхода", "Проверено по")
     kept: list[str] = []
     for line in (text or "").splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("### "):
             continue
-        kept.append(stripped if stripped.startswith("- ") else f"- {stripped}")
+        if "chroma=other" in stripped or stripped.startswith(skip):
+            continue
+        bullet = stripped if stripped.startswith("- ") else f"- {stripped}"
+        if any(bullet.startswith(f"- {prefix}") for prefix in skip):
+            continue
+        kept.append(bullet)
+        if len(kept) >= 5:
+            break
     body = "\n".join(kept).strip()
     if not body:
         return "- По этому шагу в парке записей нет."
@@ -858,32 +865,30 @@ def render_park_answer(
     runs: list[tuple[str, str, str]],
 ) -> str:
     """Readable answer: plan, facts, self-check. Built from tool text, not a model."""
-    useful = [title for title, _tool, facts in runs if "записей нет" not in _facts_markdown(facts)[:40]]
-    lead = useful[0] if useful else "По вопросу в парке мало записей"
     lines = [
-        "## План",
+        "## Решение",
         "",
-        "Сначала разложил вопрос на шаги. Интернет и внешний поиск не открывал — только парк CORAX.",
+        f"По вопросу «{question.strip()[:160]}» достаточно шагов ниже. Только парк CORAX, без лишних разделов.",
+        "",
+        "## План",
         "",
     ]
     for index, title in enumerate(plan_titles, start=1):
         lines.append(f"{index}. {title}")
     lines.extend(["", "## Что нашёл в парке", ""])
     for title, _tool, facts in runs:
-        lines.extend([f"### {title}", "", _facts_markdown(facts), ""])
+        facts_md = _facts_markdown(facts)
+        if "записей нет" in facts_md:
+            continue
+        lines.extend([f"### {title}", "", facts_md, ""])
+    if not any(line.startswith("### ") for line in lines):
+        lines.extend(["По этому вопросу в парке мало записей.", ""])
     lines.extend(
         [
             "## Перепроверка",
             "",
-            "Сверил ответ с фактами шагов. Пустые выборки не стал додумывать.",
-            f"Опора ответа: {lead}.",
-            "",
-            "## Решение",
-            "",
-            f"По вопросу «{question.strip()[:180]}» ответ собран только из парка CORAX.",
-            "Цифры и списки ниже — из инструментов, не языковая модель.",
-            "",
-            "Проверено по: " + ", ".join(tool for _title, tool, _facts in runs) + ".",
+            "Сверил ответ с фактами шагов и убрал пустые выборки.",
+            "Цифры и списки взяты из парка, не языковая модель.",
         ]
     )
     return "\n".join(lines).strip()

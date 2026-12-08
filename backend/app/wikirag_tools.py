@@ -1372,9 +1372,10 @@ async def tool_search_warehouse(
         stock = max(0, int(item.quantity_available or 0))
         buckets[bucket]["used"] += used
         buckets[bucket]["stock"] += stock
-        if used or stock:
-            safe = (item.name or "—").replace("|", "/")
-            rows.append(f"- chroma={bucket} | name={safe} | used={used} | stock={stock}")
+        if bucket == "other" or not (used or stock):
+            continue
+        safe = (item.name or "—").replace("|", "/")
+        rows.append(f"- chroma={bucket} | name={safe} | used={used} | stock={stock}")
 
     c = buckets["color"]
     m = buckets["mono"]
@@ -1389,8 +1390,7 @@ async def tool_search_warehouse(
     lines.append(
         "К заказу (правило агента, не модель): "
         f"color={order_qty(c['used'], c['stock'], months)} "
-        f"mono={order_qty(m['used'], m['stock'], months)} "
-        f"other={order_qty(o['used'], o['stock'], months)}"
+        f"mono={order_qty(m['used'], m['stock'], months)}"
     )
     lines.extend(rows[:40])
     if len(rows) > 40:

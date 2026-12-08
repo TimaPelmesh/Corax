@@ -679,11 +679,11 @@ body {
 .wikirag-trace {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: 1rem;
-  background: var(--color-surface);
-  padding: 0.9rem 1rem 1rem;
+  gap: 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 22%, var(--color-border));
+  border-radius: 0.9rem;
+  background: color-mix(in srgb, var(--color-primary) 6%, var(--color-surface));
+  padding: 0.7rem 0.8rem 0.75rem;
 }
 .wikirag-trace-head {
   display: flex;
@@ -692,10 +692,10 @@ body {
 }
 .wikirag-trace-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 650;
   letter-spacing: -0.01em;
-  color: var(--color-fg);
+  color: var(--color-primary);
 }
 .wikirag-trace-goal {
   margin: 0;
@@ -746,27 +746,44 @@ body {
 .wikirag-trace-run > li {
   display: block;
 }
-.wikirag-trace-run > li.is-run .wikirag-step-num {
-  animation: wikirag-progress-pulse 1.4s ease-in-out infinite;
+.wikirag-trace-plan {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.wikirag-trace-plan > li {
+  border-radius: 0.65rem;
+  padding: 0.28rem 0.2rem;
+}
+.wikirag-trace-plan > li.is-run {
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
 }
 .wikirag-step-num {
   display: inline-flex;
-  width: 1.6rem;
-  height: 1.6rem;
-  flex: 0 0 1.6rem;
+  width: 1.45rem;
+  height: 1.45rem;
+  flex: 0 0 1.45rem;
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: var(--color-bg-muted);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 28%, transparent);
+  background: transparent;
   font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--color-fg-muted);
+  color: var(--color-primary);
 }
-.wikirag-step-num--wait { background: var(--color-bg-muted); }
-.wikirag-step-num--run { background: var(--color-primary-muted); color: var(--color-primary); }
-.wikirag-step-num--done { background: var(--color-success-bg); color: var(--color-success-fg); }
-.wikirag-step-num--fail { background: var(--color-error-bg); color: var(--color-error-fg); }
+.wikirag-step-num--wait { background: transparent; }
+.wikirag-step-num--run { background: var(--color-primary-muted); }
+.wikirag-step-num--done {
+  border-color: transparent;
+  background: var(--color-primary);
+  color: #fff;
+}
+.wikirag-step-num--fail { background: var(--color-error-bg); color: var(--color-error-fg); border-color: transparent; }
 .wikirag-run-row {
   display: flex;
   width: 100%;
@@ -810,25 +827,55 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 0.75rem;
+  gap: 0.45rem 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 22%, var(--color-border));
+  border-radius: 0.85rem;
+  background: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface));
+  padding: 0.55rem 0.65rem;
 }
-.wikirag-deliver p {
+.wikirag-deliver-name {
   margin: 0;
-  flex: 1 1 12rem;
   font-size: 12.5px;
+  font-weight: 650;
+  color: var(--color-primary);
+}
+.wikirag-deliver p:not(.wikirag-deliver-name) {
+  margin: 0;
+  flex: 1 1 8rem;
+  font-size: 12px;
   line-height: 1.4;
   color: var(--color-fg-muted);
 }
 .wikirag-deliver button {
   border-radius: 999px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  padding: 0.4rem 0.85rem;
-  font-size: 13px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 28%, var(--color-border));
+  background: transparent;
+  padding: 0.28rem 0.7rem;
+  font-size: 12.5px;
   font-weight: 650;
+  color: var(--color-primary);
+}
+.wikirag-deliver button.is-primary {
+  border-color: transparent;
+  background: var(--color-primary);
+  color: #fff;
+}
+.wikirag-deliver button:hover { background: var(--color-primary-muted); }
+.wikirag-deliver button.is-primary:hover { background: var(--color-primary-hover); }
+.wikirag-deliver-preview {
+  flex: 1 1 100%;
+  max-height: 14rem;
+  margin: 0.15rem 0 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-radius: 0.65rem;
+  background: var(--color-surface);
+  padding: 0.6rem 0.7rem;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--color-fg);
 }
-.wikirag-deliver button:hover { background: var(--color-bg-muted); }
 
 :where(button, a, input, select, textarea):focus:not(:focus-visible) {
   outline: none;
@@ -2452,7 +2499,7 @@ body {
 }
 
 .wikirag-progress-live {
-  animation: wikirag-progress-pulse 1.4s ease-in-out infinite;
+  animation: none;
 }
 
 @keyframes wikirag-caret-blink {
@@ -2477,7 +2524,9 @@ body {
   background: linear-gradient(180deg, var(--color-primary), transparent);
   box-shadow: 0 0 12px color-mix(in srgb, var(--color-primary) 50%, transparent);
   transform-origin: center bottom;
-  animation: wikirag-caret-blink 1.15s ease-in-out infinite;
+  animation: none;
+  opacity: 0.85;
+  background: var(--color-primary);
 }
 
 @keyframes wikirag-backdrop-in {

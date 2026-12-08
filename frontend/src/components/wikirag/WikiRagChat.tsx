@@ -198,23 +198,28 @@ export function WikiRagChat({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [sourcesFor])
 
-  const pinScroll = useRef(true)
+  const [filePreview, setFilePreview] = useState<number | null>(null)
+  const wasSending = useRef(false)
 
   useEffect(() => {
-    pinScroll.current = true
-  }, [activeId])
-
-  function onChatScroll() {
     const el = scrollRef.current
     if (!el) return
-    pinScroll.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72
-  }
+    el.scrollTop = el.scrollHeight
+  }, [activeId])
 
   useEffect(() => {
-    const el = scrollRef.current
-    if (!el || !pinScroll.current) return
-    el.scrollTop = el.scrollHeight
-  }, [turns, sending, activeId])
+    const started = sending && !wasSending.current
+    wasSending.current = sending
+    if (!started) return
+    const frame = window.requestAnimationFrame(() => {
+      const el = scrollRef.current
+      const anchor = el?.querySelector<HTMLElement>('[data-live-turn]')
+      if (!el || !anchor) return
+      const next = el.scrollTop + anchor.getBoundingClientRect().top - el.getBoundingClientRect().top - 8
+      el.scrollTo({ top: Math.max(0, next), behavior: 'smooth' })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [sending])
 
   useEffect(() => {
     const el = textareaRef.current
@@ -293,6 +298,9 @@ export function WikiRagChat({
     }
     return -1
   })()
+  const liveUserIdx = sending
+    ? turns.reduce((found, turn, index) => (turn.role === 'user' ? index : found), -1)
+    : -1
 
   const visibleTurns = turns.filter((turn, i) => {
     if (turn.role === 'user' || turn.error) return true
@@ -462,7 +470,6 @@ export function WikiRagChat({
 
       <div
         ref={scrollRef}
-        onScroll={onChatScroll}
         className="wikirag-chat-scroll min-h-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-6 [scrollbar-gutter:stable]"
       >
         <div className="mx-auto w-full max-w-3xl space-y-5">
@@ -504,9 +511,11 @@ export function WikiRagChat({
                 : cleanAssistantText(raw)
             const askedAs = turns[turnIdx - 1]?.mode
             const job = askedAs === 'agent' || (!askedAs && chatMode === 'agent' && streamingThis)
+            const offersFile = job && !streamingThis && /скачать/i.test(display)
             return (
               <div
                 key={`${activeId}-${turnIdx}-${turn.role}`}
+                data-live-turn={turnIdx === liveUserIdx ? '' : undefined}
                 className={`wikirag-turn flex ${isUser ? 'justify-end' : 'justify-start'}`}
               >
                 <div
@@ -528,7 +537,7 @@ export function WikiRagChat({
                       <div className="wikirag-msg-in rounded-[1.35rem] rounded-br-md bg-[var(--color-primary)] px-4 py-2.5 text-[13.5px] leading-relaxed text-white shadow-sm">
                         <p className="whitespace-pre-wrap">{display}</p>
                       </div>
-                      <div className="mt-1.5 flex justify-end opacity-100 transition sm:opacity-0 sm:group-hover/msg:opacity-100">
+                      <div className="mt-1.5 flex justify-end">
                         <WikiRagMessageCopy text={display} tone="muted" />
                       </div>
                     </div>
@@ -537,34 +546,25 @@ export function WikiRagChat({
                       <div className="wikirag-msg-in rounded-2xl border border-red-500/25 bg-red-500/5 px-4 py-3 text-[13px] leading-relaxed text-[var(--color-fg-muted)]">
                         <p className="whitespace-pre-wrap">{display}</p>
                       </div>
-                      <div className="mt-1.5 flex justify-start opacity-100 transition sm:opacity-0 sm:group-hover/msg:opacity-100">
+                      <div className="mt-1.5 flex justify-start">
                         <WikiRagMessageCopy text={display} />
                       </div>
                     </div>
                   ) : (
-                    <div className="wikirag-msg-in wikirag-assistant-card group/msg space-y-3">
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--color-primary-muted)] text-[13px] font-semibold text-[var(--color-primary)]">
-                          ◈
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[12px] font-semibold text-[var(--color-fg)]">CORAX Wiki</p>
-                          <p className="text-[10.5px] text-[var(--color-fg-subtle)]">
-                            {streamingThis
-                              ? job
-                                ? t('wikirag.chat.workingAgent')
-                                : t('wikirag.chat.workingAsk')
-                              : job
-                                ? t('wikirag.chat.doneAgent')
-                                : t('wikirag.chat.doneAsk')}
-                            {turn.meta?.model ? ` · ${turn.meta.model}` : ''}
-                          </p>
-                        </div>
-                        {!streamingThis && display.trim() ? (
-                          <div className="opacity-100 transition sm:opacity-0 sm:group-hover/msg:opacity-100">
-                            <WikiRagMessageCopy text={display} />
-                          </div>
-                        ) : null}
+                    <div className="wikirag-assistant-card group/msg space-y-3">
+                      <div className="flex items-center gap-2">
+                        <p className="min-w-0 flex-1 text-[12px] text-[var(--color-fg-muted)]">
+                          <span className="font-semibold text-[var(--color-primary)]">CORAX</span>
+                          {' · '}
+                          {streamingThis
+                            ? job
+                              ? t('wikirag.chat.workingAgent')
+                              : t('wikirag.chat.workingAsk')
+                            : job
+                              ? t('wikirag.chat.doneAgent')
+                              : t('wikirag.chat.doneAsk')}
+                        </p>
+                        {!streamingThis && display.trim() ? <WikiRagMessageCopy text={display} /> : null}
                       </div>
 
                       {turn.trace?.length ? (
@@ -582,17 +582,27 @@ export function WikiRagChat({
                       ) : null}
 
                       {display || !streamingThis ? (
-                        <div className="wikirag-answer-body rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3.5">
+                        <div className="wikirag-answer-body">
                           <WikiRagStreamAnswer text={display} streaming={streamingThis} />
                         </div>
                       ) : null}
 
-                      {job && !streamingThis && display.trim() ? (
+                      {offersFile ? (
                         <div className="wikirag-deliver">
+                          <p className="wikirag-deliver-name">corax-zayavka.md</p>
                           <p>{t('wikirag.chat.openRequest')}</p>
-                          <button type="button" onClick={() => downloadAgentFile(display)}>
-                            {t('wikirag.chat.deliverFile')}
-                          </button>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setFilePreview((current) => (current === turnIdx ? null : turnIdx))}
+                            >
+                              {filePreview === turnIdx ? t('wikirag.chat.deliverHide') : t('wikirag.chat.deliverPreview')}
+                            </button>
+                            <button type="button" className="is-primary" onClick={() => downloadAgentFile(display)}>
+                              {t('wikirag.chat.deliverFile')}
+                            </button>
+                          </div>
+                          {filePreview === turnIdx ? <pre className="wikirag-deliver-preview">{display}</pre> : null}
                         </div>
                       ) : null}
 

@@ -31,16 +31,21 @@ export function WikiRagMessageCopy({
       }}
       title={done ? t('wikirag.chat.copied') : t('wikirag.chat.copy')}
       aria-label={done ? t('wikirag.chat.copied') : t('wikirag.chat.copy')}
-      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition ${
-        onPrimary
-          ? 'bg-white/15 text-white/90 hover:bg-white/25 hover:text-white'
-          : 'border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]'
+      className={`inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-lg px-1.5 transition ${
+        done
+          ? 'bg-[var(--color-primary-muted)] text-[var(--color-primary)]'
+          : onPrimary
+            ? 'bg-white/15 text-white/90 hover:bg-white/25 hover:text-white'
+            : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]'
       }`}
     >
       {done ? (
-        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-          <path d="M3.5 8.2 6.4 11l6.1-6.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+        <>
+          <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+            <path d="M3.5 8.2 6.4 11l6.1-6.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span className="pr-0.5 text-[11px] font-semibold">{t('wikirag.chat.copied')}</span>
+        </>
       ) : (
         <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
           <rect x="5.2" y="5.2" width="7.2" height="7.2" rx="1.4" />

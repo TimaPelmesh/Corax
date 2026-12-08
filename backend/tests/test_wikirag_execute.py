@@ -83,6 +83,28 @@ def test_render_request_recomputes_order():
     assert "Картридж цвет" in text
     assert "не языковая модель" in text
     assert "не закрываю" in text
+    assert "прочее" in text.lower()
+    assert "Кабель" not in text
+
+
+def test_printer_request_leaves_other_stock_out():
+    text = render_consumables_request(
+        "заявка на картриджи для принтеров",
+        printers_text=(
+            "Сводка цвета: color=1 mono=0 unknown=0\n"
+            "- chroma=color | name=ColorJet | toner=40% | ip=1\n"
+        ),
+        warehouse_text=(
+            "Сводка склада: color_used=9 color_stock=2 mono_used=0 mono_stock=0 other_used=20 other_stock=15\n"
+            "- chroma=color | name=Картридж цвет | used=9 | stock=2\n"
+            "- chroma=other | name=Кабель HDMI | used=20 | stock=15\n"
+        ),
+        park_text="- ПК: 12",
+        today=date(2026, 12, 8),
+    )
+    assert "Кабель" not in text
+    assert "Прочие" not in text
+    assert "к заказу 4" in text
 
 
 @pytest.mark.asyncio
