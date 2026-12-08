@@ -46,6 +46,7 @@ from app.routers import (
     dashboard,
     database_backup,
     diagrams,
+    events,
     monitors,
     network,
     notes,
@@ -514,6 +515,7 @@ for base in ("/api/v1", "/api"):
     app.include_router(network.router, prefix=base)
     app.include_router(diagrams.router, prefix=base)
     app.include_router(dashboard.router, prefix=base)
+    app.include_router(events.router, prefix=base)
     app.include_router(tags.router, prefix=base)
     app.include_router(request_categories.router, prefix=base)
     app.include_router(risks.router, prefix=base)

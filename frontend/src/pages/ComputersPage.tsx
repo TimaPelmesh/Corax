@@ -328,8 +328,8 @@ export function ComputersPage() {
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <PageHeader icon={<IconPcs className="h-6 w-6" />} title={t('titles.computers')} />
 
-      <div className="chrome-glass-card mb-4 flex shrink-0 flex-col gap-3 p-4 sm:flex-row sm:flex-wrap sm:items-end sm:gap-3">
-        <div className="min-w-[min(100%,40rem)] flex-[1.5] basis-[min(100%,40rem)]">
+      <div className="chrome-glass-card mb-3 flex shrink-0 flex-col gap-2 p-3 lg:flex-row lg:items-end">
+        <div className="min-w-0 flex-1">
           <label htmlFor="pc-host-search" className="app-label">
             {t('computers.hostLabel')}
           </label>
@@ -380,7 +380,7 @@ export function ComputersPage() {
                   <button
                     key={key}
                     type="button"
-                    className={`inline-flex min-h-11 items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold transition sm:min-h-0 sm:justify-start sm:px-3 sm:text-sm ${
+                    className={`inline-flex min-h-0 items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium transition ${
                       on
                         ? 'bg-[var(--color-primary-muted)] text-[var(--color-fg)]'
                         : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-fg)]'

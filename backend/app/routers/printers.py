@@ -653,7 +653,16 @@ async def _poll_printer_db(printer_id: int, db: AsyncSession):
     if not ip:
         raise HTTPException(status_code=400, detail="У принтера нет IP для опроса")
     cfg = await get_effective_printer_poll_config(db)
-    await poll_single_printer(row, cfg)
+    summary = await poll_single_printer(row, cfg)
+    if summary:
+        from app.fleet_events import note_event
+
+        subject = (row.name or row.ip_address or "Принтер").strip()[:160]
+        try:
+            async with db.begin_nested():
+                await note_event(db, kind="printer", subject=subject, summary=summary)
+        except Exception:
+            pass
     await db.commit()
     await db.refresh(row)
     hostname = None

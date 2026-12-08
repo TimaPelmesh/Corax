@@ -1792,6 +1792,14 @@ export type LlmAuditHostOption = {
   last_sample_at: string | null
 }
 
+export type FleetEventRow = {
+  id: number
+  created_at: string
+  kind: string
+  subject: string
+  summary: string
+}
+
 export const api = {
   health: () => request<{ status: string; api: string }>(`${API_PREFIX}/health`),
 
@@ -1832,6 +1840,11 @@ export const api = {
 
   dashboardSummary: async () =>
     normalizeDashboardSummary(await request<DashboardSummary>(`${API_PREFIX}/dashboard/summary`)),
+
+  fleetEvents: (kind?: string) => {
+    const q = kind && kind !== 'all' ? `?kind=${encodeURIComponent(kind)}` : ''
+    return request<FleetEventRow[]>(`${API_PREFIX}/events${q}`)
+  },
 
   settingsBoard: () => request<{ items: SettingsBoardItem[] }>(`${API_PREFIX}/settings/board`),
 

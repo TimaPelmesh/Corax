@@ -265,6 +265,18 @@ class AssetChangeLog(Base):
     payload_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+class FleetEvent(Base):
+    """One short line. Capped in fleet_events.note_event so the table stays small."""
+
+    __tablename__ = "fleet_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    kind: Mapped[str] = mapped_column(String(16), index=True)
+    subject: Mapped[str] = mapped_column(String(160))
+    summary: Mapped[str] = mapped_column(String(240))
+
+
 service_request_assignees = Table(
     "service_request_assignees",
     Base.metadata,

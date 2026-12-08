@@ -32,6 +32,7 @@ const ROUTE_TITLES: Array<{ path: string; key: MessageKey; end?: boolean }> = [
   { path: '/settings/llm', key: 'titles.llm' },
   { path: '/settings/tags', key: 'titles.tags' },
   { path: '/settings', key: 'titles.settings', end: true },
+  { path: '/events', key: 'titles.events' },
   { path: '/risks', key: 'titles.risks' },
   { path: '/software', key: 'titles.software' },
   { path: '/assist', key: 'titles.assist' },

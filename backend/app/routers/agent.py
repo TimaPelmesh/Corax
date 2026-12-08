@@ -334,9 +334,26 @@ async def _submit_inventory_db(
             raw_payload=None,
         )
 
+    old_software: set[str] = set()
+    hardware_lines: list[str] = []
     if pc:
         _guard_agent_identity(pc, report)
         action = "updated"
+        old_software = set(
+            (
+                await db.execute(select(InstalledSoftware.name).where(InstalledSoftware.computer_id == pc.id))
+            ).scalars().all()
+        )
+        from app.fleet_events import hardware_summaries
+
+        hardware_lines = hardware_summaries(
+            old_cpu=pc.cpu,
+            new_cpu=report.cpu,
+            old_ram=pc.ram_gb,
+            new_ram=report.ram_gb,
+            old_gpu=pc.gpu_name,
+            new_gpu=gpu_name,
+        )
         pc.serial_number = report.serial_number or pc.serial_number
         pc.mac_primary = report.mac_primary or pc.mac_primary
         if ip_from_agent:
@@ -415,6 +432,21 @@ async def _submit_inventory_db(
             )
         )
         saved_sw += 1
+
+    from app.fleet_events import new_software_summary, note_event
+
+    software_line = new_software_summary(
+        old_software,
+        {s.name for s in report.software if (s.name or "").strip()},
+    )
+    try:
+        async with db.begin_nested():
+            if software_line:
+                await note_event(db, kind="software", subject=hn, summary=software_line)
+            for line in hardware_lines:
+                await note_event(db, kind="hardware", subject=hn, summary=line)
+    except Exception:
+        log.exception("fleet event skipped for %s", hn)
 
     for p in report.peripherals:
         k = (p.kind or "other").strip()[:32] or "other"

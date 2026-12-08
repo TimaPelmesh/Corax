@@ -14,6 +14,9 @@ const Layout = lazyPage(() => import('./pages/Layout').then((module) => ({ defau
 const DashboardPage = lazyPage(() =>
   import('./pages/DashboardPage').then((module) => ({ default: module.DashboardPage })),
 )
+const EventsPage = lazyPage(() =>
+  import('./pages/EventsPage').then((module) => ({ default: module.EventsPage })),
+)
 const RiskCenterPage = lazyPage(() =>
   import('./pages/RiskCenterPage').then((module) => ({ default: module.RiskCenterPage })),
 )
@@ -181,6 +184,7 @@ export default function App() {
         }
       >
         <Route index element={<DashboardPage />} />
+        <Route path="events" element={<EventsPage />} />
         <Route path="risks" element={<RiskCenterPage />} />
         <Route path="software" element={<SoftwarePage />} />
         <Route path="computers" element={<ComputersPage />} />

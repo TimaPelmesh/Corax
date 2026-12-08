@@ -75,6 +75,7 @@ export function prefsNavItems(user: { is_superuser?: boolean; role?: string } | 
   }
   const items: PrefsNavItem[] = [
     { path: '/', labelKey: 'nav.dashboard' },
+    { path: '/events', labelKey: 'nav.events' },
     { path: '/risks', labelKey: 'nav.risks' },
     { path: '/computers', labelKey: 'nav.computers' },
     { path: '/network-map', labelKey: 'nav.networkMap' },
@@ -145,6 +146,12 @@ export function buildNavSections(user: { is_superuser?: boolean; role?: string }
       hideTitle: true,
       items: [
         { to: '/', end: true, icon: IconDashboard, labelKey: 'nav.dashboard', keywords: ['home', 'главная'] },
+        {
+          to: '/events',
+          icon: IconActivity,
+          labelKey: 'nav.events',
+          keywords: ['events', 'события', 'журнал', 'логи', 'log'],
+        },
         {
           to: '/risks',
           icon: IconLock,

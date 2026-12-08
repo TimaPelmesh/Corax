@@ -467,29 +467,22 @@ export function WikiRagChat({
       >
         <div className="mx-auto w-full max-w-3xl space-y-5">
         {visibleTurns.length === 0 && !sending ? (
-          <div className="wikirag-empty mx-auto max-w-2xl space-y-6 pt-[min(10vh,5rem)]">
-            <div className="space-y-2 text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--color-primary-muted)] text-[var(--color-primary)] shadow-sm">
-                <span className="text-lg font-semibold">◈</span>
-              </div>
-              <h2 className="text-[1.35rem] font-semibold tracking-tight text-[var(--color-fg)]">
-                Wiki Ассистент
-              </h2>
-              <p className="mx-auto max-w-md text-[13px] leading-relaxed text-[var(--color-fg-muted)]">
+          <div className="wikirag-empty mx-auto max-w-xl space-y-4 pt-6">
+            <div className="space-y-1.5">
+              <h2 className="text-[15px] font-semibold tracking-tight text-[var(--color-fg)]">Wiki Ассистент</h2>
+              <p className="max-w-lg text-[13px] leading-relaxed text-[var(--color-fg-muted)]">
                 {chatMode === 'agent' ? t('wikirag.chat.agentEmptyHint') : t('wikirag.chat.emptyHint')}
               </p>
             </div>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
               {(chatMode === 'agent'
                 ? [t('wikirag.chat.agentSample1'), t('wikirag.chat.agentSample2'), t('wikirag.chat.agentSample3')]
                 : [t('wikirag.chat.sample1'), t('wikirag.chat.sample2'), t('wikirag.chat.sample3'), t('wikirag.chat.sample4')]
-              ).map((hint, index) => (
+              ).map((hint) => (
                 <button
                   key={hint}
                   type="button"
-                  className={`wikirag-suggestion rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-3 text-left text-[13px] leading-relaxed text-[var(--color-fg-muted)] transition-colors hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)] ${
-                    chatMode === 'agent' && index === 0 ? 'sm:col-span-2' : ''
-                  }`}
+                  className="wikirag-suggestion rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-left text-[13px] leading-snug text-[var(--color-fg-muted)] transition-colors hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]"
                   onClick={() => setInput(hint)}
                 >
                   {hint}

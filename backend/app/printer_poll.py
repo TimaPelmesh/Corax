@@ -116,7 +116,7 @@ async def poll_single_printer(
     cfg: EffectivePrinterPollConfig,
     *,
     now: datetime | None = None,
-) -> None:
+) -> str | None:
     now = now or datetime.now(timezone.utc)
     ip = (row.ip_address or "").strip()
     if not ip:
@@ -170,8 +170,13 @@ async def poll_single_printer(
             loc = usable_sys_location(snap.sys_location)
             if loc:
                 row.location = loc[:255]
+        from app.fleet_events import cartridge_replacements
+
+        jumps = cartridge_replacements(row.supplies_json, list(snap.supplies or []))
         row.supplies_json = json.dumps([s.to_dict() for s in snap.supplies], ensure_ascii=False)
-        return
+        if jumps:
+            return "; ".join(jumps)[:240]
+        return None
 
     # SNMP failed — ping only to distinguish offline vs SNMP misconfig.
     ping_ok = await ping_ip(ip, cfg.ping_timeout_ms)
@@ -240,12 +245,16 @@ async def run_printer_poll_cycle(
 
     now = datetime.now(timezone.utc)
 
+    cartridge_notes: list[tuple[str, str]] = []
+
     async def one(row: Printer) -> None:
         ip = (row.ip_address or "").strip()
         if not ip:
             stats.skipped += 1
             return
-        await poll_single_printer(row, cfg, now=now)
+        summary = await poll_single_printer(row, cfg, now=now)
+        if summary:
+            cartridge_notes.append(((row.name or row.ip_address or "Принтер").strip()[:160], summary))
         stats.polled += 1
         if row.poll_status == "online":
             stats.online += 1
@@ -258,6 +267,16 @@ async def run_printer_poll_cycle(
 
     if rows:
         await run_async_pool(rows, one, _poll_concurrency(cfg))
+
+    if cartridge_notes:
+        from app.fleet_events import note_event
+
+        for subject, summary in cartridge_notes:
+            try:
+                async with db.begin_nested():
+                    await note_event(db, kind="printer", subject=subject, summary=summary)
+            except Exception:
+                pass
 
     stats.duration_ms = int((time.monotonic() - t0) * 1000)
     stats.message = format_poll_message(stats)
