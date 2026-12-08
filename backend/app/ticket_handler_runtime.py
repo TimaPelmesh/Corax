@@ -28,6 +28,7 @@ from app.routers.agent import _reported_assigned_user
 from app.search_index import index_service_request
 from app.ticket_client_identity import is_dockerish_ip, normalize_ip, reverse_dns_shortname, sam_account
 from app.service_request_tickets import ensure_ticket_no
+from app.ticket_category import classify_category_fast, match_category_path as _match_path
 from app.wikirag_lm import coerce_parsed, lm_studio_chat
 
 logger = logging.getLogger(__name__)
@@ -461,62 +462,6 @@ async def _load_category_paths(db: AsyncSession) -> list[str]:
     )
     paths = collect_category_paths(build_category_tree(rows))
     return paths or list(DEFAULT_REQUEST_CATEGORIES)
-
-
-_CATEGORY_RULES: list[tuple[tuple[str, ...], str]] = [
-    (("картридж", "тонер", "замен"), "Принтеры и Сканеры > Замена картриджей"),
-    (("замин", "бумаг"), "Принтеры и Сканеры > Замина бумаги"),
-    (("принтер", "сканер", "мфу", "печать", "не печата"), "Принтеры и Сканеры > Прочее"),
-    (("bitrix", "битрикс", "б24", "b24"), "Програмное обеспечение > Прочее ПО"),
-    (("outlook", "почт", "отбивк"), "Програмное обеспечение > Outlook > Отбивка почты"),
-    (("переадрес",), "Програмное обеспечение > Outlook > Переадресация"),
-    (("outlook",), "Програмное обеспечение > Outlook"),
-    (("rdp", "удаленн", "remote", "vpn", "citrix"), "Програмное обеспечение > Настройка удаленного рабочего места"),
-    (("windows", "обновлен", "ос ", "операцион"), "Програмное обеспечение > Обновление ОС"),
-    (("zoom", "teams", "trueconf", "видеоконферен", "презентац", "проектор"), "Видеоконференции и презентации"),
-    (("интернет", "wifi", "wi-fi", "сеть", "кабель", "пинг"), "Связь > Проблемы с интернетом"),
-    (("телефон", "атс", "voip", "трубк"), "Связь > Проблемы с телефонией"),
-    (("монитор", "клавиатур", "мыш", "перифери", "наушник", "колонк"), "Оборудование > Проблемы с периферийными устройствами"),
-    (("системн", "системный блок", "не включа", "синий экран", "bsod", "перезагруз"), "Оборудование > Проблемы с системным блоком"),
-    (("установ", "доп. оборуд", "дополнительн"), "Оборудование > Установка доп. оборудования"),
-    (("демонтаж",), "Организационные вопросы > демонтаж места сотрудника"),
-    (("перенос", "переезд"), "Организационные вопросы > Перенос рабочего места"),
-    (("новый сотрудник", "рабочее место для"), "Организационные вопросы > Рабочее место для нового сотрудника"),
-    (("организац",), "Организационные вопросы"),
-    (("програм", "софт", "office", "1с", "1c"), "Програмное обеспечение > Прочее ПО"),
-]
-
-
-def _match_path(candidate: str, paths: list[str]) -> str | None:
-    c = (candidate or "").strip()
-    if not c:
-        return None
-    low = c.lower()
-    for p in paths:
-        if p.lower() == low:
-            return p
-    for p in paths:
-        if low in p.lower() or p.lower() in low:
-            return p
-    last = low.split(">")[-1].strip()
-    for p in paths:
-        if p.lower().split(">")[-1].strip() == last:
-            return p
-    return None
-
-
-def classify_category_fast(title: str, description: str, paths: list[str]) -> str | None:
-    text = f"{title}\n{description}".lower()
-    for keys, preferred in _CATEGORY_RULES:
-        if any(k in text for k in keys):
-            hit = _match_path(preferred, paths)
-            if hit:
-                return hit
-            pref_root = preferred.split(">")[0].strip().lower()
-            for p in paths:
-                if p.lower().startswith(pref_root):
-                    return p
-    return None
 
 
 def extract_category_from_llm(parsed: dict[str, Any], answer: str, paths: list[str]) -> str | None:

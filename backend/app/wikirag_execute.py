@@ -1073,6 +1073,14 @@ def build_resolution_draft(
             manual=True,
         )
     ]
+    category = (fields.get("Категория") or "").strip()
+    if _category_disagrees(fields) and category.lower() not in _EMPTY_FIELD:
+        steps.append(
+            _work_step(
+                f"По тексту заявки это «{title}». Категорию «{category}» к этой работе не подставляю.",
+                manual=True,
+            )
+        )
     computer = _computer_step(host, computer_text)
     if computer is not None:
         steps.append(computer)
@@ -1409,18 +1417,43 @@ def _ticket_subject(fields: dict[str, str], fallback: str) -> str:
 
 
 def _wiki_query(fields: dict[str, str], fallback: str) -> str:
+    keys = ("Заголовок",) if _category_disagrees(fields) else ("Категория", "Заголовок")
     parts: list[str] = []
-    for key in ("Категория", "Заголовок"):
+    for key in keys:
         value = (fields.get(key) or "").strip()
         if value and value.lower() not in _EMPTY_FIELD:
             parts.append(value)
     return (" ".join(parts) or fallback)[:300]
 
 
+_DEVICE_WORDS = ("монитор", "дисплей", "клавиатур", "мыш", "перифери", "наушник", "колонк", "веб-камер", "вебкамер")
+_CARTRIDGE_WORDS = ("картридж", "тонер", "чернил")
+_PRINT_WORDS = ("принтер", "печат", "тонер", "картридж", "чернил", "мфу", "сканер")
+
+
+def _subject_text(fields: dict[str, str]) -> str:
+    return " ".join((fields.get(key) or "") for key in ("Заголовок", "Описание")).lower()
+
+
+def _category_disagrees(fields: dict[str, str]) -> bool:
+    """The form category must not rename the device written in the title."""
+    subject = _subject_text(fields)
+    category = (fields.get("Категория") or "").lower()
+    names_device = any(word in subject for word in _DEVICE_WORDS)
+    category_is_cartridge = any(word in category for word in _CARTRIDGE_WORDS)
+    subject_is_cartridge = any(word in subject for word in _CARTRIDGE_WORDS)
+    return names_device and category_is_cartridge and not subject_is_cartridge
+
+
 def _is_print_ticket(fields: dict[str, str], question: str) -> bool:
+    subject = _subject_text(fields)
+    if any(word in subject for word in _DEVICE_WORDS) and not any(word in subject for word in _CARTRIDGE_WORDS):
+        return False
     blob = " ".join((fields.get(key) or "") for key in ("Категория", "Заголовок", "Описание", "Место"))
     low = f"{blob}\n{question}".lower()
-    return any(key in low for key in ("принтер", "печат", "тонер", "картридж", "мфу"))
+    if _category_disagrees(fields):
+        low = subject
+    return any(key in low for key in _PRINT_WORDS)
 
 
 def _place_name(fields: dict[str, str]) -> str:

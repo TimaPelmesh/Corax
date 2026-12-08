@@ -227,7 +227,7 @@ async def test_generic_agent_plans_then_reads_only_the_park():
     assert "critique" in kinds
 
 
-def _delegate_message(*, title: str, description: str = "—", computer: str = "—") -> str:
+def _delegate_message(*, title: str, description: str = "—", computer: str = "—", category: str = "—") -> str:
     return "\n".join(
         [
             "[[corax-delegate]]",
@@ -235,7 +235,7 @@ def _delegate_message(*, title: str, description: str = "—", computer: str = "
             f"Заголовок: {title}",
             f"Описание: {description}",
             "Инициатор: Иванов",
-            "Категория: —",
+            f"Категория: {category}",
             "Статус: Открыта",
             "Приоритет: Обычный",
             "Ответственные: —",
@@ -1288,6 +1288,62 @@ async def test_dead_network_still_answers_from_the_snapshot(monkeypatch):
     assert calls["n"] == 0
     assert "HP" in result.content
     assert result.stats["acceptance"]["passed"] is True
+
+
+def test_monitor_replacement_is_not_a_cartridge_category():
+    from app.request_categories_defaults import DEFAULT_REQUEST_CATEGORIES
+    from app.ticket_category import classify_category_fast
+
+    paths = list(DEFAULT_REQUEST_CATEGORIES)
+    monitor = classify_category_fast("Замена монитора", "нужно заменить монитор", paths)
+    cartridge = classify_category_fast("Замена картриджа", "закончился тонер", paths)
+    keyboard = classify_category_fast("Замена клавиатуры", "", paths)
+    printer = classify_category_fast("Принтер не печатает", "", paths)
+    assert monitor == "Оборудование > Проблемы с периферийными устройствами"
+    assert keyboard == "Оборудование > Проблемы с периферийными устройствами"
+    assert cartridge == "Принтеры и Сканеры > Замена картриджей"
+    assert printer == "Принтеры и Сканеры > Прочее"
+
+
+@pytest.mark.asyncio
+async def test_monitor_replacement_does_not_become_a_cartridge_job():
+    seen: list[str] = []
+
+    async def fake_tool(name, args, **kwargs):
+        seen.append(name)
+        if name == "get_ticket":
+            return "### tool:get_ticket\n- #12 status=open title=Замена монитора", []
+        if name == "query_corax":
+            return "### tool:query_corax\n- ПК: 1", []
+        if name == "search_wiki":
+            assert "картридж" not in str(args.get("query") or "").lower()
+            assert "монитор" in str(args.get("query") or "").lower()
+            return "### tool:search_wiki\n(пусто)", []
+        raise AssertionError(name)
+
+    async def no_sleep(*_a, **_k):
+        return None
+
+    with (
+        patch("app.wikirag_execute._run_tool", new=fake_tool),
+        patch("app.wikirag_execute.asyncio.sleep", new=no_sleep),
+    ):
+        result = await collect_execute_agent(
+            db=AsyncMock(),
+            question=_delegate_message(
+                title="Замена монитора",
+                description="нужно заменить монитор",
+                category="Принтеры и Сканеры > Замена картриджей",
+            ),
+            documents=[],
+        )
+
+    assert "search_printers" not in seen
+    assert "search_warehouse" not in seen
+    assert "Замена монитора" in result.content
+    assert "не подставляю" in result.content
+    assert "Тонер" not in result.content
+    assert "к заказу" not in result.content
 
 
 def test_golden_fixtures_name_the_three_playbooks():
