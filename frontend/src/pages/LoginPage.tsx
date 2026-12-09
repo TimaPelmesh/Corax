@@ -4,7 +4,6 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../AuthContext'
 import { CoraxLogo } from '../components/CoraxLogo'
-import { IconBook, IconPcs, IconTicket } from '../components/icons'
 import { useLocale } from '../i18n/LocaleContext'
 import { markLoginGreeting } from '../loginGreeting'
 
@@ -185,20 +184,12 @@ export function LoginPage() {
             <div className="login-wordmark-row login-logo-mark">
               <CoraxLogo variant="wordmark" alt="Corax" className="login-wordmark" />
             </div>
-            <ul className="login-points">
-              <li className="login-point" title={t('login.pointFleet')} aria-label={t('login.pointFleet')}>
-                <IconPcs className="h-5 w-5" />
-              </li>
-              <li className="login-point" title={t('login.pointRequests')} aria-label={t('login.pointRequests')}>
-                <IconTicket className="h-5 w-5" />
-              </li>
-              <li className="login-point" title={t('login.pointKnowledge')} aria-label={t('login.pointKnowledge')}>
-                <IconBook className="h-5 w-5" />
-              </li>
-            </ul>
           </div>
 
           <div className="login-bird-shell login-logo-mark">
+            <span className="login-bird-orbit" aria-hidden />
+            <span className="login-bird-orbit login-bird-orbit-slow" aria-hidden />
+            <span className="login-bird-glass" aria-hidden />
             <CoraxLogo variant="bird" alt="" />
           </div>
         </div>

@@ -1021,16 +1021,47 @@ body {
     box-shadow var(--motion-hover) var(--motion-snap);
 }
 
+.sidebar-link::before,
+.sidebar-group::before {
+  content: '';
+  position: absolute;
+  left: 0.28rem;
+  top: 22%;
+  bottom: 22%;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  opacity: 0;
+  box-shadow: 0 0 8px var(--color-primary);
+  transition: opacity 160ms var(--motion-snap);
+}
+
 .sidebar-link:hover,
-.sidebar-group:hover {
-  background: var(--color-surface-muted);
+.sidebar-group:hover,
+.sidebar-link:focus-visible,
+.sidebar-group:focus-visible {
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
   color: var(--color-fg);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 32%, transparent),
+    0 0 18px color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
+
+.sidebar-link:hover::before,
+.sidebar-group:hover::before,
+.sidebar-link:focus-visible::before,
+.sidebar-group:focus-visible::before,
+.sidebar-link-active::before {
+  opacity: 1;
 }
 
 .sidebar-link-active {
   background: var(--color-primary-muted);
   color: var(--color-primary);
   font-weight: 600;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 28%, transparent),
+    0 0 16px color-mix(in srgb, var(--color-primary) 20%, transparent);
 }
 
 .sidebar-link-icon,
@@ -1042,13 +1073,16 @@ body {
   align-items: center;
   justify-content: center;
   color: var(--color-fg-subtle);
-  transition: color 140ms ease;
+  transition: color 160ms ease, filter 160ms ease;
 }
 
 .sidebar-link:hover .sidebar-link-icon,
 .sidebar-group:hover .sidebar-group-icon,
+.sidebar-link:focus-visible .sidebar-link-icon,
+.sidebar-group:focus-visible .sidebar-group-icon,
 .sidebar-link-active .sidebar-link-icon {
   color: var(--color-primary);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--color-primary) 65%, transparent));
 }
 
 .sidebar-group {
@@ -3694,6 +3728,7 @@ body {
   .login-glass-error,
   .login-spinner,
   .login-glow,
+  .login-bird-orbit,
   .login-page .login-wordmark,
   .help-card,
   .help-glow,
@@ -4941,7 +4976,8 @@ body {
   position: relative;
   z-index: 1;
   display: flex;
-  width: min(100%, 21rem);
+  width: min(100%, 22rem);
+  aspect-ratio: 1;
   align-self: center;
   align-items: center;
   justify-content: center;
@@ -4949,9 +4985,47 @@ body {
   padding: 0;
 }
 
+.login-bird-orbit {
+  position: absolute;
+  inset: 2%;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0 68%,
+    color-mix(in srgb, var(--color-primary) 15%, transparent) 78%,
+    var(--color-primary) 88%,
+    transparent 100%
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  animation: login-orbit 16s linear infinite;
+}
+
+.login-bird-orbit-slow {
+  inset: 8%;
+  opacity: 0.55;
+  animation-duration: 26s;
+  animation-direction: reverse;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+}
+
+.login-bird-glass {
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  background:
+    linear-gradient(165deg, color-mix(in srgb, var(--color-surface) 78%, white) 0%, color-mix(in srgb, var(--color-primary) 10%, transparent) 100%);
+  border: 1px solid color-mix(in srgb, var(--color-fg) 12%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 55%, transparent),
+    inset 0 -18px 28px color-mix(in srgb, var(--color-primary) 10%, transparent),
+    0 22px 46px color-mix(in srgb, var(--color-primary) 18%, transparent);
+  backdrop-filter: blur(16px);
+}
+
 .login-bird {
   position: relative;
-  width: 100%;
+  z-index: 1;
+  width: 78%;
 }
 
 .login-bird-img {
@@ -4959,11 +5033,17 @@ body {
   display: block;
   width: 100%;
   height: auto;
-  max-height: 23rem;
+  max-height: none;
   object-fit: contain;
   mix-blend-mode: normal;
   user-select: none;
-  filter: drop-shadow(0 18px 28px rgb(37 99 235 / 0.12));
+  filter: drop-shadow(0 16px 22px color-mix(in srgb, var(--color-primary) 32%, transparent));
+}
+
+@keyframes login-orbit {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .login-brand-copy {
@@ -4996,30 +5076,6 @@ body {
   font-size: 0.875rem;
   line-height: 1.55;
   color: var(--color-fg-muted);
-}
-
-.login-points {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.45rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.login-point {
-  display: inline-flex;
-  width: 2.5rem;
-  height: 2.5rem;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  color: var(--color-primary);
 }
 
 .login-panel,
@@ -5400,7 +5456,7 @@ body {
   .login-brand-panel {
     display: grid;
     min-height: 0;
-    grid-template-columns: 4.25rem minmax(0, 1fr);
+    grid-template-columns: 5.25rem minmax(0, 1fr);
     grid-template-areas: "bird copy";
     align-items: center;
     gap: 0.85rem;
@@ -5429,23 +5485,13 @@ body {
     position: relative;
     top: auto;
     right: auto;
-    width: 4.25rem;
+    width: 5.25rem;
     margin: 0;
     padding: 0;
   }
 
   .login-bird-img {
-    max-height: 4.25rem;
-  }
-
-  .login-points {
-    justify-content: flex-start;
-    margin: 0;
-  }
-
-  .login-point {
-    width: 2.15rem;
-    height: 2.15rem;
+    max-height: none;
   }
 
   .login-panel,
@@ -5461,17 +5507,13 @@ body {
 
 @media (max-width: 380px) {
   .login-brand-panel {
-    grid-template-columns: 3.5rem minmax(0, 1fr);
+    grid-template-columns: 4.25rem minmax(0, 1fr);
     gap: 0.65rem;
     padding: 0.75rem 0.85rem;
   }
 
   .login-bird-shell {
-    width: 3.5rem;
-  }
-
-  .login-bird-img {
-    max-height: 3.5rem;
+    width: 4.25rem;
   }
 
   .login-page .login-wordmark {
@@ -5672,6 +5714,7 @@ thead .app-table-sticky-col,
   .login-card-enter,
   .login-field-enter,
   .login-logo-mark,
+  .login-bird-orbit,
   .login-page,
   .help-card,
   .risk-card-enter,
