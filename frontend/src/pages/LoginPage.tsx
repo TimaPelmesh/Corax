@@ -184,13 +184,22 @@ export function LoginPage() {
 
       <section className="login-shell" aria-label={t('login.title')}>
         <div className="login-brand-panel login-card-enter">
-          <div className="login-wordmark-row login-logo-mark">
-            <CoraxLogo variant="wordmark" alt="Corax" className="login-wordmark" />
+          <div className="login-brand-intro">
+            <div className="login-wordmark-row login-logo-mark">
+              <CoraxLogo variant="wordmark" alt="Corax" className="login-wordmark" />
+            </div>
+            <p className="login-brand-text">{t('login.blurb')}</p>
           </div>
 
           <div className="login-bird-shell login-logo-mark">
             <CoraxLogo variant="bird" alt="" />
           </div>
+
+          <ul className="login-points">
+            <li>{t('login.pointFleet')}</li>
+            <li>{t('login.pointRequests')}</li>
+            <li>{t('login.pointKnowledge')}</li>
+          </ul>
         </div>
 
         <div

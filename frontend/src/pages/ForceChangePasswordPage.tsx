@@ -70,13 +70,13 @@ export function ForceChangePasswordPage() {
               <div className="min-w-0">
                 <h1 className="login-card-title">{t('login.mustChangeTitle')}</h1>
                 <p className="login-card-subtitle">{t('login.mustChangeSubtitle')}</p>
-                {user?.username ? <p className="mt-2 text-xs text-white/40">{user.username}</p> : null}
+                {user?.username ? <p className="mt-2 text-xs text-[var(--color-fg-subtle)]">{user.username}</p> : null}
               </div>
             </div>
 
             <form onSubmit={onSubmit} className="login-card-form">
               {error ? (
-                <p role="alert" className="rounded-lg border border-red-400/30 bg-red-500/15 px-3 py-2 text-sm text-red-100">
+                <p role="alert" className="rounded-[var(--radius-lg)] border border-[var(--color-error-border)] bg-[var(--color-error-bg)] px-3 py-2 text-sm text-[var(--color-error-fg)]">
                   {error}
                 </p>
               ) : null}
