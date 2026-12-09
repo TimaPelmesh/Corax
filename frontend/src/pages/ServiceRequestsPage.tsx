@@ -10,7 +10,7 @@ import {
   type UserDirectoryItem,
 } from '../api'
 import { useAuth } from '../AuthContext'
-import { IconCheckBadge, IconPencil } from '../components/icons'
+import { IconCheckBadge, IconClose, IconPencil } from '../components/icons'
 import { RemoteConnectMenu } from '../components/RemoteConnectMenu'
 import { AppModal } from '../components/ui/AppModal'
 import { collectCategoryPaths } from '../requestCategories'
@@ -1686,92 +1686,42 @@ export function ServiceRequestsPage() {
               className="app-modal-panel flex max-h-[100dvh] w-full max-w-[1400px] flex-col overflow-hidden rounded-none sm:max-h-[min(96dvh,calc(100vh-1.5rem))] sm:rounded-[var(--radius-2xl)]"
               onMouseDown={(e) => e.stopPropagation()}
             >
-              <form onSubmit={onSubmitRequest} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-3 sm:p-5">
-                <div className="sticky top-0 z-30 -mx-1 flex flex-col gap-3 rounded-xl border border-[var(--color-border)] bg-[color-mix(in_srgb,var(--color-surface)_92%,transparent)] px-3 py-3 shadow-sm backdrop-blur-md sm:flex-row sm:items-center sm:justify-between sm:px-4">
-                  <div className="min-w-0">
-                    <h2 id="ticket-form-title" className="truncate text-base font-semibold tracking-tight text-[var(--color-fg)] sm:text-lg">
-                      {editingRequestId != null
-                        ? t('requests.create.editTitle', { id: editingRequestId })
-                        : t('requests.create.newTitle')}
-                    </h2>
-                    <p className="mt-0.5 truncate text-xs text-[var(--color-fg-muted)] sm:text-sm">
-                      {editingRequestId != null
-                        ? t('requests.create.editSubtitle')
-                        : t('requests.create.newSubtitle')}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {canManageRequests ? (
-                      <RemoteConnectMenu
-                        hostname={
-                          pcList.find((c) => String(c.id) === computerId)?.hostname ||
-                          rows.find((r) => r.id === editingRequestId)?.computer_hostname
-                        }
-                      />
-                    ) : null}
-                    <button
-                      type="button"
-                      disabled={saving || editDeleting}
-                      onClick={cancelEditing}
-                      title={t('requests.create.cancelHint')}
-                      className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm font-medium hover:bg-[var(--color-bg-muted)] disabled:opacity-50"
-                    >
-                      {t('requests.create.cancel')}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={saving || editDeleting || !title.trim()}
-                      title={t('requests.create.delegateHint')}
-                      onClick={() => delegateToAssistant()}
-                      className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm font-medium hover:bg-[var(--color-bg-muted)] disabled:opacity-50"
-                    >
-                      {t('requests.create.delegate')}
-                    </button>
-                    <label className="flex max-w-xs items-start gap-2 text-xs text-[var(--color-fg-muted)]">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5"
-                        checked={allowWrites}
-                        onChange={(event) => setAllowWrites(event.target.checked)}
-                      />
-                      <span>{t('requests.create.allowWrites')}</span>
-                    </label>
-                    {editingRequestId != null && canManageRequests ? (
-                      <button
-                        type="button"
-                        disabled={saving || editDeleting}
-                        onClick={() => void removeEditingRequest()}
-                        className="rounded-lg border border-red-300/80 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-500/10"
-                      >
-                        {editDeleting ? t('requests.create.deleting') : t('requests.create.deleteRequest')}
-                      </button>
-                    ) : null}
-                    <button
-                      type="submit"
-                      disabled={saving || editDeleting}
-                      className="rounded-lg bg-[var(--color-primary)] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-                    >
-                      {saving
-                        ? editingRequestId != null
-                          ? t('requests.create.saving')
-                          : t('requests.create.creating')
-                        : editingRequestId != null
-                          ? t('requests.create.saveChanges')
-                          : t('requests.create.createRequest')}
-                    </button>
-                  </div>
+              <header className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--color-border)] px-4 py-3 sm:px-5 sm:py-4">
+                <div className="min-w-0">
+                  <h2 id="ticket-form-title" className="truncate text-base font-semibold tracking-tight text-[var(--color-fg)] sm:text-lg">
+                    {editingRequestId != null
+                      ? t('requests.create.editTitle', { id: editingRequestId })
+                      : t('requests.create.newTitle')}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[var(--color-fg-muted)] sm:text-sm">
+                    {editingRequestId != null
+                      ? t('requests.create.editSubtitle')
+                      : t('requests.create.newSubtitle')}
+                  </p>
+                  {ticketCounts ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+                      <span className="rounded-full bg-[var(--color-bg-muted)] px-2.5 py-1">
+                        {t('requests.create.total')}: <strong>{ticketCounts.all}</strong>
+                      </span>
+                      <span className="rounded-full bg-sky-500/10 px-2.5 py-1 text-sky-900 dark:text-sky-200">
+                        {t('requests.create.active')}: <strong>{ticketCounts.active}</strong>
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
-
-                {ticketCounts ? (
-                  <div className="flex flex-wrap gap-3 text-sm">
-                    <span className="rounded-lg bg-[var(--color-bg-muted)] px-3 py-1.5">
-                      {t('requests.create.total')}: <strong>{ticketCounts.all}</strong>
-                    </span>
-                    <span className="rounded-lg bg-sky-500/10 px-3 py-1.5 text-sky-900 dark:text-sky-200">
-                      {t('requests.create.active')}: <strong>{ticketCounts.active}</strong>
-                    </span>
-                  </div>
-                ) : null}
+                <button
+                  type="button"
+                  disabled={saving || editDeleting}
+                  onClick={cancelEditing}
+                  title={t('requests.create.cancelHint')}
+                  aria-label={t('common.close')}
+                  className="app-modal-panel__close"
+                >
+                  <IconClose className="h-5 w-5" />
+                </button>
+              </header>
+              <form onSubmit={onSubmitRequest} className="flex min-h-0 flex-1 flex-col">
+                <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-3 sm:p-5">
 
                 {draftMatchesTicket(agentDraft, editingRequestId) && agentDraft ? (
                   <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-muted)] px-4 py-3 text-sm">
@@ -2088,10 +2038,9 @@ export function ServiceRequestsPage() {
                     ) : null}
                   </div>
 
-                  <div className="flex flex-col gap-4 lg:col-span-4">
+                  <div className="flex flex-col gap-4 lg:sticky lg:top-0 lg:col-span-4 lg:self-start">
                     <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm sm:p-5">
-                      <h3 className="mb-3 text-sm font-semibold text-[var(--color-fg)]">{t('requests.create.status')}</h3>
-                      <div className="grid gap-3">
+                      <div className="grid gap-3 sm:grid-cols-2">
                         <label className="block">
                           <span className={CREATE_FORM_LABEL_CLS}>{t('requests.create.status')}</span>
                           <select
@@ -2128,20 +2077,6 @@ export function ServiceRequestsPage() {
                             ))}
                           </select>
                         </label>
-                        {editingRequestId != null && canManageRequests && isCloseableStatus(createStatus) ? (
-                          <button
-                            type="button"
-                            disabled={saving || editDeleting}
-                            title={t('requests.close.hint')}
-                            className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm font-medium hover:bg-[var(--color-bg-muted)] disabled:opacity-50"
-                            onClick={() => {
-                              const row = rows.find((r) => r.id === editingRequestId)
-                              if (row) void openCloseDialog(row)
-                            }}
-                          >
-                            {t('requests.close.confirm')}
-                          </button>
-                        ) : null}
                         <label className="block">
                           <span className={CREATE_FORM_LABEL_CLS}>{t('requests.create.priority')}</span>
                           <select
@@ -2159,7 +2094,7 @@ export function ServiceRequestsPage() {
                             ))}
                           </select>
                         </label>
-                        <label className="block">
+                        <label className="block sm:col-span-2">
                           <span className={CREATE_FORM_LABEL_CLS}>{t('requests.create.openedAt')}</span>
                           <input
                             type="datetime-local"
@@ -2170,7 +2105,7 @@ export function ServiceRequestsPage() {
                           />
                         </label>
                         {createStatus === 'in_progress' ? (
-                          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-muted)]/50 px-3 py-2">
+                          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-muted)]/50 px-3 py-2 sm:col-span-2">
                             <input
                               type="checkbox"
                               className="rounded border-[var(--color-border)]"
@@ -2192,7 +2127,7 @@ export function ServiceRequestsPage() {
                         {createStatus === 'done' ||
                         createStatus === 'cancelled' ||
                         (createStatus === 'in_progress' && usePlannedClose) ? (
-                          <label className="block">
+                          <label className="block sm:col-span-2">
                             <span className={CREATE_FORM_LABEL_CLS}>
                               {createStatus === 'in_progress'
                                 ? t('requests.create.plannedCloseAt')
@@ -2239,7 +2174,7 @@ export function ServiceRequestsPage() {
                         ) : null}
                         {createStatus === 'done' || createStatus === 'cancelled' ? (
                           <>
-                            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-muted)]/50 px-3 py-2">
+                            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-muted)]/50 px-3 py-2 sm:col-span-2">
                               <input
                                 type="checkbox"
                                 className="rounded border-[var(--color-border)]"
@@ -2253,7 +2188,7 @@ export function ServiceRequestsPage() {
                               <span className="text-xs text-[var(--color-fg)]">{t('requests.create.closedSameAsPlanned')}</span>
                             </label>
                             {!closedSameAsPlanned ? (
-                              <label className="block">
+                              <label className="block sm:col-span-2">
                                 <span className={CREATE_FORM_LABEL_CLS}>{t('requests.create.closedAt')}</span>
                                 <input
                                   type="datetime-local"
@@ -2266,17 +2201,104 @@ export function ServiceRequestsPage() {
                             ) : null}
                           </>
                         ) : null}
+                        {editingRequestId != null && canManageRequests && isCloseableStatus(createStatus) ? (
+                          <button
+                            type="button"
+                            disabled={saving || editDeleting}
+                            title={t('requests.close.hint')}
+                            className="app-btn app-btn-secondary w-full sm:col-span-2"
+                            onClick={() => {
+                              const row = rows.find((r) => r.id === editingRequestId)
+                              if (row) void openCloseDialog(row)
+                            }}
+                          >
+                            {t('requests.close.confirm')}
+                          </button>
+                        ) : null}
                       </div>
-                    </div>
-
-                    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-fg-muted)] shadow-sm">
-                      {t('requests.create.warehouseActionHint')}{' '}
-                      <a href="/warehouse" className="font-medium text-[var(--color-primary)] hover:underline">
-                        {t('requests.create.warehouseLink')}
-                      </a>
                     </div>
                   </div>
                 </div>
+
+                <p className="text-xs leading-relaxed text-[var(--color-fg-muted)]">
+                  {t('requests.create.warehouseActionHint')}{' '}
+                  <a href="/warehouse" className="font-medium text-[var(--color-primary)] hover:underline">
+                    {t('requests.create.warehouseLink')}
+                  </a>
+                </p>
+                </div>
+
+                <footer className="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-3 sm:px-5">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+                    <div className="flex min-w-0 flex-col gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {editingRequestId != null && canManageRequests ? (
+                          <button
+                            type="button"
+                            disabled={saving || editDeleting}
+                            onClick={() => void removeEditingRequest()}
+                            className="app-btn app-btn-danger"
+                          >
+                            {editDeleting ? t('requests.create.deleting') : t('requests.create.deleteRequest')}
+                          </button>
+                        ) : null}
+                        {editingRequestId != null && canManageRequests ? (
+                          <span className="mx-0.5 hidden h-6 w-px bg-[var(--color-border)] sm:block" aria-hidden="true" />
+                        ) : null}
+                        {canManageRequests ? (
+                          <RemoteConnectMenu
+                            hostname={
+                              pcList.find((c) => String(c.id) === computerId)?.hostname ||
+                              rows.find((r) => r.id === editingRequestId)?.computer_hostname
+                            }
+                          />
+                        ) : null}
+                        <button
+                          type="button"
+                          disabled={saving || editDeleting || !title.trim()}
+                          title={t('requests.create.delegateHint')}
+                          onClick={() => delegateToAssistant()}
+                          className="app-btn app-btn-secondary"
+                        >
+                          {t('requests.create.delegate')}
+                        </button>
+                      </div>
+                      <label className="flex max-w-xl items-start gap-2 text-xs leading-snug text-[var(--color-fg-muted)]">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={allowWrites}
+                          onChange={(event) => setAllowWrites(event.target.checked)}
+                        />
+                        <span>{t('requests.create.allowWrites')}</span>
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+                      <button
+                        type="button"
+                        disabled={saving || editDeleting}
+                        onClick={cancelEditing}
+                        title={t('requests.create.cancelHint')}
+                        className="app-btn app-btn-secondary"
+                      >
+                        {t('requests.create.cancel')}
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={saving || editDeleting}
+                        className="app-btn app-btn-primary"
+                      >
+                        {saving
+                          ? editingRequestId != null
+                            ? t('requests.create.saving')
+                            : t('requests.create.creating')
+                          : editingRequestId != null
+                            ? t('requests.create.saveChanges')
+                            : t('requests.create.createRequest')}
+                      </button>
+                    </div>
+                  </div>
+                </footer>
               </form>
             </div>
             </div>,
