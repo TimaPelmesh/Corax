@@ -4826,10 +4826,17 @@ body {
     max(2.5rem, env(safe-area-inset-bottom))
     max(1rem, env(safe-area-inset-left));
   color: var(--color-fg);
-  background:
-    radial-gradient(900px 420px at 8% 0%, color-mix(in srgb, var(--color-primary) 14%, transparent), transparent 62%),
-    radial-gradient(700px 360px at 96% 12%, color-mix(in srgb, var(--color-info-fg) 10%, transparent), transparent 58%),
-    var(--color-bg);
+  background: var(--color-bg);
+  animation: login-bg-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes login-bg-in {
+  from {
+    background-color: var(--color-surface);
+  }
+  to {
+    background-color: var(--color-bg);
+  }
 }
 
 .login-scene {
@@ -4840,15 +4847,11 @@ body {
   overflow: hidden;
 }
 
-.login-mesh {
-  position: absolute;
-  inset: 0;
-  opacity: 0.55;
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--color-primary) 10%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--color-primary) 10%, transparent) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: linear-gradient(to bottom, #000, transparent 88%);
+.login-mesh,
+.login-glow,
+.login-glow-c,
+.login-vignette {
+  display: none;
 }
 
 .login-glow {
@@ -4901,41 +4904,19 @@ body {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  justify-content: flex-start;
+  justify-content: center;
   overflow: hidden;
+  gap: 1.25rem;
   border-right: 1px solid var(--color-border);
   padding: 2rem;
-  background:
-    radial-gradient(circle at 78% 18%, color-mix(in srgb, var(--color-primary) 16%, transparent), transparent 34%),
-    linear-gradient(160deg, color-mix(in srgb, var(--color-primary) 7%, var(--color-surface)) 0%, var(--color-bg) 100%);
+  background: var(--color-bg-muted);
 }
 
-.login-brand-panel::after {
-  content: '';
-  position: absolute;
-  right: -5rem;
-  bottom: -7rem;
-  width: 18rem;
-  height: 18rem;
-  border: 1px solid rgb(37 99 235 / 0.08);
-  border-radius: 9999px;
-  box-shadow:
-    0 0 0 3rem rgb(37 99 235 / 0.025),
-    0 0 0 6rem rgb(37 99 235 / 0.018);
-}
-
-.login-brand-panel::before {
-  content: '';
-  pointer-events: none;
-  position: absolute;
-  top: 5.2rem;
-  left: 1.4rem;
-  width: 6.5rem;
-  height: 6.5rem;
-  opacity: 0.3;
-  background-image: radial-gradient(circle, rgb(37 99 235 / 0.45) 1px, transparent 1.2px);
-  background-size: 0.9rem 0.9rem;
-  mask-image: radial-gradient(circle at 35% 35%, #000 10%, transparent 72%);
+.login-brand-panel::before,
+.login-brand-panel::after,
+.login-bird-shell::before,
+.login-bird-shell::after {
+  content: none;
 }
 
 .login-wordmark-row {
@@ -4964,36 +4945,8 @@ body {
   align-self: center;
   align-items: center;
   justify-content: center;
-  margin-block: auto;
-  padding: 1rem 0;
-}
-
-.login-bird-shell::before {
-  content: '';
-  pointer-events: none;
-  position: absolute;
-  z-index: -1;
-  inset: 9% 3% 5%;
-  border: 1px solid color-mix(in srgb, var(--color-primary) 18%, var(--color-border));
-  border-radius: var(--radius-xl);
-  background: radial-gradient(circle at 50% 46%, color-mix(in srgb, var(--color-surface) 80%, transparent), transparent 64%);
-  transform: rotate(-7deg);
-}
-
-.login-bird-shell::after {
-  content: '';
-  pointer-events: none;
-  position: absolute;
-  z-index: -1;
-  top: 16%;
-  right: 2%;
-  width: 0.42rem;
-  height: 0.42rem;
-  border-radius: 9999px;
-  background: rgb(37 99 235 / 0.42);
-  box-shadow:
-    -17rem 8.5rem 0 -1px rgb(37 99 235 / 0.18),
-    -1.25rem 1.65rem 0 -1px rgb(37 99 235 / 0.14);
+  margin-block: 0;
+  padding: 0;
 }
 
 .login-bird {
@@ -5057,15 +5010,16 @@ body {
   list-style: none;
 }
 
-.login-points li {
-  border: 1px solid color-mix(in srgb, var(--color-primary) 24%, var(--color-border));
+.login-point {
+  display: inline-flex;
+  width: 2.5rem;
+  height: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--color-surface) 78%, transparent);
-  padding: 0.38rem 0.75rem;
-  font-size: 0.75rem;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  color: var(--color-fg);
+  background: var(--color-surface);
+  color: var(--color-primary);
 }
 
 .login-panel,
@@ -5444,60 +5398,84 @@ body {
   }
 
   .login-brand-panel {
-    min-height: auto;
+    display: grid;
+    min-height: 0;
+    grid-template-columns: 4.25rem minmax(0, 1fr);
+    grid-template-areas: "bird copy";
+    align-items: center;
+    gap: 0.85rem;
     border-right: 0;
     border-bottom: 1px solid var(--color-border);
-    padding: 1.25rem 1.4rem;
+    padding: 0.9rem 1rem;
+  }
+
+  .login-brand-intro {
+    grid-area: copy;
+    align-items: flex-start;
+    gap: 0.55rem;
+    text-align: left;
+  }
+
+  .login-wordmark-row {
+    justify-content: flex-start;
   }
 
   .login-page .login-wordmark {
-    font-size: 1.8rem;
+    font-size: 1.45rem;
   }
 
   .login-bird-shell {
+    grid-area: bird;
     position: relative;
     top: auto;
     right: auto;
-    width: 10rem;
-    margin: 0.65rem auto 0;
+    width: 4.25rem;
+    margin: 0;
     padding: 0;
-    opacity: 0.9;
   }
 
   .login-bird-img {
-    max-height: 10rem;
-  }
-
-  .login-brand-copy {
-    max-width: 12rem;
-  }
-
-  .login-brand-text {
-    display: block;
-    max-width: 16rem;
+    max-height: 4.25rem;
   }
 
   .login-points {
-    margin-top: 0.35rem;
+    justify-content: flex-start;
+    margin: 0;
+  }
+
+  .login-point {
+    width: 2.15rem;
+    height: 2.15rem;
   }
 
   .login-panel,
   .login-glass.login-panel {
-    padding: 2rem 1.4rem 1.5rem;
+    padding: 1.15rem 1rem 1.2rem;
   }
 
   .login-card-form {
-    padding-top: 1.6rem;
+    padding-top: 1.05rem;
+    gap: 0.85rem;
   }
 }
 
 @media (max-width: 380px) {
   .login-brand-panel {
-    min-height: 12.5rem;
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+    gap: 0.65rem;
+    padding: 0.75rem 0.85rem;
   }
 
   .login-bird-shell {
-    width: 6.5rem;
+    width: 3.5rem;
+  }
+
+  .login-bird-img {
+    max-height: 3.5rem;
+  }
+
+  .login-page .login-wordmark {
+    font-size: 1.3rem;
   }
 
   .login-panel,
@@ -5694,6 +5672,7 @@ thead .app-table-sticky-col,
   .login-card-enter,
   .login-field-enter,
   .login-logo-mark,
+  .login-page,
   .help-card,
   .risk-card-enter,
   .app-fade-swap,

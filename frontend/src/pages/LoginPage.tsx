@@ -4,6 +4,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../AuthContext'
 import { CoraxLogo } from '../components/CoraxLogo'
+import { IconBook, IconPcs, IconTicket } from '../components/icons'
 import { useLocale } from '../i18n/LocaleContext'
 import { markLoginGreeting } from '../loginGreeting'
 
@@ -158,11 +159,7 @@ export function LoginPage() {
 
   return (
     <main className="login-page">
-      <div className="login-scene" aria-hidden>
-        <span className="login-mesh" />
-        <span className="login-glow login-glow-a" />
-        <span className="login-glow login-glow-b" />
-      </div>
+      <div className="login-scene" aria-hidden />
 
       {error ? (
         <div className="login-error-wrap">
@@ -188,18 +185,22 @@ export function LoginPage() {
             <div className="login-wordmark-row login-logo-mark">
               <CoraxLogo variant="wordmark" alt="Corax" className="login-wordmark" />
             </div>
-            <p className="login-brand-text">{t('login.blurb')}</p>
+            <ul className="login-points">
+              <li className="login-point" title={t('login.pointFleet')} aria-label={t('login.pointFleet')}>
+                <IconPcs className="h-5 w-5" />
+              </li>
+              <li className="login-point" title={t('login.pointRequests')} aria-label={t('login.pointRequests')}>
+                <IconTicket className="h-5 w-5" />
+              </li>
+              <li className="login-point" title={t('login.pointKnowledge')} aria-label={t('login.pointKnowledge')}>
+                <IconBook className="h-5 w-5" />
+              </li>
+            </ul>
           </div>
 
           <div className="login-bird-shell login-logo-mark">
             <CoraxLogo variant="bird" alt="" />
           </div>
-
-          <ul className="login-points">
-            <li>{t('login.pointFleet')}</li>
-            <li>{t('login.pointRequests')}</li>
-            <li>{t('login.pointKnowledge')}</li>
-          </ul>
         </div>
 
         <div
