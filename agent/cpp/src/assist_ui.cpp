@@ -230,15 +230,8 @@ void present() {
       drop_r = static_cast<float>(sx(8)) + plaque_t * static_cast<float>(sx(18));
     }
     const float glow = drop_r * 1.85f;
-    Gdiplus::GraphicsPath glow_path;
-    glow_path.AddEllipse(blob_cx - glow, blob_cy - glow, glow * 2.f, glow * 2.f);
-    Gdiplus::PathGradientBrush glow_brush(&glow_path);
-    Gdiplus::Color center = with_alpha(255, 59, 130, 246, 0.55f * global_a);
-    Gdiplus::Color edge(0, 59, 130, 246);
-    glow_brush.SetCenterColor(center);
-    INT count = 1;
-    glow_brush.SetSurroundColors(&edge, &count);
-    gfx.FillPath(&glow_brush, &glow_path);
+    Gdiplus::SolidBrush glow_brush(with_alpha(64, 37, 99, 235, global_a));
+    gfx.FillEllipse(&glow_brush, blob_cx - glow, blob_cy - glow, glow * 2.f, glow * 2.f);
 
     fill_round(gfx, Gdiplus::RectF(blob_cx - drop_r, blob_cy - drop_r, drop_r * 2.f, drop_r * 2.f), drop_r,
                with_alpha(255, 37, 99, 235, global_a));
@@ -299,7 +292,11 @@ void present() {
       const int btn_h = sx(32);
       const int btn_x = static_cast<int>(card.GetRight()) - sx(14) - btn_w;
       const int btn_y = static_cast<int>(card.Y + (card.Height - static_cast<float>(btn_h)) / 2.f);
-      g.end_rc = {btn_x, btn_y, btn_x + btn_w, btn_y + btn_h};
+      if (content_a > 0.72f && g.phase != Phase::Outro) {
+        g.end_rc = {btn_x, btn_y, btn_x + btn_w, btn_y + btn_h};
+      } else {
+        g.end_rc = {};
+      }
 
       const float text_x = mark.GetRight() + static_cast<float>(sx(12));
       const float text_w = static_cast<float>(btn_x) - text_x - static_cast<float>(sx(10));
@@ -312,13 +309,12 @@ void present() {
       draw_string(gfx, who,
                   Gdiplus::RectF(text_x, text_y + static_cast<float>(sx(16)), text_w, static_cast<float>(sx(20))),
                   name_font, with_alpha(255, 17, 24, 39, global_a * content_a));
-      draw_string(gfx, L"Защищённый сеанс Corax · можно завершить в любой момент",
+      draw_string(gfx, L"Экран виден · завершите, если это не вы",
                   Gdiplus::RectF(text_x, text_y + static_cast<float>(sx(36)), text_w, static_cast<float>(sx(14))),
                   secure, with_alpha(255, 100, 116, 139, global_a * content_a));
 
-      Gdiplus::RectF box(static_cast<float>(g.end_rc.left), static_cast<float>(g.end_rc.top),
-                         static_cast<float>(g.end_rc.right - g.end_rc.left),
-                         static_cast<float>(g.end_rc.bottom - g.end_rc.top));
+      Gdiplus::RectF box(static_cast<float>(btn_x), static_cast<float>(btn_y), static_cast<float>(btn_w),
+                         static_cast<float>(btn_h));
       fill_round(gfx, box, static_cast<float>(sx(8)), with_alpha(255, 254, 242, 242, global_a * content_a));
       Gdiplus::Pen btn_edge(with_alpha(255, 254, 202, 202, global_a * content_a), 1.f);
       Gdiplus::GraphicsPath btn_path;
@@ -348,8 +344,12 @@ void present() {
   HDC mem = CreateCompatibleDC(screen);
   void* bits = nullptr;
   HBITMAP dib = CreateDIBSection(mem, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-  if (dib && bits) {
-    memcpy(bits, data.Scan0, static_cast<size_t>(w * h * 4));
+  if (dib && bits && data.Stride >= w * 4) {
+    for (int row = 0; row < h; ++row) {
+      memcpy(static_cast<BYTE*>(bits) + static_cast<size_t>(row) * w * 4,
+             static_cast<BYTE*>(data.Scan0) + static_cast<size_t>(row) * data.Stride,
+             static_cast<size_t>(w * 4));
+    }
     HGDIOBJ old = SelectObject(mem, dib);
     SIZE size{w, h};
     POINT src{0, 0};
@@ -394,9 +394,7 @@ void begin_outro() {
   g.phase_started = GetTickCount();
   g.progress = 0.f;
   g.closing = true;
-  // Immediately leave the topmost band so the plaque does not freeze above apps.
-  SetWindowPos(g.hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
-               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_SHOWWINDOW);
+  g.end_rc = {};
   SetTimer(g.hwnd, kAnimTimer, kAnimMs, nullptr);
   present();
 }
@@ -414,8 +412,16 @@ void on_anim_tick() {
       g.phase = Phase::Live;
       g.phase_started = now;
       g.progress = 1.f;
+      const int live_h = sx(122);
+      if (live_h < g.height) {
+        RECT wr{};
+        GetWindowRect(g.hwnd, &wr);
+        const int delta = g.height - live_h;
+        g.height = live_h;
+        SetWindowPos(g.hwnd, HWND_TOPMOST, wr.left, wr.top + delta, g.width, g.height,
+                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
+      }
       KillTimer(g.hwnd, kAnimTimer);
-      place_window();
       present();
     }
     return;
@@ -437,20 +443,21 @@ LRESULT CALLBACK AssistWnd(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   if (msg == WM_NCHITTEST) {
     POINT pt{static_cast<LONG>(static_cast<short>(LOWORD(lp))),
              static_cast<LONG>(static_cast<short>(HIWORD(lp)))};
-    if (g.phase == Phase::Live && (hit_screen(g.end_rc, pt) || hit_screen(g.card_rc, pt))) {
-      return HTCLIENT;
-    }
+    if (g.phase != Phase::Outro && hit_screen(g.end_rc, pt)) return HTCLIENT;
+    if (g.phase == Phase::Live && hit_screen(g.card_rc, pt)) return HTCLIENT;
     return HTTRANSPARENT;
   }
   if (msg == WM_MOUSEMOVE) {
-    if (g.phase == Phase::Live) {
+    if (g.phase != Phase::Outro) {
       SetCursor(LoadCursor(nullptr, hit(g.end_rc, lp) ? IDC_HAND : IDC_ARROW));
     }
     return 0;
   }
   if (msg == WM_LBUTTONUP) {
-    if (g.phase == Phase::Live && hit(g.end_rc, lp) && !g.hangup_sent) {
+    if (g.phase != Phase::Outro && hit(g.end_rc, lp) && !g.hangup_sent) {
       g.hangup_sent = true;
+      // Collapse in this click. The tray posts hang-up on another thread.
+      begin_outro();
       notify(3);
     }
     return 0;
@@ -481,7 +488,7 @@ void recreate() {
   ensure_class();
   g.scale = dpi_scale();
   g.width = sx(500);
-  g.height = sx(168);
+  g.height = sx(232);
   g.phase = Phase::Intro;
   g.phase_started = GetTickCount();
   g.progress = 0.f;
@@ -516,13 +523,7 @@ void assist_ui_live(void* tray_hwnd, const std::string& admin_name) {
 
 void assist_ui_hide() {
   if (!g.hwnd) return;
-  if (g.phase == Phase::Outro || g.closing) {
-    // Already collapsing — let the animation finish, but never stay topmost.
-    SetWindowPos(g.hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
-    return;
-  }
-  // Session ended: collapse the plaque instead of freezing on top.
+  if (g.phase == Phase::Outro || g.closing) return;
   begin_outro();
 }
 
