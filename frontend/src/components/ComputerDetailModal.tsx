@@ -16,7 +16,8 @@ import { useT, type MessageKey } from '../i18n/LocaleContext'
 import { groupPeripheralsForDisplay } from '../peripheralDisplay'
 import { useToast } from '../ToastContext'
 import { useConfirmDialog } from './ConfirmDialog'
-import { IconClose } from './icons'
+import { IconClose, IconSearch } from './icons'
+import { PcHardwareSketch, type PcSketchSpec } from './PcHardwareSketch'
 import { ComputerZabbixStatus } from './ComputerZabbixStatus'
 import { RemoteConnectMenu } from './RemoteConnectMenu'
 
@@ -48,15 +49,15 @@ function peripheralKindLabel(
   return t('computerDetail.kinds.other')
 }
 
-function activationLabel(
-  status: string,
+function plateActivation(
+  status: string | null,
   t: (key: MessageKey, params?: Record<string, string | number>) => string,
 ) {
-  if (status === 'Licensed') return t('computerDetail.activationLicensed')
-  if (status === 'Grace') return t('computerDetail.activationGrace')
-  if (status === 'Not genuine') return t('computerDetail.activationNotGenuine')
-  if (status === 'Not licensed') return t('computerDetail.activationNotLicensed')
-  return status
+  if (status === 'Licensed') return { text: t('computerDetail.plateActOk'), tone: 'ok' as const }
+  if (status === 'Grace') return { text: t('computerDetail.plateActGrace'), tone: 'warn' as const }
+  if (status === 'Not genuine') return { text: t('computerDetail.plateActFake'), tone: 'bad' as const }
+  if (status === 'Not licensed') return { text: t('computerDetail.plateActOff'), tone: 'bad' as const }
+  return { text: '—', tone: 'muted' as const }
 }
 
 export function fmtDate(iso: string | null, locale: 'ru' | 'en') {
@@ -293,6 +294,50 @@ export function ComputerDetailModal({
     () => parseAgentExtras(detail?.agent_extended ?? null),
     [detail?.agent_extended],
   )
+
+  const hardwarePlate = useMemo(() => {
+    if (!detail) return null
+    const windows = /windows/i.test(
+      `${detail.os_name ?? ''} ${detail.os_version ?? ''} ${agentExtras?.windowsEdition ?? ''}`,
+    )
+    const laptop =
+      agentExtras?.batteryPercent != null ||
+      agentExtras?.batteryHealthPercent != null ||
+      /laptop|notebook|portable/i.test(`${detail.manufacturer ?? ''} ${detail.model ?? ''}`)
+    const osLine =
+      agentExtras?.windowsEdition ||
+      [detail.os_name, detail.os_version].filter(Boolean).join(' ') ||
+      '—'
+    const gpuName = agentExtras?.gpus[0] || detail.gpu_name || ''
+    const gpuValue = gpuName
+      ? agentExtras && agentExtras.gpus.length > 1
+        ? `${gpuName} +${agentExtras.gpus.length - 1}`
+        : gpuName
+      : '—'
+    const ramModules = agentExtras?.ramModules.length ?? 0
+    const ramValue =
+      detail.ram_gb != null
+        ? `${t('computerDetail.gb', { n: Math.round(detail.ram_gb) })}${ramModules > 1 ? ` · ${ramModules}` : ''}`
+        : '—'
+    const diskRows = detail.disks ?? []
+    const diskKnown = diskRows.some((d) => d.total_gb != null)
+    const diskSum = diskRows.reduce((sum, d) => sum + (d.total_gb ?? 0), 0)
+    const diskValue = diskKnown
+      ? t('computerDetail.gb', { n: diskSum >= 10 ? Math.round(diskSum) : Math.round(diskSum * 10) / 10 })
+      : '—'
+    const board =
+      [detail.motherboard_manufacturer, detail.motherboard_product].filter(Boolean).join(' ') || '—'
+    const act = windows ? plateActivation(agentExtras?.activation ?? null, t) : null
+    const specs: PcSketchSpec[] = [
+      { id: 'cpu', label: t('computerDetail.plateCpu'), value: detail.cpu || '—', mark: 'cpu' },
+      { id: 'ram', label: t('computerDetail.plateRam'), value: ramValue, mark: 'ram' },
+      { id: 'gpu', label: t('computerDetail.plateGpu'), value: gpuValue, mark: 'gpu' },
+      { id: 'board', label: t('computerDetail.plateBoard'), value: board, mark: 'board' },
+      { id: 'disk', label: t('computerDetail.plateDisk'), value: diskValue, mark: 'disk' },
+      { id: 'mac', label: t('computerDetail.mac'), value: detail.mac_primary || '—', mark: 'mac' },
+    ]
+    return { laptop, osLine, activation: act?.text ?? null, activationTone: act?.tone ?? 'muted', specs }
+  }, [agentExtras, detail, t])
 
   const peripheralGroups = useMemo(
     () => groupPeripheralsForDisplay(detail?.peripherals ?? []),
@@ -620,67 +665,22 @@ export function ComputerDetailModal({
                 <h3 className="shrink-0 text-sm font-medium text-[var(--color-fg)]">
                   {t('computerDetail.systemAndHardware')}
                 </h3>
-                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 lg:grid-cols-4 [&_dd]:text-sm [&_dd]:leading-5 [&_dd]:text-[var(--color-fg)] [&_dt]:text-xs [&_dt]:leading-4 [&_dt]:text-[var(--color-fg-muted)]">
-                  <div className="min-w-0 sm:col-span-2">
-                    <dt className="text-[var(--color-fg-muted)]">{t('computerDetail.os')}</dt>
-                    <dd className="break-words text-[var(--color-fg)]">
-                      {detail.os_name ?? '—'}{' '}
-                      {detail.os_version ? (
-                        <span className="text-[var(--color-fg-muted)]">({detail.os_version})</span>
-                      ) : null}
-                    </dd>
-                  </div>
-                  <div className="min-w-0 sm:col-span-2">
-                    <dt className="text-[var(--color-fg-muted)]">{t('computerDetail.cpu')}</dt>
-                    <dd className="break-words text-[var(--color-fg)]">{detail.cpu ?? '—'}</dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-[var(--color-fg-muted)]">{t('computerDetail.ram')}</dt>
-                    <dd className="text-[var(--color-fg)]">
-                      {detail.ram_gb != null ? (
-                        <span className="font-medium">{t('computerDetail.gb', { n: Math.round(detail.ram_gb) })}</span>
-                      ) : (
-                        '—'
-                      )}
-                    </dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-[var(--color-fg-muted)]">{t('computerDetail.gpu')}</dt>
-                    <dd className="break-words text-[var(--color-fg)]">
-                      {agentExtras?.gpus.length
-                        ? agentExtras.gpus.join(' / ')
-                        : detail.gpu_name || '—'}
-                    </dd>
-                  </div>
-                  <div className="min-w-0 sm:col-span-2">
-                    <dt className="text-[var(--color-fg-muted)]">{t('computerDetail.motherboard')}</dt>
-                    <dd className="break-words text-[var(--color-fg)]">
-                      {detail.motherboard_product || detail.motherboard_manufacturer ? (
-                        <>
-                          {detail.motherboard_manufacturer ? `${detail.motherboard_manufacturer} · ` : null}
-                          {detail.motherboard_product ?? '—'}
-                        </>
-                      ) : (
-                        '—'
-                      )}
-                    </dd>
-                  </div>
+                {hardwarePlate ? (
+                  <PcHardwareSketch
+                    laptop={hardwarePlate.laptop}
+                    osLine={hardwarePlate.osLine}
+                    activation={hardwarePlate.activation}
+                    activationTone={hardwarePlate.activationTone}
+                    specs={hardwarePlate.specs}
+                  />
+                ) : null}
+                <dl className="pc-fact-grid">
                   {agentExtras?.bios ? (
-                    <div className="min-w-0 sm:col-span-2">
-                      <dt className="text-[var(--color-fg-muted)]">{t('computerDetail.bios')}</dt>
-                      <dd className="break-words text-[var(--color-fg)]">{agentExtras.bios}</dd>
+                    <div className="pc-fact-wide">
+                      <dt>{t('computerDetail.bios')}</dt>
+                      <dd>{agentExtras.bios}</dd>
                     </div>
                   ) : null}
-                  {agentExtras?.windowsEdition ? (
-                    <div className="min-w-0 sm:col-span-2">
-                      <dt className="text-[var(--color-fg-muted)]">{t('computerDetail.windowsEdition')}</dt>
-                      <dd className="break-words text-[var(--color-fg)]">{agentExtras.windowsEdition}</dd>
-                    </div>
-                  ) : null}
-                  <div className="min-w-0 sm:col-span-2">
-                    <dt className="text-[var(--color-fg-muted)]">{t('computerDetail.mac')}</dt>
-                    <dd className="font-mono text-[var(--color-fg)]">{detail.mac_primary ?? '—'}</dd>
-                  </div>
                   {agentExtras?.primaryUser ? (
                     <div className="min-w-0 sm:col-span-2">
                       <dt className="text-[var(--color-fg-muted)]">{t('computerDetail.user')}</dt>
@@ -755,12 +755,6 @@ export function ComputerDetailModal({
                       <dd className="font-mono text-sm text-[var(--color-fg)]">{agentExtras.screenResolution}</dd>
                     </div>
                   ) : null}
-                  {agentExtras?.activation ? (
-                    <div className="min-w-0">
-                      <dt className="text-[var(--color-fg-muted)]">{t('computerDetail.activation')}</dt>
-                      <dd className="text-[var(--color-fg)]">{activationLabel(agentExtras.activation, t)}</dd>
-                    </div>
-                  ) : null}
                   {agentExtras?.securityPosture ? (
                     <div className="min-w-0 sm:col-span-2">
                       <dt className="text-[var(--color-fg-muted)]">{t('computerDetail.securityPosture')}</dt>
@@ -797,11 +791,11 @@ export function ComputerDetailModal({
                       )}
                     </div>
                   </div>
-                  <div className="min-w-0 sm:text-right">
+                  <div className="min-w-0">
                     <div className="text-sm font-medium text-[var(--color-fg)]">
                       {t('computerDetail.officeVersions')}
                     </div>
-                    <div className="mt-1.5 flex flex-wrap gap-1 sm:justify-end">
+                    <div className="mt-1.5 flex flex-wrap gap-1">
                       {agentExtras && agentExtras.office.length > 0 ? (
                         agentExtras.office.map((o, i) => (
                           <span
@@ -855,7 +849,7 @@ export function ComputerDetailModal({
                     {(detail.disks ?? []).map((d, i) => (
                       <div
                         key={`${d.mount}-${i}`}
-                        className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm shadow-sm ring-1 ring-slate-100/80"
+                        className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm"
                       >
                         <span className="shrink-0 font-mono font-semibold text-[var(--color-fg)]">{d.mount}</span>
                         {d.label ? (
@@ -865,7 +859,7 @@ export function ComputerDetailModal({
                         ) : (
                           <span className="text-[var(--color-fg-subtle)]">—</span>
                         )}
-                        <span className="hidden h-3 w-px shrink-0 bg-slate-200 sm:inline" aria-hidden />
+                        <span className="hidden h-3 w-px shrink-0 bg-[var(--color-border)] sm:inline" aria-hidden />
                         <span className="text-[var(--color-fg)]">
                           {d.total_gb != null ? t('computerDetail.gb', { n: d.total_gb.toFixed(1) }) : '—'}
                         </span>
@@ -877,10 +871,10 @@ export function ComputerDetailModal({
                           <span
                             className={`ml-auto shrink-0 rounded-md px-2 py-0.5 font-mono text-sm sm:ml-0 ${
                               d.used_percent >= 90
-                                ? 'bg-blue-100 text-blue-900'
+                                ? 'bg-[var(--color-error-bg)] text-[var(--color-error-fg)]'
                                 : d.used_percent >= 75
-                                  ? 'bg-amber-50 text-amber-950'
-                                  : 'bg-zinc-100 text-[var(--color-fg)]'
+                                  ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning-fg)]'
+                                  : 'bg-[var(--color-surface-muted)] text-[var(--color-fg)]'
                             }`}
                           >
                             {d.used_percent}%
@@ -1025,13 +1019,17 @@ export function ComputerDetailModal({
                 <h3 className="shrink-0 text-sm font-medium text-[var(--color-fg)]">
                   {t('computerDetail.installedSoftware')}
                 </h3>
-                <input
-                  type="search"
-                  placeholder={t('computerDetail.softwareSearch')}
-                  value={swFilter}
-                  onChange={(e) => setSwFilter(e.target.value)}
-                  className="mt-2 w-full shrink-0 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)]/50 px-3 py-2.5 text-sm text-[var(--color-fg)] transition placeholder:text-[var(--color-fg-subtle)] focus:border-zinc-500 focus:bg-[var(--color-surface)] focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                />
+                <label className="pc-sw-find">
+                  <IconSearch className="pc-sw-find-icon" />
+                  <input
+                    type="search"
+                    placeholder={t('computerDetail.softwareSearch')}
+                    value={swFilter}
+                    onChange={(e) => setSwFilter(e.target.value)}
+                    className="pc-sw-find-input"
+                    aria-label={t('computerDetail.softwareSearch')}
+                  />
+                </label>
                 <p className="mt-1 shrink-0 text-xs text-[var(--color-fg-muted)]">
                   {softwareLoading
                     ? t('computerDetail.softwareLoading')
@@ -1040,7 +1038,7 @@ export function ComputerDetailModal({
                         total: softwareTotal,
                       })}
                 </p>
-                <ul className="mt-1 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-sm">
+                <ul className="mt-1 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-sm">
                   {softwareLoading && softwareSafe.length === 0 ? (
                     <li className="px-3 py-4 text-[var(--color-fg-muted)]">{t('computerDetail.loading')}</li>
                   ) : softwareSafe.length === 0 ? (
