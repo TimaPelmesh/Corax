@@ -770,12 +770,12 @@ void capture_loop() {
     const bool changed = hash != last_hash;
     // Idle desktop: a heartbeat a few times a second. Motion: a new frame immediately.
     // Cursor-only motion does not change the pixel hash, so it goes out as a tiny pulse.
-    const bool due = now - last_publish >= 120;
+    const bool due = now - last_publish >= 70;
     if (!changed && !due) {
       POINT cursor{};
       GetCursorPos(&cursor);
       const bool cursor_moved = cursor.x != last_cursor_x || cursor.y != last_cursor_y;
-      if (cursor_moved && g_last_info.dw > 0 && now - last_pulse >= 25) {
+      if (cursor_moved && g_last_info.dw > 0 && now - last_pulse >= 12) {
         last_cursor_x = cursor.x;
         last_cursor_y = cursor.y;
         last_pulse = now;
@@ -811,7 +811,7 @@ void capture_loop() {
           if (sent.ok) apply_events(sent.body);
         }
       }
-      Sleep(8);
+      Sleep(4);
       continue;
     }
 
@@ -828,7 +828,7 @@ void capture_loop() {
     last_publish = now;
     g_last_info = info;
     publish_frame(slot, std::move(jpeg), info);
-    Sleep(changed ? 8 : 20);
+    Sleep(changed ? 1 : 8);
   }
   {
     std::lock_guard<std::mutex> lock(slot.mu);
@@ -879,7 +879,7 @@ void input_loop() {
                                   nullptr, 0);
     if (pulled.status == 410 || pulled.status == 404) break;
     if (pulled.ok) apply_events(pulled.body);
-    Sleep(8);
+    Sleep(2);
   }
   http_lane_close(g_input_lane);
 }
@@ -918,25 +918,29 @@ void post_hangup() {
   {
     std::lock_guard<std::mutex> lock(g.mu);
     sid = g.session_id;
+    g.session_id.clear();
   }
-  if (sid.empty()) return;
+  if (sid.empty() || cfg.server_url.empty()) return;
   const std::string host = util::computer_hostname();
-  http_post_json(cfg.server_url, "/api/v1/assist/sessions/" + sid + "/hangup?hostname=" + query_escape(host),
-                 cfg.agent_token, "{}");
+  // The tray window paints the banner. A blocking HTTP call here freezes that window.
+  std::thread([cfg, sid, host] {
+    http_post_json(cfg.server_url, "/api/v1/assist/sessions/" + sid + "/hangup?hostname=" + query_escape(host),
+                   cfg.agent_token, "{}");
+  }).detach();
 }
 
 DWORD WINAPI waiter_proc(LPVOID) {
   while (!g.stop) {
     AgentConfig cfg = load_agent_config();
     if (cfg.server_url.empty() || cfg.agent_token.empty() || !this_session_is_active()) {
-      Sleep(4000);
+      Sleep(800);
       continue;
     }
     const std::string host = util::computer_hostname();
     HttpResult r = http_get(cfg.server_url, "/api/v1/assist/pending?hostname=" + query_escape(host), cfg.agent_token);
     if (g.stop) break;
     if (!r.ok) {
-      Sleep(3000);
+      Sleep(600);
       continue;
     }
     const std::string id = json_str(r.body, "id");
@@ -950,8 +954,8 @@ DWORD WINAPI waiter_proc(LPVOID) {
     }
     if (status == "offered") post_answer(true);
     if (g.tray) PostMessageW(g.tray, kStartMsg, 0, 0);
-    // Give the tray UI thread a moment to show the banner and start capture.
-    for (int i = 0; i < 50 && !g.stop && !g.live; ++i) Sleep(20);
+    // Brief yield for the tray UI thread to show the banner and start capture.
+    for (int i = 0; i < 25 && !g.stop && !g.live; ++i) Sleep(8);
     // Fallback if there is no tray HWND / message pump.
     if (!g.stop && !g.live) {
       std::string cur;
@@ -961,7 +965,7 @@ DWORD WINAPI waiter_proc(LPVOID) {
       }
       if (cur == id) start_capture();
     }
-    while (!g.stop && g.live) Sleep(200);
+    while (!g.stop && g.live) Sleep(120);
   }
   return 0;
 }
@@ -1003,8 +1007,6 @@ void assist_tray_handle(void* tray_hwnd, unsigned msg, unsigned long long wp) {
     g.live = false;
     post_hangup();
     assist_ui_hide();
-    std::lock_guard<std::mutex> lock(g.mu);
-    g.session_id.clear();
   } else if (wp == 4) {
     assist_ui_hide();
   }

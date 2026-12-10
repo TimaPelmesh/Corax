@@ -26,7 +26,7 @@ struct AgentModules {
 struct AgentConfig {
   std::string server_url;
   std::string agent_token;
-  std::string agent_version = "5.4.5";
+  std::string agent_version = "5.4.6";
   std::string profile = "full";
   AgentModules modules;
   int software_max = 12000;

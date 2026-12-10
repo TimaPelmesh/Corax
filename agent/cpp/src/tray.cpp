@@ -171,6 +171,10 @@ int run_tray() {
   add_icon(g_hwnd);
   g_assist_started = false;
   SetTimer(g_hwnd, kPollTimer, kPendingMs, nullptr);
+  // Start Assist waiter immediately so a remote session is claimed without
+  // waiting for the first inventory poll cycle.
+  assist_tray_start(g_hwnd);
+  g_assist_started = true;
   poll_tick();
   MSG msg{};
   while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

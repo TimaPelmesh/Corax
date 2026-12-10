@@ -167,8 +167,9 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
   }
 
   function markEnded() {
+    if (endedRef.current) return
     endedRef.current = true
-    showEnded()
+    onClose()
   }
 
   function send(events: object[]) {
@@ -188,9 +189,16 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
     let retries = 0
     let lastFrameAt = 0
     let lastHud = 0
+    const secureHint = window.setTimeout(() => {
+      if (!endedRef.current) setHint(t('remoteConnect.assistConnecting'))
+    }, 900)
     const waitTimer = window.setTimeout(() => {
       setHint(t('remoteConnect.assistNoTray', { host: session.hostname }))
-    }, 28000)
+    }, 14000)
+    const clearWaitHints = () => {
+      window.clearTimeout(secureHint)
+      window.clearTimeout(waitTimer)
+    }
 
     const paintLatest = () => {
       paintRaf.current = 0
@@ -223,7 +231,7 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
           frames += 1
           setWaiting((prev) => {
             if (!prev) return prev
-            window.clearTimeout(waitTimer)
+            clearWaitHints()
             queueMicrotask(() => canvas.focus())
             return false
           })
@@ -291,7 +299,7 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
           }, 400 * retries)
           return
         }
-        window.clearTimeout(waitTimer)
+        clearWaitHints()
         markEnded()
       }
     }
@@ -343,7 +351,7 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
     window.addEventListener('pagehide', onLeave)
     return () => {
       stopped = true
-      window.clearTimeout(waitTimer)
+      clearWaitHints()
       window.clearTimeout(retryTimer)
       window.clearInterval(fpsTimer)
       window.clearInterval(pingTimer)

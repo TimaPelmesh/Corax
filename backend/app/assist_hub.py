@@ -20,7 +20,7 @@ OFFER_TTL_SEC = 90
 SESSION_TTL_SEC = 20 * 60
 MAX_FRAME_BYTES = 2_400_000
 MAX_INPUT_QUEUE = 256
-WAIT_OFFER_SEC = 25.0
+WAIT_OFFER_SEC = 12.0
 # Statuses the tray may claim before capture starts.
 _PENDING_STATUSES = frozenset({"offered", "accepted"})
 

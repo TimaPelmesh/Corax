@@ -2522,7 +2522,7 @@ export const ru = {
     assist: 'Corax Assist',
     assistByName: 'Откроется отдельная вкладка браузера со столом {host}. Нужен агент с синей «Скачать EXE».',
     assistWaiting: 'Подключаемся к {host}…',
-    assistConnecting: 'Соединяем защищённый стол',
+    assistConnecting: 'Открываем защищённый сеанс Corax…',
     assistLive: 'В эфире',
     assistSecureDesktop: 'ПК заблокирован. Управление вернётся после входа. Пароль на этом экране вводится через RDP.',
     assistRtt: '{n} мс',

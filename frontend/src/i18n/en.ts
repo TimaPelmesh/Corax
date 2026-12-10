@@ -2523,7 +2523,7 @@ export const en: MessageTree = {
     assist: 'Corax Assist',
     assistByName: 'Opens a separate browser tab with the desktop of {host}. Needs the blue “Download EXE” agent.',
     assistWaiting: 'Connecting to {host}…',
-    assistConnecting: 'Opening a shared desktop',
+    assistConnecting: 'Opening a secure Corax session…',
     assistLive: 'Live',
     assistSecureDesktop: 'PC is locked. Control resumes after sign-in. Use Remote Desktop to type the password.',
     assistRtt: '{n} ms',
