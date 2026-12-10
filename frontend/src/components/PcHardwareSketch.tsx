@@ -13,31 +13,122 @@ function tidy(value: string) {
   return value.replace(/\(r\)|\(tm\)|®|™/gi, ' ').replace(/\s+/g, ' ').trim()
 }
 
+function SpecIcon({ mark }: { mark: Mark }) {
+  const stroke = {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.6,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+  }
+  return (
+    <svg className="pc-spec-icon" viewBox="0 0 24 24" aria-hidden="true">
+      {mark === 'cpu' ? (
+        <>
+          <rect x="7" y="7" width="10" height="10" rx="2" {...stroke} />
+          <path d="M9.5 3.5v2.2M12 3.5v2.2M14.5 3.5v2.2M9.5 18.3V20.5M12 18.3V20.5M14.5 18.3V20.5M3.5 9.5h2.2M3.5 12h2.2M3.5 14.5h2.2M18.3 9.5H20.5M18.3 12H20.5M18.3 14.5H20.5" {...stroke} />
+        </>
+      ) : null}
+      {mark === 'ram' ? (
+        <>
+          <rect x="4" y="7" width="16" height="10" rx="1.5" {...stroke} />
+          <path d="M7 17v2.2M10 17v2.2M14 17v2.2M17 17v2.2M8 7V5.2M12 7V5.2M16 7V5.2M8 10.2h.01M12 10.2h.01M16 10.2h.01" {...stroke} />
+        </>
+      ) : null}
+      {mark === 'gpu' ? (
+        <>
+          <rect x="3" y="7" width="18" height="10" rx="2" {...stroke} />
+          <path d="M7 7v10M3 12h4" {...stroke} />
+          <circle cx="15.5" cy="12" r="2.2" {...stroke} />
+        </>
+      ) : null}
+      {mark === 'board' ? (
+        <>
+          <rect x="4" y="4" width="16" height="16" rx="2" {...stroke} />
+          <rect x="7" y="7" width="5" height="5" rx="1" {...stroke} />
+          <path d="M15 8h2.5M15 11h2.5M8 15.5h8M8 18h5" {...stroke} />
+        </>
+      ) : null}
+      {mark === 'disk' ? (
+        <>
+          <rect x="4" y="5" width="16" height="14" rx="2" {...stroke} />
+          <circle cx="12" cy="12" r="3.2" {...stroke} />
+          <circle cx="12" cy="12" r="0.8" fill="currentColor" stroke="none" />
+        </>
+      ) : null}
+      {mark === 'mac' ? (
+        <>
+          <path d="M12 19.5s6-3.4 6-8.2a6 6 0 1 0-12 0c0 4.8 6 8.2 6 8.2z" {...stroke} />
+          <circle cx="12" cy="11.2" r="1.7" {...stroke} />
+        </>
+      ) : null}
+    </svg>
+  )
+}
+
 function DesktopArt() {
   return (
-    <svg className="pc-sketch-art" viewBox="0 0 220 168" aria-hidden="true">
-      <ellipse className="pc-sketch-shadow" cx="110" cy="156" rx="82" ry="6" />
-      <rect className="pc-sketch-bezel" x="16" y="8" width="132" height="90" rx="10" />
-      <rect className="pc-sketch-screen" x="26" y="16" width="112" height="66" rx="4" />
-      <path className="pc-sketch-stand" d="M66 98h36l8 16H58z" />
-      <rect className="pc-sketch-stand" x="48" y="112" width="68" height="6" rx="3" />
-      <rect className="pc-sketch-tower" x="158" y="34" width="46" height="84" rx="6" />
-      <rect className="pc-sketch-slot pc-sketch-slot-cpu" x="166" y="44" width="30" height="7" rx="2" />
-      <rect className="pc-sketch-slot pc-sketch-slot-ram" x="166" y="56" width="30" height="7" rx="2" />
-      <rect className="pc-sketch-slot pc-sketch-slot-gpu" x="166" y="68" width="30" height="14" rx="2" />
-      <circle className="pc-sketch-led" cx="192" cy="106" r="2.4" />
+    <svg className="pc-sketch-art" viewBox="0 0 360 214" aria-hidden="true">
+      <defs>
+        <linearGradient id="pcDeskBody" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#334155" />
+          <stop offset="1" stopColor="#1e293b" />
+        </linearGradient>
+        <linearGradient id="pcDeskScreen" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#1e3a8a" />
+          <stop offset="0.55" stopColor="#0b1220" />
+          <stop offset="1" stopColor="#172554" />
+        </linearGradient>
+        <linearGradient id="pcDeskGlass" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#1e293b" />
+          <stop offset="1" stopColor="#475569" />
+        </linearGradient>
+      </defs>
+      <ellipse className="pc-sketch-shadow" cx="180" cy="204" rx="150" ry="7" />
+      <rect x="8" y="8" width="214" height="132" rx="14" fill="url(#pcDeskBody)" />
+      <rect x="18" y="18" width="194" height="104" rx="6" fill="url(#pcDeskScreen)" />
+      <path d="M28 28c28-10 70-12 110-4" fill="none" stroke="#93c5fd" strokeOpacity="0.35" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="115" cy="16" r="1.6" fill="#94a3b8" />
+      <path d="M92 140h36l10 22H82z" fill="#334155" />
+      <rect x="62" y="160" width="96" height="8" rx="4" fill="#475569" />
+      <rect x="36" y="176" width="148" height="12" rx="3" fill="#1e293b" />
+      <path d="M46 180h52M46 184h36" stroke="#64748b" strokeWidth="1" strokeLinecap="round" />
+      <rect x="238" y="22" width="108" height="156" rx="12" fill="url(#pcDeskBody)" />
+      <rect x="248" y="32" width="78" height="136" rx="6" fill="url(#pcDeskGlass)" />
+      <path d="M258 46h58M258 58h58M258 70h42" stroke="#94a3b8" strokeOpacity="0.55" strokeWidth="2" strokeLinecap="round" />
+      <rect x="258" y="86" width="36" height="8" rx="2" fill="#60a5fa" />
+      <rect x="258" y="100" width="36" height="8" rx="2" fill="#34d399" />
+      <rect x="258" y="114" width="48" height="16" rx="3" fill="#a78bfa" />
+      <circle cx="328" cy="48" r="5" fill="none" stroke="#34d399" strokeWidth="2" />
+      <circle cx="328" cy="48" r="2" fill="#34d399" />
+      <circle cx="324" cy="154" r="2" fill="#64748b" />
+      <circle cx="332" cy="154" r="2" fill="#64748b" />
     </svg>
   )
 }
 
 function LaptopArt() {
   return (
-    <svg className="pc-sketch-art" viewBox="0 0 220 168" aria-hidden="true">
-      <ellipse className="pc-sketch-shadow" cx="110" cy="156" rx="86" ry="6" />
-      <rect className="pc-sketch-bezel" x="34" y="10" width="152" height="86" rx="8" />
-      <rect className="pc-sketch-screen" x="44" y="18" width="132" height="66" rx="3" />
-      <path className="pc-sketch-stand" d="M22 100h176l-12 24H34z" />
-      <rect className="pc-sketch-pad" x="96" y="108" width="28" height="7" rx="2" />
+    <svg className="pc-sketch-art" viewBox="0 0 360 214" aria-hidden="true">
+      <defs>
+        <linearGradient id="pcLapBody" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#334155" />
+          <stop offset="1" stopColor="#1e293b" />
+        </linearGradient>
+        <linearGradient id="pcLapScreen" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#1e3a8a" />
+          <stop offset="0.6" stopColor="#0b1220" />
+          <stop offset="1" stopColor="#172554" />
+        </linearGradient>
+      </defs>
+      <ellipse className="pc-sketch-shadow" cx="180" cy="204" rx="156" ry="7" />
+      <rect x="46" y="10" width="268" height="128" rx="12" fill="url(#pcLapBody)" />
+      <rect x="58" y="20" width="244" height="104" rx="5" fill="url(#pcLapScreen)" />
+      <path d="M72 32c40-12 96-14 150-4" fill="none" stroke="#93c5fd" strokeOpacity="0.35" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="180" cy="17" r="1.6" fill="#94a3b8" />
+      <path d="M22 146h316l-16 28H38z" fill="#334155" />
+      <rect x="148" y="156" width="64" height="8" rx="3" fill="#64748b" />
+      <path d="M58 152h244M58 158h244M70 164h220" stroke="#475569" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   )
 }
@@ -77,7 +168,7 @@ export function PcHardwareSketch({
           return (
             <div key={spec.id} className="pc-sketch-spec">
               <dt>
-                <span className={`pc-sketch-mark pc-mark-${spec.mark}`} aria-hidden />
+                <SpecIcon mark={spec.mark} />
                 {spec.label}
               </dt>
               <dd title={spec.value}>{value}</dd>

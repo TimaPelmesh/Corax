@@ -1211,20 +1211,32 @@ body {
     height: min(94dvh, 980px);
     max-height: min(94vh, 980px);
     max-height: min(94dvh, 980px);
-    width: min(1180px, calc(100vw - 1.5rem));
+    width: min(1520px, calc(100vw - 1.25rem));
   }
 }
 
-.pc-sketch {
+.pc-hardware {
   display: grid;
-  grid-template-columns: 196px minmax(0, 1fr);
-  gap: 0.85rem 1.1rem;
-  align-items: center;
+  gap: 0.85rem 1.35rem;
+  align-items: start;
+}
+
+.pc-hardware-lead,
+.pc-hardware-rest {
+  min-width: 0;
+}
+
+.pc-sketch {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   margin-top: 0.55rem;
-  padding: 0.7rem 0.85rem;
+  padding: 0.75rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface));
+  background:
+    radial-gradient(ellipse 80% 50% at 20% 0%, color-mix(in srgb, var(--color-primary) 14%, transparent), transparent 60%),
+    color-mix(in srgb, var(--color-primary) 4%, var(--color-surface));
 }
 
 .pc-sketch-stage {
@@ -1241,64 +1253,27 @@ body {
   fill: color-mix(in srgb, var(--color-fg) 12%, transparent);
 }
 
-.pc-sketch-bezel,
-.pc-sketch-tower {
-  fill: #1e293b;
-}
-
-.pc-sketch-screen {
-  fill: #0b1220;
-}
-
-.pc-sketch-stand {
-  fill: #334155;
-}
-
-.pc-sketch-pad {
-  fill: color-mix(in srgb, white 22%, #334155);
-}
-
-.pc-sketch-slot {
-  fill: rgb(255 255 255 / 0.16);
-}
-
-.pc-sketch-slot-cpu {
-  fill: #60a5fa;
-}
-
-.pc-sketch-slot-ram {
-  fill: #34d399;
-}
-
-.pc-sketch-slot-gpu {
-  fill: #a78bfa;
-}
-
-.pc-sketch-led {
-  fill: #34d399;
-}
-
 .pc-sketch-screen-copy {
   position: absolute;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.28rem;
-  padding: 0.2rem 0.35rem;
+  gap: 0.35rem;
+  padding: 0.35rem 0.5rem;
   text-align: center;
   pointer-events: none;
-  left: 11.8%;
-  top: 9.5%;
-  width: 51%;
-  height: 39.3%;
+  left: 5%;
+  top: 8.4%;
+  width: 53.9%;
+  height: 48.6%;
 }
 
 .pc-sketch-laptop .pc-sketch-screen-copy {
-  left: 20%;
-  top: 10.7%;
-  width: 60%;
-  height: 39.3%;
+  left: 16.1%;
+  top: 9.3%;
+  width: 67.8%;
+  height: 48.6%;
 }
 
 .pc-sketch-os {
@@ -1349,12 +1324,20 @@ body {
 .pc-sketch-specs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.55rem 0.85rem;
-  margin: 0;
+  gap: 0.4rem;
+  margin: 0.7rem 0 0;
 }
 
 .pc-sketch-spec {
+  display: flex;
   min-width: 0;
+  min-height: 4.15rem;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 0.45rem 0.5rem 0.4rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.7rem;
+  background: var(--color-surface);
 }
 
 .pc-sketch-spec dt {
@@ -1365,34 +1348,28 @@ body {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  line-height: 1.2;
+  line-height: 1;
   text-transform: uppercase;
 }
 
+.pc-spec-icon {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  color: var(--color-primary);
+}
+
 .pc-sketch-spec dd {
-  margin: 0.12rem 0 0;
+  margin: 0.28rem 0 0;
   overflow: hidden;
   color: var(--color-fg);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
-
-.pc-sketch-mark {
-  width: 0.45rem;
-  height: 0.45rem;
-  flex: none;
-  border-radius: 999px;
-}
-
-.pc-mark-cpu { background: #60a5fa; }
-.pc-mark-ram { background: #34d399; }
-.pc-mark-gpu { background: #a78bfa; }
-.pc-mark-board { background: #fbbf24; }
-.pc-mark-disk { background: #38bdf8; }
-.pc-mark-mac { background: #94a3b8; }
 
 .pc-fact-grid {
   display: grid;
@@ -1444,8 +1421,8 @@ body {
 
 .pc-sw-find:focus-within {
   border-color: var(--color-primary);
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+  outline: none;
 }
 
 .pc-sw-find-icon {
@@ -1475,6 +1452,12 @@ body {
   outline: none;
 }
 
+.pc-sw-find-input:focus,
+.pc-sw-find-input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 .pc-sw-find-input::-webkit-search-decoration,
 .pc-sw-find-input::-webkit-search-cancel-button,
 .pc-sw-find-input::-webkit-search-results-button,
@@ -1488,20 +1471,25 @@ body {
   color: var(--color-fg-subtle);
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 960px) {
+  .pc-hardware {
+    grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
+  }
+
   .pc-fact-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .pc-fact-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 639px) {
-  .pc-sketch {
-    grid-template-columns: 1fr;
-  }
-
   .pc-sketch-stage {
-    max-width: 220px;
-    margin-inline: auto;
+    max-width: 360px;
   }
 }
 

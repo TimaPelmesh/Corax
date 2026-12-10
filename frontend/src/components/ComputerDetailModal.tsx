@@ -661,7 +661,8 @@ export function ComputerDetailModal({
 
             {cardTab === 'hardware' ? (
             <div className="app-scroll mt-2 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
-              <section className="flex min-w-0 flex-col">
+              <section className="pc-hardware">
+                <div className="pc-hardware-lead">
                 <h3 className="shrink-0 text-sm font-medium text-[var(--color-fg)]">
                   {t('computerDetail.systemAndHardware')}
                 </h3>
@@ -674,6 +675,8 @@ export function ComputerDetailModal({
                     specs={hardwarePlate.specs}
                   />
                 ) : null}
+                </div>
+                <div className="pc-hardware-rest">
                 <dl className="pc-fact-grid">
                   {agentExtras?.bios ? (
                     <div className="pc-fact-wide">
@@ -840,6 +843,7 @@ export function ComputerDetailModal({
                     </div>
                   </div>
                 ) : null}
+                </div>
               </section>
 
               <section className="flex min-w-0 flex-col">
