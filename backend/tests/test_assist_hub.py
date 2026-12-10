@@ -94,3 +94,30 @@ async def test_idle_wait_times_out():
     hub = AssistHub()
     pending = await hub.wait_offer("nobody", timeout=0.15)
     assert pending is None
+
+
+@pytest.mark.asyncio
+async def test_live_session_expires_from_last_activity():
+    import time
+
+    hub = AssistHub()
+    sess = await hub.create("PC-TTL", 1, "Анна")
+    await hub.push_frame(sess.id, "PC-TTL", b"jpeg")
+    sess.created = time.monotonic() - 4000
+    sess.touched = time.monotonic()
+    assert (await hub.get(sess.id)) is not None
+    sess.touched = time.monotonic() - 4000
+    assert await hub.get(sess.id) is None
+
+
+@pytest.mark.asyncio
+async def test_pulse_returns_pasted_text():
+    from app.assist_hub import sanitize_input
+
+    assert sanitize_input({"t": "x", "text": "  "}) is None
+    hub = AssistHub()
+    sess = await hub.create("PC-TEXT", 1, "Анна")
+    await hub.push_frame(sess.id, "PC-TEXT", b"jpeg")
+    await hub.push_input(sess.id, [{"t": "x", "text": "C:\\temp"}])
+    events = await hub.note_meta(sess.id, "PC-TEXT", {"cx": 0.2, "cy": 0.3, "cv": 1, "w": 800, "h": 600})
+    assert events == [{"t": "x", "text": "C:\\temp"}]

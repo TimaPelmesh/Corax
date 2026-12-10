@@ -651,6 +651,14 @@ export function ComputersPage() {
                         }
                       />
                       <span className="min-w-0 truncate">{r.hostname}</span>
+                      {r.agent_version ? (
+                        <span
+                          className="shrink-0 font-mono text-[10px] font-medium tabular-nums text-[var(--color-fg-subtle)]"
+                          title={t('computers.agentVersion', { version: r.agent_version })}
+                        >
+                          {r.agent_version}
+                        </span>
+                      ) : null}
                     </span>
                   </td>
                   {columns.location ? (

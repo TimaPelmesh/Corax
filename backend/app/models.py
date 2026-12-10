@@ -68,6 +68,7 @@ class Computer(Base):
     motherboard_product: Mapped[str | None] = mapped_column(String(255), nullable=True)
     disks_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_report_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    agent_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     raw_payload: Mapped[str | None] = mapped_column(Text, nullable=True)
     glpi_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)

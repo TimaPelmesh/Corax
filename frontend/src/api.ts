@@ -522,6 +522,7 @@ export type Computer = {
   motherboard_manufacturer?: string | null
   motherboard_product?: string | null
   last_report_at: string | null
+  agent_version?: string | null
   location: string | null
   notes: string | null
   assigned_user_id: number | null

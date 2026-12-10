@@ -209,6 +209,7 @@ class AgentInventoryReport(BaseModel):
     peripherals: list[PeripheralItem] = []
     printers: list[AgentPrinterItem] = []
     extended: dict[str, Any] | None = None
+    agent_version: str | None = Field(default=None, max_length=32)
 
     @model_validator(mode="before")
     @classmethod
@@ -245,6 +246,7 @@ class ComputerOut(BaseModel):
     motherboard_product: str | None = None
     disks: list[DiskVolume] = []
     last_report_at: datetime | None
+    agent_version: str | None = None
     notes: str | None
     assigned_user_id: int | None
     software_count: int = 0

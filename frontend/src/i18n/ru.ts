@@ -726,6 +726,7 @@ export const ru = {
     pingOnline: 'В сети (ping)',
     pingOffline: 'Не в сети (ping)',
     pingUnknown: 'Ещё не проверен — статус появится после фонового опроса',
+    agentVersion: 'Агент {version}',
     pingFilterLabel: 'Доступность',
     pingFilterAll: 'Все',
     pingFilterOnline: 'В сети',
@@ -2523,7 +2524,9 @@ export const ru = {
     assistWaiting: 'Подключаемся к {host}…',
     assistConnecting: 'Соединяем защищённый стол',
     assistLive: 'В эфире',
-    assistSecureDesktop: 'ПК заблокирован — управление продолжится после входа в систему',
+    assistSecureDesktop: 'ПК заблокирован. Управление вернётся после входа. Пароль на этом экране вводится через RDP.',
+    assistRtt: '{n} мс',
+    assistFrameGap: 'кадр {n} мс',
     assistNoTray:
       'На {host} не ответил трей инвентаризации. Нужен EXE с синей кнопки «Скачать EXE». Запустите его на том ПК ещё раз.',
     assistEnd: 'Завершить',

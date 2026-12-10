@@ -36,6 +36,7 @@ struct State {
   std::atomic<bool> live{false};
   std::atomic<int> monitor{0};
   std::atomic<int> quality{80};
+  std::atomic<int> quality_request{80};
   std::mutex mu;
   std::string session_id;
   std::string admin;
@@ -61,6 +62,11 @@ struct FrameInfo {
 };
 
 State g;
+std::mutex g_apply_mu;
+FrameInfo g_last_info;
+HttpLane g_frame_lane;
+HttpLane g_input_lane;
+HttpLane g_pulse_lane;
 ULONG_PTR g_gdiplus = 0;
 bool g_gdiplus_ok = false;
 
@@ -91,6 +97,70 @@ std::string json_str(const std::string& body, const std::string& key) {
   size_t end = body.find('"', pos + 1);
   if (end == std::string::npos) return "";
   return body.substr(pos + 1, end - pos - 1);
+}
+
+std::string json_text(const std::string& slice, const std::string& key) {
+  const std::string needle = "\"" + key + "\"";
+  size_t pos = slice.find(needle);
+  if (pos == std::string::npos) return "";
+  pos = slice.find(':', pos + needle.size());
+  if (pos == std::string::npos) return "";
+  pos = slice.find('"', pos + 1);
+  if (pos == std::string::npos) return "";
+  ++pos;
+  std::string out;
+  while (pos < slice.size()) {
+    unsigned char c = static_cast<unsigned char>(slice[pos]);
+    if (c == '"') break;
+    if (c == '\\' && pos + 1 < slice.size()) {
+      const char n = slice[++pos];
+      if (n == 'n') out.push_back('\n');
+      else if (n == 'r') out.push_back('\r');
+      else if (n == 't') out.push_back('\t');
+      else if (n == 'u' && pos + 4 < slice.size()) {
+        int cp = 0;
+        bool ok = true;
+        for (int i = 0; i < 4; ++i) {
+          const char h = slice[++pos];
+          cp <<= 4;
+          if (h >= '0' && h <= '9') cp += h - '0';
+          else if (h >= 'a' && h <= 'f') cp += h - 'a' + 10;
+          else if (h >= 'A' && h <= 'F') cp += h - 'A' + 10;
+          else ok = false;
+        }
+        if (ok && cp > 0 && cp < 0x10000) {
+          wchar_t wch = static_cast<wchar_t>(cp);
+          char utf8[8] = {};
+          const int n = WideCharToMultiByte(CP_UTF8, 0, &wch, 1, utf8, sizeof(utf8), nullptr, nullptr);
+          if (n > 0) out.append(utf8, static_cast<size_t>(n));
+        }
+      } else {
+        out.push_back(n);
+      }
+    } else {
+      out.push_back(static_cast<char>(c));
+    }
+    ++pos;
+    if (out.size() >= 4000) break;
+  }
+  return out;
+}
+
+size_t json_object_end(const std::string& body, size_t open) {
+  bool in_str = false;
+  bool esc = false;
+  for (size_t i = open; i < body.size(); ++i) {
+    const char c = body[i];
+    if (in_str) {
+      if (esc) esc = false;
+      else if (c == '\\') esc = true;
+      else if (c == '"') in_str = false;
+      continue;
+    }
+    if (c == '"') in_str = true;
+    else if (c == '}') return i;
+  }
+  return std::string::npos;
 }
 
 int json_int_near(const std::string& slice, const char* key, int fallback) {
@@ -326,11 +396,15 @@ bool grab_jpeg(std::string& out, FrameInfo& info, uint32_t* fingerprint) {
   const int sw = mon.right - mon.left;
   const int sh = mon.bottom - mon.top;
   if (sw <= 0 || sh <= 0) return false;
+  int cap = 1600;
+  const int requested = g.quality_request.load();
+  if (requested >= 84) cap = 1920;
+  else if (requested <= 74) cap = 1280;
   int dw = sw;
   int dh = sh;
-  if (dw > 1600) {
-    dh = std::max(1, dh * 1600 / dw);
-    dw = 1600;
+  if (dw > cap) {
+    dh = std::max(1, dh * cap / dw);
+    dw = cap;
   }
   HDC screen = GetDC(nullptr);
   HDC mem = CreateCompatibleDC(screen);
@@ -339,10 +413,10 @@ bool grab_jpeg(std::string& out, FrameInfo& info, uint32_t* fingerprint) {
   if (dw == sw && dh == sh) {
     BitBlt(mem, 0, 0, dw, dh, screen, mon.left, mon.top, SRCCOPY | CAPTUREBLT);
   } else {
-    SetStretchBltMode(mem, COLORONCOLOR);
+    SetStretchBltMode(mem, HALFTONE);
+    SetBrushOrgEx(mem, 0, 0, nullptr);
     StretchBlt(mem, 0, 0, dw, dh, screen, mon.left, mon.top, sw, sh, SRCCOPY | CAPTUREBLT);
   }
-  paint_cursor(mem, mon, dw, dh);
   if (fingerprint) *fingerprint = 0;
   SelectObject(mem, old);
 
@@ -417,14 +491,11 @@ void apply_mouse(double nx, double ny, int button, int down) {
   int sx = mon.left + static_cast<int>(std::lround(std::clamp(nx, 0.0, 1.0) * std::max(0, sw - 1)));
   int sy = mon.top + static_cast<int>(std::lround(std::clamp(ny, 0.0, 1.0) * std::max(0, sh - 1)));
   const bool click = down == 0 || down == 1;
-  // A second click a few pixels away is not a double-click for Explorer.
-  // Keep both clicks of a pair on the same pixel, and ignore the jitter between them.
-  if (near_last_click(sx, sy)) {
-    if (!click) return;
-    if (button == 0) {
-      sx = g_click.x;
-      sy = g_click.y;
-    }
+  // Keep the two clicks of a double-click on one pixel. Moves in between still travel,
+  // otherwise a short drag never leaves the click point.
+  if (click && button == 0 && near_last_click(sx, sy)) {
+    sx = g_click.x;
+    sy = g_click.y;
   }
   if (down == 1 && button == 0) {
     g_click.x = sx;
@@ -469,8 +540,46 @@ void apply_key(int vk, int down) {
   INPUT in{};
   in.type = INPUT_KEYBOARD;
   in.ki.wVk = static_cast<WORD>(vk);
-  in.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+  DWORD flags = down ? 0 : KEYEVENTF_KEYUP;
+  switch (vk) {
+    case 33: case 34: case 35: case 36: case 37: case 38: case 39: case 40:
+    case 44: case 45: case 46: case 91: case 92: case 93: case 111: case 163: case 165:
+      flags |= KEYEVENTF_EXTENDEDKEY;
+      break;
+    default:
+      break;
+  }
+  in.ki.dwFlags = flags;
   SendInput(1, &in, sizeof(INPUT));
+}
+
+void apply_text(const std::string& utf8) {
+  if (utf8.empty()) return;
+  attach_input_desktop();
+  if (is_locked_desktop()) return;
+  const std::wstring text = util::widen(utf8);
+  size_t n = 0;
+  for (wchar_t ch : text) {
+    if (++n > 2000) break;
+    if (ch == L'\r') continue;
+    if (ch == L'\n') {
+      apply_key(13, 1);
+      apply_key(13, 0);
+      continue;
+    }
+    if (ch == L'\t') {
+      apply_key(9, 1);
+      apply_key(9, 0);
+      continue;
+    }
+    INPUT pair[2] = {};
+    pair[0].type = INPUT_KEYBOARD;
+    pair[0].ki.dwFlags = KEYEVENTF_UNICODE;
+    pair[0].ki.wScan = ch;
+    pair[1] = pair[0];
+    pair[1].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+    SendInput(2, pair, sizeof(INPUT));
+  }
 }
 
 void apply_wheel(int delta) {
@@ -480,17 +589,17 @@ void apply_wheel(int delta) {
 }
 
 void apply_events(const std::string& body) {
+  std::lock_guard<std::mutex> lock(g_apply_mu);
   size_t events = body.find("\"events\"");
   if (events == std::string::npos) return;
   size_t i = body.find('[', events);
   if (i == std::string::npos) return;
-  size_t end = body.find(']', i);
-  if (end == std::string::npos) end = body.size();
+  const size_t end = body.size();
   size_t cur = i;
   while (cur < end) {
     size_t obj = body.find('{', cur);
     if (obj == std::string::npos || obj >= end) break;
-    size_t close = body.find('}', obj);
+    size_t close = json_object_end(body, obj);
     if (close == std::string::npos || close > end) break;
     const std::string slice = body.substr(obj, close - obj + 1);
     const std::string t = json_str(slice, "t");
@@ -501,10 +610,14 @@ void apply_events(const std::string& body) {
       apply_key(json_int_near(slice, "vk", 0), json_int_near(slice, "d", 1));
     } else if (t == "w") {
       apply_wheel(json_int_near(slice, "d", 0));
+    } else if (t == "x") {
+      apply_text(json_text(slice, "text"));
     } else if (t == "s") {
       g.monitor.store(std::max(0, json_int_near(slice, "i", 0)));
     } else if (t == "q") {
-      g.quality.store(std::max(70, std::min(86, json_int_near(slice, "v", 80))));
+      const int v = std::max(64, std::min(90, json_int_near(slice, "v", 80)));
+      g.quality_request.store(v);
+      g.quality.store(v);
     }
     cur = close + 1;
   }
@@ -582,8 +695,8 @@ void sender_loop(FrameSlot& slot, const AgentConfig& cfg, const std::string& sid
       slot.fresh = false;
     }
     if (jpeg.empty()) continue;
-    HttpResult sent = http_post_bytes(cfg.server_url, frame_path(sid, host, info), cfg.agent_token, "image/jpeg",
-                                      jpeg.data(), jpeg.size());
+    HttpResult sent = http_lane(g_frame_lane, "POST", cfg.server_url, frame_path(sid, host, info), cfg.agent_token,
+                                "image/jpeg", jpeg.data(), jpeg.size());
     if (sent.status == 410 || sent.status == 404) {
       g.live = false;
       break;
@@ -615,6 +728,9 @@ void capture_loop() {
   std::thread sender([&] { sender_loop(slot, cfg, sid, host); });
   uint32_t last_hash = 0;
   DWORD last_publish = 0;
+  DWORD last_pulse = 0;
+  LONG last_cursor_x = 0x7fffffff;
+  LONG last_cursor_y = 0x7fffffff;
   bool last_secure = false;
   DWORD last_secure_sent = 0;
 
@@ -653,8 +769,49 @@ void capture_loop() {
     const DWORD now = GetTickCount();
     const bool changed = hash != last_hash;
     // Idle desktop: a heartbeat a few times a second. Motion: a new frame immediately.
-    if (!changed && now - last_publish < 280) {
-      Sleep(12);
+    // Cursor-only motion does not change the pixel hash, so it goes out as a tiny pulse.
+    const bool due = now - last_publish >= 120;
+    if (!changed && !due) {
+      POINT cursor{};
+      GetCursorPos(&cursor);
+      const bool cursor_moved = cursor.x != last_cursor_x || cursor.y != last_cursor_y;
+      if (cursor_moved && g_last_info.dw > 0 && now - last_pulse >= 25) {
+        last_cursor_x = cursor.x;
+        last_cursor_y = cursor.y;
+        last_pulse = now;
+        FrameInfo pulse = g_last_info;
+        const int sw = mons[index].rect.right - mons[index].rect.left;
+        const int sh = mons[index].rect.bottom - mons[index].rect.top;
+        pulse.cx = sw > 0 ? std::clamp((cursor.x - mons[index].rect.left) / static_cast<double>(sw), 0.0, 1.0) : 0;
+        pulse.cy = sh > 0 ? std::clamp((cursor.y - mons[index].rect.top) / static_cast<double>(sh), 0.0, 1.0) : 0;
+        pulse.cv = 1;
+        pulse.sd = 0;
+        pulse.mon = index;
+        g_last_info.cx = pulse.cx;
+        g_last_info.cy = pulse.cy;
+        std::string sid_now;
+        {
+          std::lock_guard<std::mutex> lock(g.mu);
+          sid_now = g.session_id;
+        }
+        if (!sid_now.empty()) {
+          const std::string path = "/api/v1/assist/sessions/" + sid_now + "/pulse?hostname=" + query_escape(host) +
+                                   "&mon=" + std::to_string(pulse.mon) + "&mc=" + std::to_string(pulse.mc) +
+                                   "&cx=" + std::to_string(pulse.cx) + "&cy=" + std::to_string(pulse.cy) +
+                                   "&cv=" + std::to_string(pulse.cv) + "&sd=0" +
+                                   "&w=" + std::to_string(pulse.dw) + "&h=" + std::to_string(pulse.dh) +
+                                   "&mw=" + std::to_string(pulse.sw) + "&mh=" + std::to_string(pulse.sh) +
+                                   "&screens=" + query_escape(pulse.screens);
+          HttpResult sent = http_lane(g_pulse_lane, "POST", cfg.server_url, path, cfg.agent_token, "application/json",
+                                      "{}", 2);
+          if (sent.status == 410 || sent.status == 404) {
+            g.live = false;
+            break;
+          }
+          if (sent.ok) apply_events(sent.body);
+        }
+      }
+      Sleep(8);
       continue;
     }
 
@@ -662,11 +819,14 @@ void capture_loop() {
       Sleep(20);
       continue;
     }
-    if (jpeg.size() > 1400000 && g.quality.load() > 72) {
-      g.quality.store(std::max(72, g.quality.load() - 4));
+    if (jpeg.size() > 1400000 && g.quality.load() > 64) {
+      g.quality.store(std::max(64, g.quality.load() - 4));
+    } else if (jpeg.size() < 420000 && g.quality.load() < g.quality_request.load()) {
+      g.quality.store(std::min(g.quality_request.load(), g.quality.load() + 2));
     }
     last_hash = hash;
     last_publish = now;
+    g_last_info = info;
     publish_frame(slot, std::move(jpeg), info);
     Sleep(changed ? 8 : 20);
   }
@@ -676,6 +836,8 @@ void capture_loop() {
   }
   slot.cv.notify_all();
   if (sender.joinable()) sender.join();
+  http_lane_close(g_frame_lane);
+  http_lane_close(g_pulse_lane);
   g.live = false;
   {
     std::lock_guard<std::mutex> lock(g.mu);
@@ -713,11 +875,13 @@ void input_loop() {
       continue;
     }
     const std::string path = "/api/v1/assist/sessions/" + sid + "/events?hostname=" + query_escape(host);
-    HttpResult pulled = http_get(cfg.server_url, path, cfg.agent_token);
+    HttpResult pulled = http_lane(g_input_lane, "GET", cfg.server_url, path, cfg.agent_token, "application/json",
+                                  nullptr, 0);
     if (pulled.status == 410 || pulled.status == 404) break;
     if (pulled.ok) apply_events(pulled.body);
     Sleep(8);
   }
+  http_lane_close(g_input_lane);
 }
 
 DWORD WINAPI input_proc(LPVOID) {

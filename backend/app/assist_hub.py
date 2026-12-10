@@ -65,6 +65,14 @@ def sanitize_input(item: dict) -> dict | None:
         return {"t": "s", "i": max(0, min(15, _as_int(item.get("i"))))}
     if kind == "q":
         return {"t": "q", "v": max(40, min(90, _as_int(item.get("v"), 72)))}
+    if kind == "x":
+        text = item.get("text")
+        if not isinstance(text, str):
+            return None
+        cleaned = "".join(ch for ch in text if ch >= " " or ch in "\n\r\t")[:2000]
+        if not cleaned.strip():
+            return None
+        return {"t": "x", "text": cleaned}
     return None
 
 
@@ -80,6 +88,7 @@ class AssistSession:
     admin_name: str
     status: str
     created: float
+    touched: float
     inputs: deque[dict] = field(default_factory=deque)
     admins: list[WebSocket] = field(default_factory=list)
 
@@ -114,13 +123,13 @@ class AssistHub:
     def _purge_locked(self, now: float) -> None:
         dead = []
         for sid, sess in self._sessions.items():
-            # Silent sessions start as accepted; same short TTL until agent attaches.
-            ttl = OFFER_TTL_SEC if sess.status in _PENDING_STATUSES else SESSION_TTL_SEC
-            if now - sess.created > ttl or sess.status in {"denied", "ended"}:
-                if sess.status in _PENDING_STATUSES and now - sess.created > ttl:
+            pending = sess.status in _PENDING_STATUSES
+            base = sess.created if pending else (sess.touched or sess.created)
+            ttl = OFFER_TTL_SEC if pending else SESSION_TTL_SEC
+            if now - base > ttl or sess.status in {"denied", "ended"}:
+                if pending and now - base > ttl:
                     sess.status = "ended"
-                if sess.status in {"denied", "ended"} or now - sess.created > ttl:
-                    dead.append(sid)
+                dead.append(sid)
         for sid in dead:
             self._sessions.pop(sid, None)
 
@@ -144,6 +153,7 @@ class AssistHub:
                 admin_name=admin,
                 status="accepted",
                 created=now,
+                touched=now,
             )
             self._sessions[sess.id] = sess
             for alias in self._aliases(key):
@@ -241,6 +251,7 @@ class AssistHub:
             if sess.status not in {"accepted", "live"}:
                 return []
             sess.status = "live"
+            sess.touched = time.monotonic()
             admins = list(sess.admins)
             events = list(sess.inputs)
             sess.inputs.clear()
@@ -262,11 +273,40 @@ class AssistHub:
                     sess.admins = [item for item in sess.admins if item not in stale]
         return events
 
+    async def note_meta(self, session_id: str, hostname: str, meta: dict) -> list[dict] | None:
+        """Cursor and size without a JPEG. Same input queue as a frame."""
+        key = self._host_key(hostname)
+        async with self._lock:
+            sess = self._sessions.get(session_id)
+            if sess is None or not self.hosts_match(sess.hostname, key):
+                return None
+            if sess.status not in {"accepted", "live"}:
+                return None
+            sess.status = "live"
+            sess.touched = time.monotonic()
+            admins = list(sess.admins)
+            events = list(sess.inputs)
+            sess.inputs.clear()
+        packet = json.dumps({"type": "meta", **meta}, ensure_ascii=False)
+        stale: list[WebSocket] = []
+        for ws in admins:
+            try:
+                await ws.send_text(packet)
+            except Exception:
+                stale.append(ws)
+        if stale:
+            async with self._lock:
+                sess = self._sessions.get(session_id)
+                if sess is not None:
+                    sess.admins = [item for item in sess.admins if item not in stale]
+        return events
+
     async def push_input(self, session_id: str, events: list[dict]) -> bool:
         async with self._lock:
             sess = self._sessions.get(session_id)
             if sess is None or sess.status not in {"accepted", "live"}:
                 return False
+            sess.touched = time.monotonic()
             for item in events:
                 clean = sanitize_input(item) if isinstance(item, dict) else None
                 if clean is None:
@@ -294,6 +334,7 @@ class AssistHub:
                 return None
             if sess.status not in {"accepted", "live"}:
                 return []
+            sess.touched = time.monotonic()
             events = list(sess.inputs)
             sess.inputs.clear()
             return events

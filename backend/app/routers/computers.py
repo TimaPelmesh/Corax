@@ -536,6 +536,7 @@ async def list_computers(
             Computer.motherboard_manufacturer,
             Computer.motherboard_product,
             Computer.last_report_at,
+            Computer.agent_version,
             Computer.notes,
             Computer.assigned_user_id,
         ]
@@ -630,6 +631,7 @@ async def list_computers(
                 motherboard_product=row.motherboard_product,
                 disks=[],
                 last_report_at=row.last_report_at,
+                agent_version=row.agent_version,
                 notes=row.notes,
                 assigned_user_id=row.assigned_user_id,
                 software_count=software_counts.get(int(row.id), 0),
@@ -1415,6 +1417,7 @@ async def update_computer(
         motherboard_product=c2.motherboard_product,
         disks=[],
         last_report_at=c2.last_report_at,
+        agent_version=c2.agent_version,
         notes=c2.notes,
         assigned_user_id=c2.assigned_user_id,
         software_count=sc,

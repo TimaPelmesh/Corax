@@ -728,6 +728,7 @@ export const en: MessageTree = {
     pingOnline: 'Online (ping)',
     pingOffline: 'Offline (ping)',
     pingUnknown: 'Not checked yet — status appears after background poll',
+    agentVersion: 'Agent {version}',
     pingFilterLabel: 'Reachability',
     pingFilterAll: 'All',
     pingFilterOnline: 'Online',
@@ -2524,7 +2525,9 @@ export const en: MessageTree = {
     assistWaiting: 'Connecting to {host}…',
     assistConnecting: 'Opening a shared desktop',
     assistLive: 'Live',
-    assistSecureDesktop: 'PC is locked — control resumes after sign-in',
+    assistSecureDesktop: 'PC is locked. Control resumes after sign-in. Use Remote Desktop to type the password.',
+    assistRtt: '{n} ms',
+    assistFrameGap: 'frame {n} ms',
     assistNoTray:
       'The inventory tray on {host} did not answer. Use the blue “Download EXE” agent. Run it on that PC again.',
     assistEnd: 'End',

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.assist_hub import MAX_FRAME_BYTES, WAIT_OFFER_SEC, hub
 from app.auth import get_current_editor_or_superuser, get_current_user
-from app.database import get_db
+from app.database import AsyncSessionLocal, get_db
 from app.diagram_live import user_from_access_token
 from app.models import User
 from app.remote_assist_policy import can_remote_assist, deny_detail
@@ -17,6 +17,28 @@ from app.routers.agent import verify_agent_token
 
 router = APIRouter(prefix="/assist", tags=["assist"])
 log = logging.getLogger("corax.assist")
+
+_AUTH_TTL_SEC = 20.0
+_auth_ok: dict[tuple[str, str], float] = {}
+
+
+async def _verify_assist_hot(authorization: str | None, hostname: str) -> None:
+    """Frame and cursor posts skip a database lookup for a few seconds after a good token."""
+    import time
+
+    token = ""
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.removeprefix("Bearer ").strip()
+    key = (token[-48:], (hostname or "").strip().lower())
+    now = time.monotonic()
+    fresh = _auth_ok.get(key)
+    if token and fresh and fresh > now:
+        return
+    async with AsyncSessionLocal() as db:
+        await verify_agent_token(db, authorization, hostname)
+    if len(_auth_ok) > 256:
+        _auth_ok.clear()
+    _auth_ok[key] = now + _AUTH_TTL_SEC
 
 
 class AssistStartBody(BaseModel):
@@ -192,10 +214,9 @@ async def push_frame(
     session_id: str,
     request: Request,
     hostname: str = Query(min_length=1, max_length=255),
-    db: AsyncSession = Depends(get_db),
     authorization: str | None = Header(None),
 ):
-    await verify_agent_token(db, authorization, hostname)
+    await _verify_assist_hot(authorization, hostname)
     body = await request.body()
     if len(body) > MAX_FRAME_BYTES:
         raise HTTPException(status_code=413, detail="Кадр слишком большой")
@@ -206,14 +227,31 @@ async def push_frame(
     return {"ok": True, "events": events}
 
 
+@router.post("/sessions/{session_id}/pulse")
+async def pulse_session(
+    session_id: str,
+    request: Request,
+    hostname: str = Query(min_length=1, max_length=255),
+    authorization: str | None = Header(None),
+):
+    """Cursor position without a JPEG. Older agents never call this."""
+    await _verify_assist_hot(authorization, hostname)
+    sess = await hub.get(session_id)
+    if sess is None:
+        raise HTTPException(status_code=410, detail="Сессия Assist закрыта")
+    events = await hub.note_meta(session_id, hostname, _frame_meta(request))
+    if events is None:
+        raise HTTPException(status_code=404, detail="Сессия Assist не найдена")
+    return {"ok": True, "events": events}
+
+
 @router.get("/sessions/{session_id}/events")
 async def pull_events(
     session_id: str,
     hostname: str = Query(min_length=1, max_length=255),
-    db: AsyncSession = Depends(get_db),
     authorization: str | None = Header(None),
 ):
-    await verify_agent_token(db, authorization, hostname)
+    await _verify_assist_hot(authorization, hostname)
     sess = await hub.get(session_id)
     if sess is None:
         raise HTTPException(status_code=410, detail="Сессия Assist закрыта")
@@ -253,7 +291,9 @@ async def assist_live(websocket: WebSocket, session_id: str):
             if not isinstance(packet, dict):
                 continue
             kind = packet.get("type")
-            if kind == "pong":
+            if kind == "pong" or kind == "ping":
+                if kind == "ping":
+                    await websocket.send_text(json.dumps({"type": "pong", "t": packet.get("t")}))
                 continue
             if kind == "input":
                 events = packet.get("events")

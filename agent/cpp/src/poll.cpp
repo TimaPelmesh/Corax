@@ -61,7 +61,8 @@ int poll_and_maybe_collect(const AgentConfig& cfg) {
   const std::string hostname = util::computer_hostname();
   const int seen = read_seen_generation(util::exe_dir());
   const std::string path = "/api/v1/agent/directive?hostname=" + query_escape(hostname) +
-                           "&seen_generation=" + std::to_string(seen);
+                           "&seen_generation=" + std::to_string(seen) +
+                           "&ver=" + query_escape(cfg.agent_version);
   HttpResult directive = http_get(cfg.server_url, path, cfg.agent_token);
   if (!directive.ok) return directive.status == 403 ? kPollAuthRejected : 5;
   maybe_self_update(cfg, directive.body, true);

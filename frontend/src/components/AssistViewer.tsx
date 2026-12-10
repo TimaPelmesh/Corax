@@ -20,31 +20,78 @@ type AssistMeta = {
 
 type QualityMode = 'auto' | 'smooth' | 'sharp'
 
-const KEY_VK: Record<string, number> = {
+const NAMED_VK: Record<string, number> = {
   Enter: 13,
+  NumpadEnter: 13,
   Escape: 27,
   Backspace: 8,
   Tab: 9,
-  ' ': 32,
+  Space: 32,
   ArrowLeft: 37,
   ArrowUp: 38,
   ArrowRight: 39,
   ArrowDown: 40,
   Delete: 46,
+  Insert: 45,
   Home: 36,
   End: 35,
   PageUp: 33,
   PageDown: 34,
-  Control: 17,
-  Shift: 16,
-  Alt: 18,
+  ControlLeft: 17,
+  ControlRight: 163,
+  ShiftLeft: 160,
+  ShiftRight: 161,
+  AltLeft: 18,
+  AltRight: 165,
+  MetaLeft: 91,
+  MetaRight: 92,
+  Minus: 189,
+  Equal: 187,
+  BracketLeft: 219,
+  BracketRight: 221,
+  Backslash: 220,
+  Semicolon: 186,
+  Quote: 222,
+  Comma: 188,
+  Period: 190,
+  Slash: 191,
+  Backquote: 192,
+  NumpadMultiply: 106,
+  NumpadAdd: 107,
+  NumpadSubtract: 109,
+  NumpadDecimal: 110,
+  NumpadDivide: 111,
 }
 
 function vkOf(event: KeyboardEvent): number {
-  if (KEY_VK[event.key] != null) return KEY_VK[event.key]
+  const code = event.code || ''
+  if (code.startsWith('Key') && code.length === 4) {
+    const ch = code.charCodeAt(3)
+    if (ch >= 65 && ch <= 90) return ch
+  }
+  if (code.startsWith('Digit') && code.length === 6) {
+    const ch = code.charCodeAt(5)
+    if (ch >= 48 && ch <= 57) return ch
+  }
+  if (/^F([1-9]|1\d|2[0-4])$/.test(code)) return 0x70 + Number(code.slice(1)) - 1
+  if (/^Numpad\d$/.test(code)) return 96 + Number(code.slice(6))
+  if (NAMED_VK[code]) return NAMED_VK[code]
+  const byKey: Record<string, number> = {
+    Enter: 13,
+    Escape: 27,
+    Backspace: 8,
+    Tab: 9,
+    ' ': 32,
+    ArrowLeft: 37,
+    ArrowUp: 38,
+    ArrowRight: 39,
+    ArrowDown: 40,
+    Delete: 46,
+  }
+  if (byKey[event.key] != null) return byKey[event.key]
   if (event.key.length === 1) {
-    const code = event.key.toUpperCase().charCodeAt(0)
-    if ((code >= 65 && code <= 90) || (code >= 48 && code <= 57)) return code
+    const ch = event.key.toUpperCase().charCodeAt(0)
+    if ((ch >= 65 && ch <= 90) || (ch >= 48 && ch <= 57)) return ch
   }
   return 0
 }
@@ -71,6 +118,8 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
   const [hint, setHint] = useState(t('remoteConnect.assistWaiting', { host: session.hostname }))
   const [meta, setMeta] = useState<AssistMeta>({})
   const [fps, setFps] = useState(0)
+  const [rtt, setRtt] = useState(0)
+  const [frameGap, setFrameGap] = useState(0)
   const [quality, setQuality] = useState<QualityMode>('auto')
   const [ended, setEnded] = useState(false)
 
@@ -90,6 +139,7 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
   const pendingFrame = useRef<ArrayBuffer | null>(null)
   const decoding = useRef(false)
   const qualityRef = useRef<QualityMode>('auto')
+  const heldRef = useRef<Set<number>>(new Set())
   qualityRef.current = quality
 
   function showEnded() {
@@ -130,11 +180,14 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
 
   useEffect(() => {
     const generation = ++aliveRef.current
-    const ws = new WebSocket(assistLiveWebSocketUrl(session.id))
-    ws.binaryType = 'arraybuffer'
-    wsRef.current = ws
     let frames = 0
     let fpsTimer = 0
+    let pingTimer = 0
+    let retryTimer = 0
+    let stopped = false
+    let retries = 0
+    let lastFrameAt = 0
+    let lastHud = 0
     const waitTimer = window.setTimeout(() => {
       setHint(t('remoteConnect.assistNoTray', { host: session.hostname }))
     }, 28000)
@@ -184,48 +237,75 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
         })
     }
 
-    ws.onmessage = (event) => {
-      if (typeof event.data === 'string') {
-        try {
-          const packet = JSON.parse(event.data) as AssistMeta & { type?: string }
-          if (packet.type === 'ended') {
-            markEnded()
-            return
+    const bind = (ws: WebSocket) => {
+      ws.binaryType = 'arraybuffer'
+      wsRef.current = ws
+      ws.onmessage = (event) => {
+        if (typeof event.data === 'string') {
+          try {
+            const packet = JSON.parse(event.data) as AssistMeta & { type?: string; t?: number }
+            if (packet.type === 'ended') {
+              markEnded()
+              return
+            }
+            if (packet.type === 'pong' && typeof packet.t === 'number') {
+              setRtt(Math.max(0, Math.round(performance.now() - packet.t)))
+              return
+            }
+            if (packet.type !== 'meta') return
+            secureRef.current = packet.sd === 1
+            if (typeof packet.cx === 'number' && typeof packet.cy === 'number') {
+              remoteTarget.current.x = packet.cx
+              remoteTarget.current.y = packet.cy
+              remoteTarget.current.on = packet.cv === 1 && !endedRef.current
+            }
+            if (packet.sd === 1) setHint(t('remoteConnect.assistSecureDesktop'))
+            const key = structuralKey(packet)
+            if (key !== metaKeyRef.current) {
+              metaKeyRef.current = key
+              setMeta(packet)
+            }
+          } catch {
+            /* ignore */
           }
-          if (packet.type !== 'meta') return
-          secureRef.current = packet.sd === 1
-          if (typeof packet.cx === 'number' && typeof packet.cy === 'number') {
-            remoteTarget.current.x = packet.cx
-            remoteTarget.current.y = packet.cy
-            remoteTarget.current.on = packet.cv === 1 && !endedRef.current
-          }
-          if (packet.sd === 1) setHint(t('remoteConnect.assistSecureDesktop'))
-          const key = structuralKey(packet)
-          if (key !== metaKeyRef.current) {
-            metaKeyRef.current = key
-            setMeta(packet)
-          }
-        } catch {
-          /* ignore */
+          return
         }
-        return
+        const now = performance.now()
+        if (lastFrameAt && now - lastHud > 500) {
+          lastHud = now
+          setFrameGap(Math.round(now - lastFrameAt))
+        }
+        lastFrameAt = now
+        pendingFrame.current = event.data as ArrayBuffer
+        if (!paintRaf.current && !decoding.current) {
+          paintRaf.current = window.requestAnimationFrame(paintLatest)
+        }
       }
-      pendingFrame.current = event.data as ArrayBuffer
-      if (!paintRaf.current && !decoding.current) {
-        paintRaf.current = window.requestAnimationFrame(paintLatest)
+      ws.onclose = () => {
+        if (stopped || endedRef.current || aliveRef.current !== generation) return
+        if (wsRef.current === ws) wsRef.current = null
+        if (retries < 3) {
+          retries += 1
+          retryTimer = window.setTimeout(() => {
+            if (!stopped && !endedRef.current) bind(new WebSocket(assistLiveWebSocketUrl(session.id)))
+          }, 400 * retries)
+          return
+        }
+        window.clearTimeout(waitTimer)
+        markEnded()
       }
     }
+    bind(new WebSocket(assistLiveWebSocketUrl(session.id)))
 
     fpsTimer = window.setInterval(() => {
       setFps(frames)
       frames = 0
     }, 1000)
-
-    ws.onclose = () => {
-      window.clearTimeout(waitTimer)
-      if (aliveRef.current !== generation) return
-      markEnded()
-    }
+    pingTimer = window.setInterval(() => {
+      const ws = wsRef.current
+      if (!ws || ws.readyState !== WebSocket.OPEN) return
+      ws.send(JSON.stringify({ type: 'ping', t: performance.now() }))
+    }, 2000)
 
     const surface = surfaceRef.current
     const watch = new ResizeObserver(() => {
@@ -242,10 +322,8 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
       if (!size.w || !size.h) return
       const remote = remoteTarget.current
       const shown = remoteShown.current
-      shown.x += (remote.x - shown.x) * 0.55
-      shown.y += (remote.y - shown.y) * 0.55
-      if (Math.abs(remote.x - shown.x) < 0.001) shown.x = remote.x
-      if (Math.abs(remote.y - shown.y) < 0.001) shown.y = remote.y
+      shown.x = remote.x
+      shown.y = remote.y
       const mine = minePos.current
       const apart =
         !mine.on || Math.hypot(mine.x - shown.x, mine.y - shown.y) > 0.012
@@ -264,14 +342,18 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
     const onLeave = () => finishSession()
     window.addEventListener('pagehide', onLeave)
     return () => {
+      stopped = true
       window.clearTimeout(waitTimer)
+      window.clearTimeout(retryTimer)
       window.clearInterval(fpsTimer)
+      window.clearInterval(pingTimer)
       window.removeEventListener('pagehide', onLeave)
       window.cancelAnimationFrame(cursorRaf)
       if (paintRaf.current) window.cancelAnimationFrame(paintRaf.current)
       if (moveRaf.current) window.cancelAnimationFrame(moveRaf.current)
       watch.disconnect()
-      ws.close()
+      const ws = wsRef.current
+      ws?.close()
       if (wsRef.current === ws) wsRef.current = null
       queueMicrotask(() => {
         if (aliveRef.current === generation) finishSession(false)
@@ -304,12 +386,11 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
     minePos.current = { x: p.x, y: p.y, on: true }
     const prev = lastClickRef.current
     const now = performance.now()
-    if (prev && button === 0 && now - prev.t < 500) {
+    if (prev && button === 0 && down !== 2 && now - prev.t < 500) {
       const rect = canvasRef.current?.getBoundingClientRect()
       const dx = rect ? Math.abs(p.x - prev.x) * rect.width : 0
       const dy = rect ? Math.abs(p.y - prev.y) * rect.height : 0
       if (dx < 14 && dy < 14) {
-        if (down === 2) return
         p = { x: prev.x, y: prev.y }
         minePos.current = { x: p.x, y: p.y, on: true }
       }
@@ -369,6 +450,8 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
             {!ended && !waiting && meta.sd !== 1 ? (
               <p className="assist-stat" title={t('remoteConnect.assistCursorHint')}>
                 {fps > 0 ? t('remoteConnect.assistFps', { n: fps }) : t('remoteConnect.assistLive')}
+                {frameGap > 0 ? ` · ${t('remoteConnect.assistFrameGap', { n: frameGap })}` : ''}
+                {rtt > 0 ? ` · ${t('remoteConnect.assistRtt', { n: rtt })}` : ''}
                 {meta.w && meta.h ? ` · ${t('remoteConnect.assistSize', { w: meta.w, h: meta.h })}` : ''}
               </p>
             ) : null}
@@ -389,6 +472,7 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
                   onClick={() => selectMonitor(index)}
                 >
                   {t('remoteConnect.assistMonitor', { n: index + 1 })}
+                  {screen.w && screen.h ? ` ${screen.w}×${screen.h}` : ''}
                 </button>
               ))}
             </div>
@@ -457,14 +541,41 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
                   send([{ t: 'w', d: Math.sign(-event.deltaY) * 120 }])
                 }}
                 onKeyDown={(event) => {
+                  if ((event.ctrlKey || event.metaKey) && event.code === 'KeyV' && !event.altKey) {
+                    event.preventDefault()
+                    void navigator.clipboard
+                      ?.readText()
+                      .then((text) => {
+                        const clip = text.replace(/\u0000/g, '').slice(0, 2000)
+                        if (clip.trim()) send([{ t: 'x', text: clip }])
+                      })
+                      .catch(() => {
+                        send([
+                          { t: 'k', vk: 17, d: 1 },
+                          { t: 'k', vk: 86, d: 1 },
+                          { t: 'k', vk: 86, d: 0 },
+                          { t: 'k', vk: 17, d: 0 },
+                        ])
+                      })
+                    return
+                  }
                   event.preventDefault()
                   const vk = vkOf(event.nativeEvent)
-                  if (vk) send([{ t: 'k', vk, d: 1 }])
+                  if (!vk || event.repeat) return
+                  heldRef.current.add(vk)
+                  send([{ t: 'k', vk, d: 1 }])
                 }}
                 onKeyUp={(event) => {
                   event.preventDefault()
                   const vk = vkOf(event.nativeEvent)
-                  if (vk) send([{ t: 'k', vk, d: 0 }])
+                  if (!vk) return
+                  heldRef.current.delete(vk)
+                  send([{ t: 'k', vk, d: 0 }])
+                }}
+                onBlur={() => {
+                  const vks = [...heldRef.current]
+                  heldRef.current.clear()
+                  if (vks.length) send(vks.map((vk) => ({ t: 'k', vk, d: 0 })))
                 }}
               />
               <div ref={mineRef} className="assist-cursor assist-cursor-mine" aria-hidden="true">

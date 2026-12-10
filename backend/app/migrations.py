@@ -2463,6 +2463,12 @@ def _migrate_swarm_hosts(sync_conn) -> None:
     sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_swarm_hosts_role ON swarm_hosts (role)"))
 
 
+def _migrate_computers_agent_version(sync_conn) -> None:
+    cols = _column_names(sync_conn, "computers")
+    if "agent_version" not in cols:
+        sync_conn.execute(text("ALTER TABLE computers ADD COLUMN agent_version VARCHAR(32)"))
+
+
 _MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("2026-04-16_schema_migrations", lambda c: None),
     ("2026-04-16_tags_color", _migrate_tags_color_column),
@@ -2552,6 +2558,7 @@ _MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("2026-11-24_calendar_day_marks_color", _migrate_calendar_day_marks_color),
     ("2026-11-24_glpi_mirror_bot", _migrate_glpi_mirror_bot),
     ("2026-12-02_restore_admin_after_ldap_collision", _migrate_restore_bootstrap_admin_after_ldap_collision),
+    ("2026-12-10_computers_agent_version", _migrate_computers_agent_version),
 ]
 
 

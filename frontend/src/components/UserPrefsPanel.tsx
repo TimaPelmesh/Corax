@@ -70,11 +70,8 @@ export function UserPrefsPanel({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
     window.addEventListener('keydown', onKey)
     return () => {
-      document.body.style.overflow = prev
       window.removeEventListener('keydown', onKey)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- init only on open
@@ -332,7 +329,7 @@ export function UserPrefsPanel({
 
   return createPortal(
     <div
-      className="app-modal-layer fixed inset-0 z-[200] flex items-end justify-center bg-black/40 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-[2px] sm:items-center sm:p-6"
+      className="app-modal-layer fixed inset-0 z-[200] flex items-end justify-center overscroll-none bg-black/40 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center sm:p-6"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
@@ -342,7 +339,7 @@ export function UserPrefsPanel({
         role="dialog"
         aria-modal="true"
         aria-labelledby="user-prefs-title"
-        className="settings-sheet-enter app-card flex max-h-[min(52rem,calc(100dvh-2rem))] w-full max-w-5xl flex-col overflow-hidden shadow-2xl ring-1 ring-black/5"
+        className="app-card flex max-h-[min(52rem,calc(100dvh-2rem))] w-full max-w-5xl flex-col overflow-hidden"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="border-b border-[var(--color-border)] px-5 py-3.5 sm:px-6">

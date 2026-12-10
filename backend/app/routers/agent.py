@@ -9,7 +9,7 @@ import hmac
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.computer_ip import primary_ipv4_from_extended, resolve_computer_ipv4
@@ -24,7 +24,7 @@ from app.peripheral_display import is_noise_peripheral
 from app.schemas import AgentAuditJobResult, AgentAuditReport, AgentInventoryReport
 from app.server_audit_jobs import finish_job, lease_next_job
 from app.server_audit_store import audit_directive, record_audit_sample
-from app.agent_policy import ack_hostname, build_directive, hostnames_match
+from app.agent_policy import ack_hostname, build_directive, host_labels, hostnames_match
 from app.agent_bundle import linux_scripts_zip_bytes
 from app.linux_install import installer_source
 from app.windows_install import claim_windows_exe
@@ -130,6 +130,35 @@ def _strip_windows_product_keys(node, *, inside_office: bool = False):
     if isinstance(node, list):
         return [_strip_windows_product_keys(item, inside_office=inside_office) for item in node]
     return node
+
+
+def _agent_version(value: str | None) -> str | None:
+    ver = (value or "").strip()[:32]
+    if not ver or any(ord(ch) < 32 for ch in ver):
+        return None
+    return ver
+
+
+async def _remember_agent_version(db: AsyncSession, hostname: str, version: str | None) -> None:
+    ver = _agent_version(version)
+    labels = host_labels(hostname)
+    if not ver or not labels:
+        return
+    short = min(labels, key=len).replace("%", "").replace("_", "")
+    clauses = [func.lower(Computer.hostname).in_(list(labels))]
+    if short:
+        clauses.append(func.lower(Computer.hostname).like(short + ".%"))
+    rows = (await db.execute(select(Computer).where(or_(*clauses)).limit(8))).scalars().all()
+    changed = False
+    for pc in rows:
+        if not hostnames_match(hostname, pc.hostname):
+            continue
+        if (pc.agent_version or "") == ver:
+            continue
+        pc.agent_version = ver
+        changed = True
+    if changed:
+        await db.commit()
 
 
 def lean_raw_payload_json(dump: dict) -> str:
@@ -379,6 +408,9 @@ async def _submit_inventory_db(
             else pc.disks_json
         )
         pc.last_report_at = now
+        reported_version = _agent_version(report.agent_version)
+        if reported_version:
+            pc.agent_version = reported_version
         pc.raw_payload = raw
         if reported_user is not None:
             pc.assigned_user_id = reported_user.id
@@ -410,6 +442,7 @@ async def _submit_inventory_db(
             motherboard_product=normalize_system_model(report.motherboard_product),
             disks_json=json.dumps([d.model_dump() for d in report.disks], ensure_ascii=False),
             last_report_at=now,
+            agent_version=_agent_version(report.agent_version),
             raw_payload=raw,
             assigned_user_id=(reported_user.id if reported_user is not None else None),
         )
@@ -504,6 +537,7 @@ async def agent_directive(
     request: Request,
     hostname: str = Query(default="", max_length=255),
     seen_generation: int = Query(default=0, ge=0),
+    ver: str | None = Query(default=None, max_length=32),
     db: AsyncSession = Depends(get_db),
     authorization: str | None = Header(None),
 ):
@@ -511,6 +545,8 @@ async def agent_directive(
     _ = request
     hn = (hostname or "").strip()
     await verify_agent_token(db, authorization, hn or "directive")
+    if ver and hn and hn.lower() != "directive":
+        await _remember_agent_version(db, hn, ver)
     directive = await build_directive(db, hn, seen_generation)
     release = release_meta()
     return {
