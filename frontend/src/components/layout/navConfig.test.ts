@@ -37,7 +37,7 @@ describe('buildNavSections', () => {
   it('keeps dashboard and risks as pinned overview links', () => {
     const sections = buildNavSections({ is_superuser: true })
     const overview = (sections.find((s) => s.titleKey === 'nav.overview')?.items ?? []).map((i) => i.to)
-    expect(overview).toEqual(['/', '/risks'])
+    expect(overview).toEqual(['/', '/events', '/risks'])
   })
 
   it('groups fleet pages under inventory, not as equal top-level items', () => {

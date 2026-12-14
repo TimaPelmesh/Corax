@@ -120,10 +120,12 @@ test('requests database page mounts', async ({ page }) => {
 test('server-audit page mounts', async ({ page }) => {
   await login(page)
   await page.goto('/server-audit')
+  // Search + empty state can both be visible — take the first match (strict mode).
   const marker = page
     .getByPlaceholder(/Хост, IP|Host, IP/i)
     .or(page.getByText(/Нет хостов\.|No hosts\./i))
-    .or(page.getByText(/Живые|Live|Аудит серверов|Server audit/i).first())
+    .or(page.getByText(/Живые|Live|Аудит серверов|Server audit/i))
+    .first()
   const visible = await marker.waitFor({ state: 'visible', timeout: 20_000 }).then(() => true).catch(() => false)
   if (!visible) {
     test.skip(true, 'Server audit not available for this role')
@@ -184,14 +186,13 @@ test('warehouse: create and delete room when editor', async ({ page }) => {
 })
 
 test('public helpdesk is /h and /r redirects there', async ({ page }) => {
+  // CI runners are en-US; lead stays visible even when intake is blocked.
+  const helpLead = page.locator('.help-lead')
   await page.goto('/h')
-  await expect(page.getByText(/Опишите проблему|What do you need|Что требуется/i).first()).toBeVisible({
-    timeout: 20_000,
-  })
+  await expect(helpLead).toBeVisible({ timeout: 20_000 })
+  await expect(helpLead).toContainText(/Опишите проблему|Describe the problem/i)
 
   await page.goto('/r#pc=E2E-PC')
   await expect(page).toHaveURL(/\/h/, { timeout: 15_000 })
-  await expect(page.getByText(/Опишите проблему|What do you need|Что требуется/i).first()).toBeVisible({
-    timeout: 15_000,
-  })
+  await expect(helpLead).toBeVisible({ timeout: 15_000 })
 })
