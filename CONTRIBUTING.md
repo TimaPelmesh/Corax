@@ -63,15 +63,21 @@ Before a PR: `npm test` (and `npm run test:e2e` / `npm run build` if you touched
 
 ```text
 Corax/
-├── backend/app/         # FastAPI
-├── frontend/src/        # React + Vite
-├── agent/               # EXE / ZIP agents
-├── e2e/                 # Playwright
-├── docs/                # Docker, agents, .env
-├── GETTING_STARTED.md   # only supported start path
-├── update.sh            # optional GitHub update
-└── package.json         # docker:* and tests
+├── backend/app/              # FastAPI
+├── frontend/src/             # React + Vite
+├── frontend/src/api/         # client, types, ws, wikiragStream, endpoints
+├── frontend/src/api.ts       # barrel re-exports (import from '../api')
+├── agent/cpp/                # Windows C++ agent
+├── agent/linux/              # Linux bash agent
+├── e2e/                      # Playwright
+├── docs/                     # docker, agents, config, architecture, threat-model
+├── GETTING_STARTED.md        # only supported start path
+├── update.sh                 # optional GitHub update
+└── package.json              # docker:* and tests
 ```
+
+Map of the tree: [docs/architecture.md](docs/architecture.md) · [АРХИТЕКТУРА_ПРОЕКТА.md](АРХИТЕКТУРА_ПРОЕКТА.md).  
+Security: [SECURITY.md](SECURITY.md) · [docs/threat-model.md](docs/threat-model.md).
 
 ## Pull requests
 

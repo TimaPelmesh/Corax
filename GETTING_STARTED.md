@@ -2,6 +2,8 @@
 
 After clone there is one command: **`npm run docker:up`**. There is no other supported entry point.
 
+Security first hour: [SECURITY.md](SECURITY.md) · threat model: [docs/threat-model.md](docs/threat-model.md). Architecture: [docs/architecture.md](docs/architecture.md).
+
 Host Node.js only launches that command (it does not install Playwright or build the UI — the UI is built inside Docker). Host Python 3 is stdlib-only, used to create the first `.env`.
 
 ## Requirements

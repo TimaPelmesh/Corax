@@ -3,6 +3,8 @@
 Секреты — только `backend/.env` (не в git). Шаблон: `backend/.env.example`.  
 Docker: `npm run docker:up` создаёт файл при отсутствии.
 
+Связанные документы: [architecture.md](architecture.md) · [threat-model.md](threat-model.md) · [../SECURITY.md](../SECURITY.md).
+
 ## Обязательное
 
 | Переменная | Назначение |

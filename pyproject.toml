@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "corax"
-version = "1.4.0"
+version = "1.5.0"
 
 [tool.setuptools.packages.find]
 where = ["backend"]
@@ -14,6 +14,3 @@ testpaths = ["backend/tests"]
 pythonpath = ["backend", "backend/tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-filterwarnings = [
-    "ignore:datetime.datetime.utcnow\\(\\) is deprecated:DeprecationWarning:jose.jwt",
-]

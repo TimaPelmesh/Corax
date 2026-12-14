@@ -18,7 +18,8 @@ from fastapi import WebSocket
 # Pending attach window before agent picks up a silent session.
 OFFER_TTL_SEC = 90
 SESSION_TTL_SEC = 20 * 60
-MAX_FRAME_BYTES = 2_400_000
+# Full-HD JPEG at high quality on LAN; keep headroom for 1440p/sharp mode.
+MAX_FRAME_BYTES = 3_500_000
 MAX_INPUT_QUEUE = 256
 WAIT_OFFER_SEC = 12.0
 # Statuses the tray may claim before capture starts.

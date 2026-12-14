@@ -68,13 +68,6 @@ float ease_in_cubic(float t) {
   return t * t * t;
 }
 
-float ease_out_back(float t) {
-  t = clampf(t, 0.f, 1.f);
-  const float c1 = 1.70158f;
-  const float c3 = c1 + 1.f;
-  return 1.f + c3 * std::pow(t - 1.f, 3.f) + c1 * std::pow(t - 1.f, 2.f);
-}
-
 void ensure_gdiplus() {
   if (g.gdiplus_ready) return;
   Gdiplus::GdiplusStartupInput input;
@@ -132,7 +125,6 @@ void destroy_now() {
   g.hangup_sent = false;
   g.phase = Phase::Intro;
   g.progress = 0.f;
-  // Drop topmost before destroy so the plaque never sticks above apps.
   SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
   ShowWindow(hwnd, SW_HIDE);
@@ -144,7 +136,7 @@ void place_window() {
   RECT work{};
   SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
   const int x = work.left + (work.right - work.left - g.width) / 2;
-  const int y = work.top + sx(4);
+  const int y = work.top + sx(10);
   const HWND z = (g.phase == Phase::Outro) ? HWND_NOTOPMOST : HWND_TOPMOST;
   SetWindowPos(g.hwnd, z, x, y, g.width, g.height, SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
 }
@@ -157,178 +149,82 @@ void present() {
   Gdiplus::Graphics gfx(&bmp);
   gfx.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
   gfx.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
-  gfx.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
   gfx.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
   gfx.Clear(Gdiplus::Color(0, 0, 0, 0));
 
-  const float margin = static_cast<float>(sx(12));
-  const float card_h = static_cast<float>(sx(96));
+  const float margin = static_cast<float>(sx(10));
+  const float card_h = static_cast<float>(sx(56));
   const float card_w = static_cast<float>(w) - margin * 2.f;
   const float card_x = margin;
-  const float card_y_live = static_cast<float>(h) - card_h - margin * 0.55f;
+  const float card_y = margin;
 
-  float drop_t = 0.f;
-  float expand_t = 0.f;
-  float plaque_t = 0.f;
-  float content_a = 0.f;
-  float global_a = 1.f;
-  float card_scale = 1.f;
-
+  float slide = 1.f;
+  float alpha = 1.f;
   if (g.phase == Phase::Intro) {
-    // 0.00–0.38 fall · 0.38–0.62 splash/expand · 0.62–1.00 morph to plaque
-    drop_t = ease_out_cubic(clampf(g.progress / 0.38f, 0.f, 1.f));
-    expand_t = ease_out_back(clampf((g.progress - 0.38f) / 0.24f, 0.f, 1.f));
-    plaque_t = ease_out_cubic(clampf((g.progress - 0.62f) / 0.38f, 0.f, 1.f));
-    content_a = ease_out_cubic(clampf((g.progress - 0.72f) / 0.28f, 0.f, 1.f));
-    card_scale = 0.18f + 0.82f * plaque_t;
-    if (g.progress < 0.38f) card_scale = 0.12f + 0.08f * drop_t;
-    else if (g.progress < 0.62f) card_scale = 0.20f + 0.35f * expand_t;
-  } else if (g.phase == Phase::Live) {
-    drop_t = expand_t = plaque_t = content_a = 1.f;
-    card_scale = 1.f;
+    slide = ease_out_cubic(g.progress);
+    alpha = ease_out_cubic(clampf(g.progress / 0.55f, 0.f, 1.f));
+  } else if (g.phase == Phase::Outro) {
+    slide = 1.f - ease_in_cubic(g.progress);
+    alpha = 1.f - ease_in_cubic(clampf(g.progress / 0.85f, 0.f, 1.f));
+  }
+
+  const float y = card_y - (1.f - slide) * static_cast<float>(sx(18));
+  Gdiplus::RectF card(card_x, y, card_w, card_h);
+  g.card_rc = {static_cast<LONG>(card.X), static_cast<LONG>(card.Y), static_cast<LONG>(card.GetRight()),
+               static_cast<LONG>(card.GetBottom())};
+  const float radius = static_cast<float>(sx(12));
+
+  // Soft shadow (neutral, no blue glow).
+  fill_round(gfx, Gdiplus::RectF(card.X, card.Y + static_cast<float>(sx(3)), card.Width, card.Height), radius,
+             with_alpha(36, 0, 0, 0, alpha));
+
+  Gdiplus::GraphicsPath clip;
+  add_round(clip, card, radius);
+  // Corax-like dark surface — readable on light and dark desktops.
+  Gdiplus::SolidBrush surface(with_alpha(246, 12, 16, 24, alpha));
+  gfx.FillPath(&surface, &clip);
+  Gdiplus::Pen edge(with_alpha(255, 38, 48, 62, alpha), 1.f);
+  gfx.DrawPath(&edge, &clip);
+
+  Gdiplus::FontFamily family(L"Segoe UI");
+  Gdiplus::Font label(&family, static_cast<float>(sx(11)), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+  Gdiplus::Font name_font(&family, static_cast<float>(sx(14)), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+  Gdiplus::Font btn(&family, static_cast<float>(sx(12)), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+  Gdiplus::StringFormat center;
+  center.SetAlignment(Gdiplus::StringAlignmentCenter);
+  center.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+
+  const int btn_w = sx(104);
+  const int btn_h = sx(30);
+  const int btn_x = static_cast<int>(card.GetRight()) - sx(12) - btn_w;
+  const int btn_y = static_cast<int>(card.Y + (card.Height - static_cast<float>(btn_h)) / 2.f);
+  if (g.phase != Phase::Outro && alpha > 0.6f) {
+    g.end_rc = {btn_x, btn_y, btn_x + btn_w, btn_y + btn_h};
   } else {
-    // Collapse: plaque → drop → fade (сворачивание, не «залипание» поверх окон).
-    const float t = g.progress;
-    content_a = 1.f - ease_in_cubic(clampf(t / 0.35f, 0.f, 1.f));
-    plaque_t = 1.f - ease_in_cubic(clampf((t - 0.08f) / 0.45f, 0.f, 1.f));
-    card_scale = 0.16f + 0.84f * plaque_t;
-    expand_t = plaque_t;
-    drop_t = 1.f - ease_in_cubic(clampf((t - 0.45f) / 0.55f, 0.f, 1.f));
-    global_a = 1.f - ease_in_cubic(clampf((t - 0.55f) / 0.45f, 0.f, 1.f));
-  }
-
-  const float land_y = card_y_live + card_h * 0.5f;
-  const float start_y = static_cast<float>(sx(8));
-  float blob_cx = static_cast<float>(w) * 0.5f;
-  float blob_cy = start_y + (land_y - start_y) * (g.phase == Phase::Outro ? drop_t : drop_t);
-  if (g.phase == Phase::Outro) {
-    blob_cy = land_y - (land_y - start_y) * (1.f - drop_t) * 0.35f;
-  }
-
-  // Soft ripples at impact.
-  if (g.phase == Phase::Intro && g.progress > 0.34f && g.progress < 0.78f) {
-    const float rip = ease_out_cubic(clampf((g.progress - 0.34f) / 0.44f, 0.f, 1.f));
-    for (int i = 0; i < 3; ++i) {
-      const float lag = clampf(rip - static_cast<float>(i) * 0.12f, 0.f, 1.f);
-      if (lag <= 0.f) continue;
-      const float radius = static_cast<float>(sx(10)) + lag * static_cast<float>(sx(54 + i * 18));
-      const float a = (1.f - lag) * (0.34f - i * 0.08f) * global_a;
-      Gdiplus::Pen ring(with_alpha(255, 37, 99, 235, a), 2.f);
-      gfx.DrawEllipse(&ring, blob_cx - radius, land_y - radius, radius * 2.f, radius * 2.f);
-    }
-  }
-
-  // Falling / collapsing drop.
-  const bool show_drop =
-      (g.phase == Phase::Intro && g.progress < 0.72f) || (g.phase == Phase::Outro && content_a < 0.55f);
-  if (show_drop) {
-    float drop_r = static_cast<float>(sx(7));
-    if (g.phase == Phase::Intro) {
-      drop_r = static_cast<float>(sx(6)) + expand_t * static_cast<float>(sx(22));
-      if (g.progress < 0.38f) drop_r = static_cast<float>(sx(5)) + drop_t * static_cast<float>(sx(5));
-    } else {
-      drop_r = static_cast<float>(sx(8)) + plaque_t * static_cast<float>(sx(18));
-    }
-    const float glow = drop_r * 1.85f;
-    Gdiplus::SolidBrush glow_brush(with_alpha(64, 37, 99, 235, global_a));
-    gfx.FillEllipse(&glow_brush, blob_cx - glow, blob_cy - glow, glow * 2.f, glow * 2.f);
-
-    fill_round(gfx, Gdiplus::RectF(blob_cx - drop_r, blob_cy - drop_r, drop_r * 2.f, drop_r * 2.f), drop_r,
-               with_alpha(255, 37, 99, 235, global_a));
-    // Specular highlight
-    const float hi = drop_r * 0.38f;
-    fill_round(gfx, Gdiplus::RectF(blob_cx - drop_r * 0.35f, blob_cy - drop_r * 0.45f, hi, hi), hi * 0.5f,
-               with_alpha(255, 255, 255, 255, 0.55f * global_a));
-  }
-
-  // Plaque card.
-  if (card_scale > 0.14f && (plaque_t > 0.02f || g.phase == Phase::Live ||
-                             (g.phase == Phase::Intro && g.progress > 0.5f) || g.phase == Phase::Outro)) {
-    const float cw = card_w * card_scale;
-    const float ch = card_h * (0.55f + 0.45f * std::max(plaque_t, g.phase == Phase::Live ? 1.f : plaque_t));
-    const float cx = blob_cx - cw * 0.5f;
-    const float cy = (g.phase == Phase::Intro && g.progress < 0.62f)
-                         ? (blob_cy - ch * 0.5f)
-                         : (card_y_live + (card_h - ch) * 0.5f);
-    Gdiplus::RectF card(cx, cy, cw, ch);
-    g.card_rc = {static_cast<LONG>(card.X), static_cast<LONG>(card.Y), static_cast<LONG>(card.GetRight()),
-                 static_cast<LONG>(card.GetBottom())};
-    const float radius = static_cast<float>(sx(16)) * (0.7f + 0.3f * plaque_t);
-
-    fill_round(gfx, Gdiplus::RectF(card.X, card.Y + static_cast<float>(sx(5)), card.Width, card.Height), radius,
-               with_alpha(28, 15, 23, 42, global_a));
-
-    Gdiplus::GraphicsPath clip;
-    add_round(clip, card, radius);
-    Gdiplus::SolidBrush glass(with_alpha(252, 255, 255, 255, global_a));
-    gfx.FillPath(&glass, &clip);
-    Gdiplus::Pen edge(with_alpha(255, 226, 232, 240, global_a), 1.f);
-    gfx.DrawPath(&edge, &clip);
-
-    // Left security accent bar.
-    Gdiplus::RectF accent(card.X, card.Y + static_cast<float>(sx(10)), static_cast<float>(sx(3)),
-                          card.Height - static_cast<float>(sx(20)));
-    fill_round(gfx, accent, static_cast<float>(sx(2)), with_alpha(255, 37, 99, 235, global_a * content_a));
-
-    const float badge = static_cast<float>(sx(36));
-    Gdiplus::RectF mark(card.X + static_cast<float>(sx(14)), card.Y + (card.Height - badge) / 2.f, badge, badge);
-    fill_round(gfx, mark, static_cast<float>(sx(10)), with_alpha(255, 37, 99, 235, global_a * std::max(0.35f, content_a)));
-
-    Gdiplus::FontFamily family(L"Segoe UI");
-    Gdiplus::Font mark_font(&family, static_cast<float>(sx(16)), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
-    Gdiplus::StringFormat center;
-    center.SetAlignment(Gdiplus::StringAlignmentCenter);
-    center.SetLineAlignment(Gdiplus::StringAlignmentCenter);
-    Gdiplus::SolidBrush white(with_alpha(255, 255, 255, 255, global_a * std::max(0.35f, content_a)));
-    gfx.DrawString(L"C", -1, &mark_font, mark, &center, &white);
-
-    if (content_a > 0.02f) {
-      Gdiplus::Font label(&family, static_cast<float>(sx(11)), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
-      Gdiplus::Font name_font(&family, static_cast<float>(sx(15)), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
-      Gdiplus::Font secure(&family, static_cast<float>(sx(10)), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
-      Gdiplus::Font btn(&family, static_cast<float>(sx(12)), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
-
-      const int btn_w = sx(112);
-      const int btn_h = sx(32);
-      const int btn_x = static_cast<int>(card.GetRight()) - sx(14) - btn_w;
-      const int btn_y = static_cast<int>(card.Y + (card.Height - static_cast<float>(btn_h)) / 2.f);
-      if (content_a > 0.72f && g.phase != Phase::Outro) {
-        g.end_rc = {btn_x, btn_y, btn_x + btn_w, btn_y + btn_h};
-      } else {
-        g.end_rc = {};
-      }
-
-      const float text_x = mark.GetRight() + static_cast<float>(sx(12));
-      const float text_w = static_cast<float>(btn_x) - text_x - static_cast<float>(sx(10));
-      const float text_y = card.Y + static_cast<float>(sx(12));
-
-      draw_string(gfx, L"К вам подключён сотрудник",
-                  Gdiplus::RectF(text_x, text_y, text_w, static_cast<float>(sx(16))), label,
-                  with_alpha(255, 75, 85, 99, global_a * content_a));
-      const std::wstring who = g.admin.empty() ? L"Сотрудник" : g.admin;
-      draw_string(gfx, who,
-                  Gdiplus::RectF(text_x, text_y + static_cast<float>(sx(16)), text_w, static_cast<float>(sx(20))),
-                  name_font, with_alpha(255, 17, 24, 39, global_a * content_a));
-      draw_string(gfx, L"Экран виден · завершите, если это не вы",
-                  Gdiplus::RectF(text_x, text_y + static_cast<float>(sx(36)), text_w, static_cast<float>(sx(14))),
-                  secure, with_alpha(255, 100, 116, 139, global_a * content_a));
-
-      Gdiplus::RectF box(static_cast<float>(btn_x), static_cast<float>(btn_y), static_cast<float>(btn_w),
-                         static_cast<float>(btn_h));
-      fill_round(gfx, box, static_cast<float>(sx(8)), with_alpha(255, 254, 242, 242, global_a * content_a));
-      Gdiplus::Pen btn_edge(with_alpha(255, 254, 202, 202, global_a * content_a), 1.f);
-      Gdiplus::GraphicsPath btn_path;
-      add_round(btn_path, box, static_cast<float>(sx(8)));
-      gfx.DrawPath(&btn_edge, &btn_path);
-      Gdiplus::SolidBrush ink(with_alpha(255, 185, 28, 28, global_a * content_a));
-      gfx.DrawString(L"Завершить", -1, &btn, box, &center, &ink);
-    } else {
-      g.end_rc = {};
-    }
-  } else {
-    g.card_rc = {};
     g.end_rc = {};
   }
+
+  const float text_x = card.X + static_cast<float>(sx(16));
+  const float text_w = static_cast<float>(btn_x) - text_x - static_cast<float>(sx(12));
+  const float text_y = card.Y + static_cast<float>(sx(10));
+  const std::wstring who = g.admin.empty() ? L"Сотрудник поддержки" : g.admin;
+
+  draw_string(gfx, L"Подключён удалённый сеанс Corax",
+              Gdiplus::RectF(text_x, text_y, text_w, static_cast<float>(sx(15))), label,
+              with_alpha(255, 156, 168, 186, alpha));
+  draw_string(gfx, who,
+              Gdiplus::RectF(text_x, text_y + static_cast<float>(sx(16)), text_w, static_cast<float>(sx(20))),
+              name_font, with_alpha(255, 236, 240, 248, alpha));
+
+  Gdiplus::RectF box(static_cast<float>(btn_x), static_cast<float>(btn_y), static_cast<float>(btn_w),
+                     static_cast<float>(btn_h));
+  fill_round(gfx, box, static_cast<float>(sx(8)), with_alpha(255, 28, 18, 22, alpha));
+  Gdiplus::Pen btn_edge(with_alpha(255, 120, 52, 52, alpha), 1.f);
+  Gdiplus::GraphicsPath btn_path;
+  add_round(btn_path, box, static_cast<float>(sx(8)));
+  gfx.DrawPath(&btn_edge, &btn_path);
+  Gdiplus::SolidBrush ink(with_alpha(255, 252, 198, 198, alpha));
+  gfx.DrawString(L"Завершить", -1, &btn, box, &center, &ink);
 
   Gdiplus::BitmapData data;
   Gdiplus::Rect lock(0, 0, w, h);
@@ -358,8 +254,7 @@ void present() {
     GetWindowRect(g.hwnd, &wr);
     dst.x = wr.left;
     dst.y = wr.top;
-    const BYTE window_alpha = mul_alpha(255, global_a);
-    BLENDFUNCTION blend{AC_SRC_OVER, 0, window_alpha, AC_SRC_ALPHA};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
     UpdateLayeredWindow(g.hwnd, screen, &dst, &size, mem, &src, 0, &blend, ULW_ALPHA);
     SelectObject(mem, old);
   }
@@ -405,22 +300,13 @@ void on_anim_tick() {
   const DWORD elapsed = now - g.phase_started;
 
   if (g.phase == Phase::Intro) {
-    constexpr DWORD kIntroMs = 720;
+    constexpr DWORD kIntroMs = 320;
     g.progress = clampf(static_cast<float>(elapsed) / static_cast<float>(kIntroMs), 0.f, 1.f);
     present();
     if (g.progress >= 1.f) {
       g.phase = Phase::Live;
       g.phase_started = now;
       g.progress = 1.f;
-      const int live_h = sx(122);
-      if (live_h < g.height) {
-        RECT wr{};
-        GetWindowRect(g.hwnd, &wr);
-        const int delta = g.height - live_h;
-        g.height = live_h;
-        SetWindowPos(g.hwnd, HWND_TOPMOST, wr.left, wr.top + delta, g.width, g.height,
-                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
-      }
       KillTimer(g.hwnd, kAnimTimer);
       present();
     }
@@ -429,7 +315,7 @@ void on_anim_tick() {
 
   if (g.phase == Phase::Live) return;
 
-  constexpr DWORD kOutroMs = 420;
+  constexpr DWORD kOutroMs = 260;
   g.progress = clampf(static_cast<float>(elapsed) / static_cast<float>(kOutroMs), 0.f, 1.f);
   present();
   if (g.progress >= 1.f) destroy_now();
@@ -456,7 +342,6 @@ LRESULT CALLBACK AssistWnd(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   if (msg == WM_LBUTTONUP) {
     if (g.phase != Phase::Outro && hit(g.end_rc, lp) && !g.hangup_sent) {
       g.hangup_sent = true;
-      // Collapse in this click. The tray posts hang-up on another thread.
       begin_outro();
       notify(3);
     }
@@ -487,8 +372,8 @@ void recreate() {
   ensure_gdiplus();
   ensure_class();
   g.scale = dpi_scale();
-  g.width = sx(500);
-  g.height = sx(232);
+  g.width = sx(420);
+  g.height = sx(76);
   g.phase = Phase::Intro;
   g.phase_started = GetTickCount();
   g.progress = 0.f;

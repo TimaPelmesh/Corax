@@ -82,19 +82,19 @@
 }
 
 [data-theme="dark"] {
-  /* Soft charcoal with a cool blue undertone — easier on the eyes than pure black */
+  /* Near-black charcoal — deeper than soft blue-gray so the shell reads as dark first */
   --color-fg: #e8ecf4;
   --color-fg-muted: #a7b0c0;
   --color-fg-subtle: #7c879a;
-  --color-bg: #0b0e14;
-  --color-bg-muted: #121722;
+  --color-bg: #05070b;
+  --color-bg-muted: #0a0e14;
   --color-bg-gradient: none;
-  --color-surface: #11161f;
-  --color-surface-muted: #1a2130;
-  --color-surface-elevated: #222b3c;
-  --color-panel: #11161f;
-  --color-border: #273041;
-  --color-border-strong: #384457;
+  --color-surface: #0c1018;
+  --color-surface-muted: #121821;
+  --color-surface-elevated: #181f2b;
+  --color-panel: #0c1018;
+  --color-border: #1c2433;
+  --color-border-strong: #2a3548;
   --color-primary: #7eb0ff;
   --color-primary-hover: #a3c7ff;
   --color-primary-muted: rgb(126 176 255 / 0.16);
@@ -1192,9 +1192,9 @@ body {
 
 [data-theme='dark'] .app-shell {
   background-image:
-    radial-gradient(ellipse 72% 48% at -6% -10%, rgb(59 130 246 / 0.18), transparent 58%),
-    radial-gradient(ellipse 48% 36% at 108% -6%, rgb(56 189 248 / 0.08), transparent 52%),
-    radial-gradient(ellipse 40% 30% at 50% 110%, rgb(99 102 241 / 0.06), transparent 55%);
+    radial-gradient(ellipse 72% 48% at -6% -10%, rgb(59 130 246 / 0.07), transparent 58%),
+    radial-gradient(ellipse 48% 36% at 108% -6%, rgb(56 189 248 / 0.04), transparent 52%),
+    radial-gradient(ellipse 40% 30% at 50% 110%, rgb(99 102 241 / 0.03), transparent 55%);
   background-attachment: fixed;
 }
 
@@ -6001,34 +6001,42 @@ thead .app-table-sticky-col,
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  background: var(--color-surface);
+  background: var(--color-bg);
   color: var(--color-fg);
 }
 .assist-bar {
   display: flex;
   align-items: center;
   flex: none;
-  flex-wrap: nowrap;
-  gap: 8px;
-  height: 32px;
-  padding: 0 8px;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.65rem;
+  min-height: 3rem;
+  padding: 0.55rem 0.85rem;
   border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  backdrop-filter: blur(10px);
 }
 .assist-identity {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  display: grid;
+  gap: 0.15rem;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 12rem;
+}
+.assist-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
 }
 .assist-kicker {
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--color-fg-subtle);
 }
 .assist-host {
@@ -6036,57 +6044,88 @@ thead .app-table-sticky-col,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 0.95rem;
+  font-weight: 650;
   color: var(--color-fg);
 }
 .assist-btn {
   display: inline-flex;
   align-items: center;
   flex: none;
-  height: 24px;
-  padding: 0 8px;
+  height: 1.85rem;
+  padding: 0 0.7rem;
   border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
+  border-radius: 0.55rem;
   background: var(--color-surface);
   color: var(--color-fg);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   line-height: 1;
+  transition: background var(--motion-hover) var(--motion-snap), border-color var(--motion-hover) var(--motion-snap);
 }
 .assist-btn:hover {
   background: var(--color-surface-muted);
+  border-color: var(--color-border-strong);
 }
 .assist-btn-end {
   border-color: var(--color-error-border);
   background: var(--color-error-bg);
   color: var(--color-error-fg);
 }
+.assist-btn-end:hover {
+  background: color-mix(in srgb, var(--color-error-bg) 70%, var(--color-surface));
+}
 .assist-monitors {
   display: flex;
   flex-wrap: nowrap;
-  gap: 4px;
+  gap: 0.3rem;
 }
 .assist-mon {
-  height: 24px;
-  padding: 0 8px;
+  height: 1.85rem;
+  padding: 0 0.65rem;
   border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
+  border-radius: 0.55rem;
   background: var(--color-surface-muted);
   color: var(--color-fg);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 .assist-mon-on {
-  border-color: var(--color-primary);
+  border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-border));
   background: var(--color-primary-muted);
   color: var(--color-primary);
+}
+.assist-seg {
+  display: inline-flex;
+  flex: none;
+  padding: 0.15rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.6rem;
+  background: var(--color-surface-muted);
+  gap: 0.15rem;
+}
+.assist-seg-btn {
+  height: 1.55rem;
+  padding: 0 0.65rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--color-fg-muted);
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+.assist-seg-btn-on {
+  background: var(--color-surface);
+  color: var(--color-fg);
+  box-shadow: var(--shadow-card);
 }
 .assist-stage {
   position: relative;
   flex: 1;
   min-height: 0;
-  background: var(--color-surface-muted);
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 0%, color-mix(in srgb, var(--color-primary) 6%, transparent), transparent 60%),
+    var(--color-bg);
 }
 .assist-stage-ended .assist-canvas {
   filter: saturate(0.72);
@@ -6099,46 +6138,41 @@ thead .app-table-sticky-col,
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 0.85rem;
   margin: 0;
-  padding: 32px;
+  padding: 2rem;
   text-align: center;
-  font-size: 14px;
-  color: var(--color-fg-muted);
-  animation: assist-wait-in 0.35s ease-out both;
+  animation: assist-wait-in 0.28s var(--motion-snap) both;
 }
 @keyframes assist-wait-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
-.assist-wait::before {
-  content: '';
-  width: 10px;
-  height: 10px;
-  margin: 0 auto 14px;
+.assist-wait-mark {
+  width: 1.35rem;
+  height: 1.35rem;
+  border: 2px solid var(--color-border-strong);
+  border-top-color: var(--color-fg-muted);
   border-radius: 999px;
-  background: var(--color-primary);
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-primary) 45%, transparent);
-  animation: assist-drop-pulse 1.1s ease-out infinite;
+  animation: assist-spin 0.75s linear infinite;
 }
-@keyframes assist-drop-pulse {
-  0% {
-    transform: scale(0.7);
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-primary) 40%, transparent);
+@keyframes assist-spin {
+  to {
+    transform: rotate(360deg);
   }
-  70% {
-    transform: scale(1);
-    box-shadow: 0 0 0 12px transparent;
-  }
-  100% {
-    transform: scale(0.7);
-    box-shadow: 0 0 0 0 transparent;
-  }
+}
+.assist-wait-text {
+  margin: 0;
+  max-width: 28rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--color-fg-muted);
 }
 .assist-frame {
   container-type: size;
@@ -6147,7 +6181,7 @@ thead .app-table-sticky-col,
   width: 100%;
   height: 100%;
   min-height: 0;
-  padding: 0;
+  padding: 0.35rem;
   overflow: hidden;
 }
 .assist-surface {
@@ -6157,6 +6191,11 @@ thead .app-table-sticky-col,
   max-width: 100%;
   max-height: 100%;
   touch-action: none;
+  border: 1px solid var(--color-border);
+  border-radius: 0.55rem;
+  overflow: hidden;
+  background: #000;
+  box-shadow: var(--shadow-card);
 }
 .assist-canvas {
   display: block;
@@ -6180,7 +6219,7 @@ thead .app-table-sticky-col,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 0.7rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--color-fg-subtle);
@@ -6189,22 +6228,23 @@ thead .app-table-sticky-col,
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 4px;
+  gap: 0.3rem;
 }
 .assist-legend-mine,
 .assist-legend-theirs {
   display: inline-flex;
   align-items: center;
-  height: 24px;
-  padding: 0 8px;
+  height: 1.85rem;
+  padding: 0 0.6rem;
   border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
-  font-size: 11px;
-  font-weight: 600;
+  border-radius: 0.55rem;
+  background: var(--color-surface);
+  font-size: 0.7rem;
+  font-weight: 650;
   line-height: 1;
 }
 .assist-legend-mine {
-  border-color: var(--color-primary);
+  border-color: color-mix(in srgb, var(--color-primary) 40%, var(--color-border));
   color: var(--color-primary);
 }
 .assist-legend-theirs {

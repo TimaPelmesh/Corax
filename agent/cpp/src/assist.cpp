@@ -35,8 +35,8 @@ struct State {
   std::atomic<bool> stop{false};
   std::atomic<bool> live{false};
   std::atomic<int> monitor{0};
-  std::atomic<int> quality{80};
-  std::atomic<int> quality_request{80};
+  std::atomic<int> quality{88};
+  std::atomic<int> quality_request{88};
   std::mutex mu;
   std::string session_id;
   std::string admin;
@@ -290,7 +290,7 @@ bool encode_bitmap_jpeg(HBITMAP bmp, int quality, std::string& out) {
   if (CreateStreamOnHGlobal(nullptr, TRUE, &stream) != S_OK) return false;
   Gdiplus::EncoderParameters params;
   params.Count = 1;
-  ULONG q = static_cast<ULONG>(std::max(40, std::min(92, quality)));
+  ULONG q = static_cast<ULONG>(std::max(50, std::min(95, quality)));
   params.Parameter[0].Guid = Gdiplus::EncoderQuality;
   params.Parameter[0].Type = Gdiplus::EncoderParameterValueTypeLong;
   params.Parameter[0].NumberOfValues = 1;
@@ -330,22 +330,22 @@ bool grab_secure_placeholder(std::string& out, FrameInfo& info) {
   gfx.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
   gfx.Clear(Gdiplus::Color(255, 18, 22, 30));
 
-  Gdiplus::SolidBrush bar(Gdiplus::Color(255, 72, 148, 236));
-  gfx.FillRectangle(&bar, 0, 0, dw, 6);
+  Gdiplus::SolidBrush bar(Gdiplus::Color(255, 42, 48, 58));
+  gfx.FillRectangle(&bar, 0, 0, dw, 4);
 
   Gdiplus::FontFamily family(L"Segoe UI");
-  Gdiplus::Font title(&family, 28.f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
-  Gdiplus::Font body(&family, 18.f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
-  Gdiplus::SolidBrush fg(Gdiplus::Color(255, 248, 248, 248));
-  Gdiplus::SolidBrush muted(Gdiplus::Color(255, 170, 182, 198));
+  Gdiplus::Font title(&family, 26.f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+  Gdiplus::Font body(&family, 16.f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+  Gdiplus::SolidBrush fg(Gdiplus::Color(255, 232, 236, 244));
+  Gdiplus::SolidBrush muted(Gdiplus::Color(255, 152, 162, 178));
   Gdiplus::StringFormat center;
   center.SetAlignment(Gdiplus::StringAlignmentCenter);
   center.SetLineAlignment(Gdiplus::StringAlignmentCenter);
 
-  const Gdiplus::RectF title_rc(40.f, static_cast<float>(dh) * 0.32f, static_cast<float>(dw) - 80.f, 44.f);
-  const Gdiplus::RectF body_rc(60.f, static_cast<float>(dh) * 0.44f, static_cast<float>(dw) - 120.f, 80.f);
+  const Gdiplus::RectF title_rc(40.f, static_cast<float>(dh) * 0.34f, static_cast<float>(dw) - 80.f, 40.f);
+  const Gdiplus::RectF body_rc(60.f, static_cast<float>(dh) * 0.46f, static_cast<float>(dw) - 120.f, 72.f);
   gfx.DrawString(L"ПК заблокирован", -1, &title, title_rc, &center, &fg);
-  gfx.DrawString(L"Управление недоступно, пока сеанс не разблокирован.\nВойдите по RDP — после этого откроется рабочий стол.",
+  gfx.DrawString(L"Управление недоступно, пока сеанс не разблокирован.\nВойдите — после этого откроется рабочий стол.",
                  -1, &body, body_rc, &center, &muted);
 
   HBITMAP hbmp = nullptr;
@@ -386,6 +386,42 @@ void paint_cursor(HDC dc, const RECT& mon, int dw, int dh) {
   DrawIconEx(dc, x, y, info.hCursor, 0, 0, 0, nullptr, DI_NORMAL | DI_DEFAULTSIZE);
 }
 
+struct CaptureBuf {
+  HDC mem = nullptr;
+  HBITMAP bmp = nullptr;
+  HGDIOBJ old = nullptr;
+  int dw = 0;
+  int dh = 0;
+
+  void release() {
+    if (mem && old) SelectObject(mem, old);
+    old = nullptr;
+    if (bmp) DeleteObject(bmp);
+    bmp = nullptr;
+    if (mem) DeleteDC(mem);
+    mem = nullptr;
+    dw = dh = 0;
+  }
+
+  bool ensure(HDC screen, int width, int height) {
+    if (mem && bmp && dw == width && dh == height) return true;
+    release();
+    mem = CreateCompatibleDC(screen);
+    if (!mem) return false;
+    bmp = CreateCompatibleBitmap(screen, width, height);
+    if (!bmp) {
+      release();
+      return false;
+    }
+    old = SelectObject(mem, bmp);
+    dw = width;
+    dh = height;
+    return true;
+  }
+};
+
+CaptureBuf g_capture;
+
 bool grab_jpeg(std::string& out, FrameInfo& info, uint32_t* fingerprint) {
   ensure_gdiplus();
   if (!g_gdiplus_ok) return false;
@@ -396,10 +432,11 @@ bool grab_jpeg(std::string& out, FrameInfo& info, uint32_t* fingerprint) {
   const int sw = mon.right - mon.left;
   const int sh = mon.bottom - mon.top;
   if (sw <= 0 || sh <= 0) return false;
-  int cap = 1600;
+  // LAN-first caps: sharp keeps more pixels; smooth trades pixels for encode speed.
+  int cap = 1920;
   const int requested = g.quality_request.load();
-  if (requested >= 84) cap = 1920;
-  else if (requested <= 74) cap = 1280;
+  if (requested >= 88) cap = 2560;
+  else if (requested <= 72) cap = 1440;
   int dw = sw;
   int dh = sh;
   if (dw > cap) {
@@ -407,23 +444,30 @@ bool grab_jpeg(std::string& out, FrameInfo& info, uint32_t* fingerprint) {
     dw = cap;
   }
   HDC screen = GetDC(nullptr);
-  HDC mem = CreateCompatibleDC(screen);
-  HBITMAP bmp = CreateCompatibleBitmap(screen, dw, dh);
-  HGDIOBJ old = SelectObject(mem, bmp);
-  if (dw == sw && dh == sh) {
-    BitBlt(mem, 0, 0, dw, dh, screen, mon.left, mon.top, SRCCOPY | CAPTUREBLT);
-  } else {
-    SetStretchBltMode(mem, HALFTONE);
-    SetBrushOrgEx(mem, 0, 0, nullptr);
-    StretchBlt(mem, 0, 0, dw, dh, screen, mon.left, mon.top, sw, sh, SRCCOPY | CAPTUREBLT);
+  if (!screen) return false;
+  if (!g_capture.ensure(screen, dw, dh)) {
+    ReleaseDC(nullptr, screen);
+    return false;
   }
+  if (dw == sw && dh == sh) {
+    BitBlt(g_capture.mem, 0, 0, dw, dh, screen, mon.left, mon.top, SRCCOPY | CAPTUREBLT);
+  } else {
+    // HALFTONE looks better when downscaling for sharp/auto; COLORONCOLOR is faster for smooth.
+    SetStretchBltMode(g_capture.mem, requested >= 80 ? HALFTONE : COLORONCOLOR);
+    SetBrushOrgEx(g_capture.mem, 0, 0, nullptr);
+    StretchBlt(g_capture.mem, 0, 0, dw, dh, screen, mon.left, mon.top, sw, sh, SRCCOPY | CAPTUREBLT);
+  }
+  paint_cursor(g_capture.mem, mon, dw, dh);
   if (fingerprint) *fingerprint = 0;
-  SelectObject(mem, old);
-
-  const bool ok = encode_bitmap_jpeg(bmp, g.quality.load(), out);
-  DeleteObject(bmp);
-  DeleteDC(mem);
+  // GDI+ encode must not run while the HBITMAP is selected into a DC.
+  if (g_capture.old) {
+    SelectObject(g_capture.mem, g_capture.old);
+    g_capture.old = nullptr;
+  }
   ReleaseDC(nullptr, screen);
+
+  const bool ok = encode_bitmap_jpeg(g_capture.bmp, g.quality.load(), out);
+  if (g_capture.mem && g_capture.bmp) g_capture.old = SelectObject(g_capture.mem, g_capture.bmp);
   if (!ok) return false;
 
   POINT cursor{};
@@ -615,7 +659,7 @@ void apply_events(const std::string& body) {
     } else if (t == "s") {
       g.monitor.store(std::max(0, json_int_near(slice, "i", 0)));
     } else if (t == "q") {
-      const int v = std::max(64, std::min(90, json_int_near(slice, "v", 80)));
+      const int v = std::max(60, std::min(95, json_int_near(slice, "v", 88)));
       g.quality_request.store(v);
       g.quality.store(v);
     }
@@ -625,8 +669,8 @@ void apply_events(const std::string& body) {
 
 /** Tiny blit used only to notice that the picture changed, before a full JPEG encode. */
 uint32_t dirty_hash(const RECT& mon) {
-  const int dw = 32;
-  const int dh = 18;
+  const int dw = 64;
+  const int dh = 36;
   const int sw = mon.right - mon.left;
   const int sh = mon.bottom - mon.top;
   if (sw <= 0 || sh <= 0) return 0;
@@ -768,14 +812,14 @@ void capture_loop() {
     const uint32_t hash = dirty_hash(mons[index].rect);
     const DWORD now = GetTickCount();
     const bool changed = hash != last_hash;
-    // Idle desktop: a heartbeat a few times a second. Motion: a new frame immediately.
+    // Idle: light heartbeat. Motion: encode immediately (LAN RDP-like).
     // Cursor-only motion does not change the pixel hash, so it goes out as a tiny pulse.
-    const bool due = now - last_publish >= 70;
+    const bool due = now - last_publish >= 110;
     if (!changed && !due) {
       POINT cursor{};
       GetCursorPos(&cursor);
       const bool cursor_moved = cursor.x != last_cursor_x || cursor.y != last_cursor_y;
-      if (cursor_moved && g_last_info.dw > 0 && now - last_pulse >= 12) {
+      if (cursor_moved && g_last_info.dw > 0 && now - last_pulse >= 8) {
         last_cursor_x = cursor.x;
         last_cursor_y = cursor.y;
         last_pulse = now;
@@ -811,24 +855,27 @@ void capture_loop() {
           if (sent.ok) apply_events(sent.body);
         }
       }
-      Sleep(4);
+      Sleep(1);
       continue;
     }
 
     if (!grab_jpeg(jpeg, info, nullptr)) {
-      Sleep(20);
+      Sleep(12);
       continue;
     }
-    if (jpeg.size() > 1400000 && g.quality.load() > 64) {
-      g.quality.store(std::max(64, g.quality.load() - 4));
-    } else if (jpeg.size() < 420000 && g.quality.load() < g.quality_request.load()) {
+    // Prefer quality on LAN; only back off when a frame is truly huge.
+    if (jpeg.size() > 2'200'000 && g.quality.load() > 72) {
+      g.quality.store(std::max(72, g.quality.load() - 3));
+    } else if (jpeg.size() < 650000 && g.quality.load() < g.quality_request.load()) {
       g.quality.store(std::min(g.quality_request.load(), g.quality.load() + 2));
     }
     last_hash = hash;
     last_publish = now;
     g_last_info = info;
     publish_frame(slot, std::move(jpeg), info);
-    Sleep(changed ? 1 : 8);
+    // Yield only; do not throttle motion frames — sender thread absorbs backlog.
+    if (changed) Sleep(0);
+    else Sleep(4);
   }
   {
     std::lock_guard<std::mutex> lock(slot.mu);
@@ -836,6 +883,7 @@ void capture_loop() {
   }
   slot.cv.notify_all();
   if (sender.joinable()) sender.join();
+  g_capture.release();
   http_lane_close(g_frame_lane);
   http_lane_close(g_pulse_lane);
   g.live = false;
@@ -879,7 +927,8 @@ void input_loop() {
                                   nullptr, 0);
     if (pulled.status == 410 || pulled.status == 404) break;
     if (pulled.ok) apply_events(pulled.body);
-    Sleep(2);
+    // Frames already piggy-back input; this poll is a second lane — keep it light.
+    Sleep(8);
   }
   http_lane_close(g_input_lane);
 }

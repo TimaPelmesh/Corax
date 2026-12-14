@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { api, assistLiveWebSocketUrl, type AssistSession } from '../api'
+import { StatusPill } from './ui/StatusPill'
 import { useT } from '../i18n/LocaleContext'
 
 type ScreenInfo = { i: number; w: number; h: number; p?: boolean }
@@ -440,7 +441,8 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
 
   function chooseQuality(mode: 'smooth' | 'sharp') {
     setQuality(mode)
-    send([{ t: 'q', v: mode === 'smooth' ? 72 : 86 }])
+    // LAN defaults: smooth keeps motion light; sharp pushes resolution/JPEG quality.
+    send([{ t: 'q', v: mode === 'smooth' ? 70 : 92 }])
   }
 
   const screens = meta.screens?.length
@@ -453,11 +455,19 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
       <div className="assist-shell" ref={shellRef}>
         <header className="assist-bar">
           <div className="assist-identity">
+            <div className="assist-title-row">
+              <p className="assist-kicker">{t('remoteConnect.assist')}</p>
+              {!ended && !waiting && meta.sd !== 1 ? (
+                <StatusPill tone="success">{t('remoteConnect.assistLive')}</StatusPill>
+              ) : null}
+              {meta.sd === 1 ? <StatusPill tone="warning">{t('remoteConnect.assistLockedShort')}</StatusPill> : null}
+              {ended ? <StatusPill tone="neutral">{t('remoteConnect.assistEndedShort')}</StatusPill> : null}
+            </div>
             <p className="assist-host">{session.hostname}</p>
-            {ended || meta.sd === 1 ? <p className="assist-kicker">{hint}</p> : null}
+            {meta.sd === 1 || ended ? <p className="assist-stat">{hint}</p> : null}
             {!ended && !waiting && meta.sd !== 1 ? (
               <p className="assist-stat" title={t('remoteConnect.assistCursorHint')}>
-                {fps > 0 ? t('remoteConnect.assistFps', { n: fps }) : t('remoteConnect.assistLive')}
+                {fps > 0 ? t('remoteConnect.assistFps', { n: fps }) : '—'}
                 {frameGap > 0 ? ` · ${t('remoteConnect.assistFrameGap', { n: frameGap })}` : ''}
                 {rtt > 0 ? ` · ${t('remoteConnect.assistRtt', { n: rtt })}` : ''}
                 {meta.w && meta.h ? ` · ${t('remoteConnect.assistSize', { w: meta.w, h: meta.h })}` : ''}
@@ -485,20 +495,22 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
               ))}
             </div>
           ) : null}
-          <button
-            type="button"
-            className={`assist-mon${quality === 'smooth' ? ' assist-mon-on' : ''}`}
-            onClick={() => chooseQuality('smooth')}
-          >
-            {t('remoteConnect.assistQualitySmooth')}
-          </button>
-          <button
-            type="button"
-            className={`assist-mon${quality === 'sharp' ? ' assist-mon-on' : ''}`}
-            onClick={() => chooseQuality('sharp')}
-          >
-            {t('remoteConnect.assistQualitySharp')}
-          </button>
+          <div className="assist-seg" role="group" aria-label={t('remoteConnect.assistQualitySharp')}>
+            <button
+              type="button"
+              className={`assist-seg-btn${quality === 'smooth' ? ' assist-seg-btn-on' : ''}`}
+              onClick={() => chooseQuality('smooth')}
+            >
+              {t('remoteConnect.assistQualitySmooth')}
+            </button>
+            <button
+              type="button"
+              className={`assist-seg-btn${quality === 'sharp' ? ' assist-seg-btn-on' : ''}`}
+              onClick={() => chooseQuality('sharp')}
+            >
+              {t('remoteConnect.assistQualitySharp')}
+            </button>
+          </div>
           <button type="button" className="assist-btn" onClick={toggleFullscreen}>
             {t('remoteConnect.assistFullscreen')}
           </button>
@@ -507,7 +519,12 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
           </button>
         </header>
         <div className={`assist-stage${waiting ? '' : ' assist-stage-live'}${ended ? ' assist-stage-ended' : ''}`}>
-          {waiting ? <p className="assist-wait">{hint}</p> : null}
+          {waiting ? (
+            <div className="assist-wait" role="status">
+              <span className="assist-wait-mark" aria-hidden="true" />
+              <p className="assist-wait-text">{hint}</p>
+            </div>
+          ) : null}
           <div className="assist-frame">
             <div
               ref={surfaceRef}
