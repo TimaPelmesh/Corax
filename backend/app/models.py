@@ -385,6 +385,16 @@ class AgentCollectRequest(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class AgentCollectHold(Base):
+    """Inventory pause. hostname '*' stops every tray; any other value is one PC."""
+
+    __tablename__ = "agent_collect_holds"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    hostname: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Tag(Base):
     __tablename__ = "tags"
 

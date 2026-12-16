@@ -22,6 +22,9 @@ SESSION_TTL_SEC = 20 * 60
 MAX_FRAME_BYTES = 3_500_000
 MAX_INPUT_QUEUE = 256
 WAIT_OFFER_SEC = 12.0
+# Keep a short burst so a gigabit viewer can stay near the agent's encode rate.
+# Older frames are dropped only when the browser is still painting the previous ones.
+_FANOUT_DEPTH = 8
 # Statuses the tray may claim before capture starts.
 _PENDING_STATUSES = frozenset({"offered", "accepted"})
 
@@ -92,6 +95,8 @@ class AssistSession:
     touched: float
     inputs: deque[dict] = field(default_factory=deque)
     admins: list[WebSocket] = field(default_factory=list)
+    fanout: deque[tuple[bytes, dict | None]] = field(default_factory=deque)
+    fanout_task: asyncio.Task | None = None
 
 
 class AssistHub:
@@ -205,6 +210,7 @@ class AssistHub:
             return sess
 
     async def end(self, session_id: str) -> AssistSession | None:
+        task: asyncio.Task | None = None
         async with self._lock:
             sess = self._sessions.get(session_id)
             if sess is None:
@@ -212,6 +218,11 @@ class AssistHub:
             sess.status = "ended"
             admins = list(sess.admins)
             sess.admins.clear()
+            sess.fanout.clear()
+            task = sess.fanout_task
+            sess.fanout_task = None
+        if task is not None and not task.done():
+            task.cancel()
         notice = json.dumps({"type": "ended"})
         for ws in admins:
             try:
@@ -253,26 +264,56 @@ class AssistHub:
                 return []
             sess.status = "live"
             sess.touched = time.monotonic()
-            admins = list(sess.admins)
             events = list(sess.inputs)
             sess.inputs.clear()
-        stale: list[WebSocket] = []
-        packet = None
-        if meta:
-            packet = json.dumps({"type": "meta", **meta}, ensure_ascii=False)
-        for ws in admins:
-            try:
-                if packet:
-                    await ws.send_text(packet)
-                await ws.send_bytes(frame)
-            except Exception:
-                stale.append(ws)
-        if stale:
+            if sess.admins:
+                sess.fanout.append((frame, meta))
+                while len(sess.fanout) > _FANOUT_DEPTH:
+                    sess.fanout.popleft()
+                if sess.fanout_task is None or sess.fanout_task.done():
+                    sess.fanout_task = asyncio.create_task(self._pump_frames(session_id))
+        return events
+
+    async def _pump_frames(self, session_id: str) -> None:
+        """Send JPEGs after the agent's POST has already returned.
+
+        The tray encodes the next frame while this task paints the previous one,
+        so a gigabit LAN is not stuck on one round trip per picture.
+        """
+        try:
+            while True:
+                async with self._lock:
+                    sess = self._sessions.get(session_id)
+                    if sess is None or sess.status in {"denied", "ended"} or not sess.fanout:
+                        if sess is not None:
+                            sess.fanout_task = None
+                        return
+                    frame, meta = sess.fanout.popleft()
+                    admins = list(sess.admins)
+                if not admins:
+                    continue
+                stale: list[WebSocket] = []
+                packet = json.dumps({"type": "meta", **meta}, ensure_ascii=False) if meta else None
+                for ws in admins:
+                    try:
+                        if packet:
+                            await ws.send_text(packet)
+                        await ws.send_bytes(frame)
+                    except Exception:
+                        stale.append(ws)
+                if stale:
+                    async with self._lock:
+                        sess = self._sessions.get(session_id)
+                        if sess is not None:
+                            sess.admins = [item for item in sess.admins if item not in stale]
+        except asyncio.CancelledError:
+            return
+        except Exception:
             async with self._lock:
                 sess = self._sessions.get(session_id)
-                if sess is not None:
-                    sess.admins = [item for item in sess.admins if item not in stale]
-        return events
+                if sess is not None and sess.fanout_task is asyncio.current_task():
+                    sess.fanout_task = None
+            return
 
     async def note_meta(self, session_id: str, hostname: str, meta: dict) -> list[dict] | None:
         """Cursor and size without a JPEG. Same input queue as a frame."""

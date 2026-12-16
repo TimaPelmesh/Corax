@@ -1344,6 +1344,18 @@ export type AgentCollectPolicyUpdate = {
   poll_minutes: number
 }
 
+export type AgentCollectHolds = {
+  fleet: boolean
+  hosts: string[]
+}
+
+export type AgentCollectHoldUpdate = {
+  fleet?: boolean
+  pause?: string[]
+  resume?: string[]
+  resume_all?: boolean
+}
+
 export type AgentBundleLanIp = {
   ip: string | null
   candidates: string[]

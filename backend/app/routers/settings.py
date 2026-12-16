@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_policy import get_or_create_policy
+from app.agent_policy import apply_holds, fleet_paused, get_or_create_policy, list_holds, collection_paused
 from app.auth import get_current_editor_or_superuser, get_current_superuser
 from app.database import get_db
 from app.glpi_assets import export_glpi_assets, import_glpi_assets, list_local_computers
@@ -51,6 +51,8 @@ from app.schemas import (
     LdapConfigUpdate,
     LdapTestRequest,
     LdapTestResponse,
+    AgentCollectHoldOut,
+    AgentCollectHoldUpdate,
     AgentCollectNowIn,
     AgentCollectPolicyOut,
     AgentCollectPolicyUpdate,
@@ -172,13 +174,42 @@ async def collect_agents_now(
     row = await get_or_create_policy(db)
     host = ((body.hostname if body else None) or "").strip()
     if host:
+        if await collection_paused(db, host):
+            raise HTTPException(status_code=409, detail="Сбор с этого ПК выключен")
         db.add(AgentCollectRequest(hostname=host))
     else:
+        if await fleet_paused(db):
+            raise HTTPException(status_code=409, detail="Сбор со всех ПК выключен")
         row.generation = int(row.generation or 0) + 1
         row.last_reason = "now"
     await db.commit()
     await db.refresh(row)
     return _policy_out(row)
+
+
+@router.get("/agent-policy/holds", response_model=AgentCollectHoldOut)
+async def get_agent_collect_holds(
+    _: User = Depends(get_current_editor_or_superuser),
+    db: AsyncSession = Depends(get_db),
+):
+    fleet, hosts = await list_holds(db)
+    return AgentCollectHoldOut(fleet=fleet, hosts=hosts)
+
+
+@router.put("/agent-policy/holds", response_model=AgentCollectHoldOut)
+async def put_agent_collect_holds(
+    body: AgentCollectHoldUpdate,
+    _: User = Depends(get_current_editor_or_superuser),
+    db: AsyncSession = Depends(get_db),
+):
+    fleet, hosts = await apply_holds(
+        db,
+        fleet=body.fleet,
+        pause=body.pause,
+        resume=body.resume,
+        resume_all=body.resume_all,
+    )
+    return AgentCollectHoldOut(fleet=fleet, hosts=hosts)
 
 
 def _out(eff, row: LdapConfig | None) -> LdapConfigOut:

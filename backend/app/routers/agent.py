@@ -24,7 +24,7 @@ from app.peripheral_display import is_noise_peripheral
 from app.schemas import AgentAuditJobResult, AgentAuditReport, AgentInventoryReport
 from app.server_audit_jobs import finish_job, lease_next_job
 from app.server_audit_store import audit_directive, record_audit_sample
-from app.agent_policy import ack_hostname, build_directive, host_labels, hostnames_match
+from app.agent_policy import ack_hostname, build_directive, collection_paused, host_labels, hostnames_match
 from app.agent_bundle import linux_scripts_zip_bytes
 from app.linux_install import installer_source
 from app.windows_install import claim_windows_exe
@@ -335,6 +335,8 @@ async def _submit_inventory_db(
 ):
     hn = report.hostname.strip()
     await verify_agent_token(db, authorization, hn, fleet=_linux_report(report.os_name))
+    if await collection_paused(db, hn):
+        return {"ok": True, "hostname": hn, "action": "paused"}
 
     hn_key = hn.lower()
     r = await db.execute(

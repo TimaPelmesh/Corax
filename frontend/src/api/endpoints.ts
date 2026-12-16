@@ -4,6 +4,8 @@ import { API_BASE, API_PREFIX, WIKIRAG_IMPORT_TIMEOUT_MS, WIKIRAG_LM_TIMEOUT_MS,
 import type {
   AgentBundleCreateBody,
   AgentBundleLanIp,
+  AgentCollectHoldUpdate,
+  AgentCollectHolds,
   AgentCollectPolicy,
   AgentCollectPolicyUpdate,
   AgentPairingRow,
@@ -1409,6 +1411,12 @@ export const api = {
       method: 'POST',
       json: { hostname: hostname ?? null },
     }),
+
+  agentCollectHolds: () =>
+    request<AgentCollectHolds>(`${API_PREFIX}/settings/agent-policy/holds`),
+
+  saveAgentCollectHolds: (body: AgentCollectHoldUpdate) =>
+    request<AgentCollectHolds>(`${API_PREFIX}/settings/agent-policy/holds`, { method: 'PUT', json: body }),
 
   assistStart: (hostname: string) =>
     request<AssistSession>(`${API_PREFIX}/assist/sessions`, {

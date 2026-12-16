@@ -3,6 +3,7 @@ import { Navigate } from 'react-router-dom'
 import { Link } from 'react-router-dom'
 import { api, type AgentBundleProfile, type AgentBundleTarget } from '../api'
 import { useAuth } from '../AuthContext'
+import { CollectHoldPanel } from '../components/CollectHoldPanel'
 import { InstallMeter, type InstallRunStatus } from '../components/InstallMeter'
 import { IconKey } from '../components/icons'
 import { PageHeader } from '../components/PageHeader'
@@ -97,6 +98,7 @@ export function AgentBundlePage() {
   const [fleetTime, setFleetTime] = useState('09:00')
   const [fleetWeekday, setFleetWeekday] = useState(0)
   const [fleetBusy, setFleetBusy] = useState(false)
+  const [fleetHeld, setFleetHeld] = useState(false)
   const [modules, setModules] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(MODULE_KEYS.map((k) => [k, true])),
   )
@@ -674,6 +676,7 @@ export function AgentBundlePage() {
                 </div>
               ) : null}
             </div>
+            <CollectHoldPanel onFleet={setFleetHeld} />
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
               <button
                 type="button"
@@ -699,7 +702,8 @@ export function AgentBundlePage() {
               <button
                 type="button"
                 className="app-btn app-btn-primary w-full sm:w-auto"
-                disabled={fleetBusy}
+                disabled={fleetBusy || fleetHeld}
+                title={fleetHeld ? t('agentBundle.holdFleetBanner') : undefined}
                 onClick={() => {
                   setFleetBusy(true)
                   void api

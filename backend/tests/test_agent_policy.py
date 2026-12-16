@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from starlette.testclient import TestClient
 
-from app.agent_policy import apply_schedule_bump, directive_for, hostnames_match, schedule_slot
+from app.agent_policy import apply_schedule_bump, directive_for, hold_key, hostnames_match, schedule_slot
 from app.models import AgentCollectPolicy
 
 
@@ -52,6 +52,21 @@ def test_bump_once_per_slot():
     assert apply_schedule_bump(policy, now) is True
     assert policy.generation == 2
     assert apply_schedule_bump(policy, now) is False
+
+
+def test_paused_directive_skips_pending_and_schedule():
+    policy = _policy(generation=4, last_reason="now")
+    paused = directive_for(policy, seen_generation=1, pending=True, paused=True)
+    assert paused.collect is False
+    assert paused.reason == "paused"
+    assert paused.generation == 4
+
+
+def test_hold_key_uses_short_hostname():
+    assert hold_key("IVANOV.corp.local") == "ivanov"
+    assert hold_key(" * ") == "*"
+    assert hold_key("") == ""
+    assert hold_key("bad\x00name") == ""
 
 
 def test_directive_idle_until_generation_or_pending():

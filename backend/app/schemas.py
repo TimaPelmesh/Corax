@@ -671,6 +671,18 @@ class AgentCollectNowIn(BaseModel):
     hostname: str | None = Field(default=None, max_length=255)
 
 
+class AgentCollectHoldOut(BaseModel):
+    fleet: bool = False
+    hosts: list[str] = Field(default_factory=list)
+
+
+class AgentCollectHoldUpdate(BaseModel):
+    fleet: bool | None = None
+    pause: list[str] = Field(default_factory=list, max_length=100)
+    resume: list[str] = Field(default_factory=list, max_length=100)
+    resume_all: bool = False
+
+
 class AgentBundleSchedule(BaseModel):
     enabled: bool = False
     mode: str = Field(default="WEEKLY", pattern="^(DAILY|WEEKLY|MONTHLY)$")

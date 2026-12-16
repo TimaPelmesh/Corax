@@ -142,6 +142,7 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
   const decoding = useRef(false)
   const qualityRef = useRef<QualityMode>('smooth')
   const heldRef = useRef<Set<number>>(new Set())
+  const copiedAt = useRef(0)
   const qualitySentRef = useRef(false)
   qualityRef.current = quality
 
@@ -197,7 +198,8 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
     let stopped = false
     let retries = 0
     let lastFrameAt = 0
-    let lastHud = 0
+    let gapSum = 0
+    let gapCount = 0
     const secureHint = window.setTimeout(() => {
       if (!endedRef.current) setHint(t('remoteConnect.assistConnecting'))
     }, 900)
@@ -225,7 +227,7 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
           const canvas = canvasRef.current
           if (!canvas || aliveRef.current !== generation) {
             bmp.close()
-            if (pendingFrame.current) paintRaf.current = window.requestAnimationFrame(paintLatest)
+            if (pendingFrame.current) paintLatest()
             return
           }
           if (canvas.width !== bmp.width) canvas.width = bmp.width
@@ -244,13 +246,11 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
             queueMicrotask(() => canvas.focus())
             return false
           })
-          if (pendingFrame.current) paintRaf.current = window.requestAnimationFrame(paintLatest)
+          if (pendingFrame.current) paintLatest()
         })
         .catch(() => {
           decoding.current = false
-          if (pendingFrame.current && !paintRaf.current) {
-            paintRaf.current = window.requestAnimationFrame(paintLatest)
-          }
+          if (pendingFrame.current) paintLatest()
         })
     }
 
@@ -297,15 +297,13 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
           return
         }
         const now = performance.now()
-        if (lastFrameAt && now - lastHud > 500) {
-          lastHud = now
-          setFrameGap(Math.round(now - lastFrameAt))
+        if (lastFrameAt) {
+          gapSum += now - lastFrameAt
+          gapCount += 1
         }
         lastFrameAt = now
         pendingFrame.current = event.data as ArrayBuffer
-        if (!paintRaf.current && !decoding.current) {
-          paintRaf.current = window.requestAnimationFrame(paintLatest)
-        }
+        if (!decoding.current) paintLatest()
       }
       ws.onclose = () => {
         if (stopped || endedRef.current || aliveRef.current !== generation) return
@@ -325,7 +323,10 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
 
     fpsTimer = window.setInterval(() => {
       setFps(frames)
+      setFrameGap(gapCount ? Math.round(gapSum / gapCount) : 0)
       frames = 0
+      gapSum = 0
+      gapCount = 0
     }, 1000)
     pingTimer = window.setInterval(() => {
       const ws = wsRef.current
@@ -365,6 +366,29 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
     }
     cursorRaf = window.requestAnimationFrame(glide)
 
+    const onWindowKey = (event: KeyboardEvent) => {
+      const shell = shellRef.current
+      if (!shell || endedRef.current || secureRef.current) return
+      const target = event.target instanceof Node ? event.target : null
+      if (!target || !shell.contains(target)) return
+      const shortcut = (event.ctrlKey || event.metaKey) && !event.altKey && !event.repeat
+      if (!shortcut) return
+      if (event.code === 'KeyV') {
+        event.stopPropagation()
+        canvasRef.current?.focus()
+        return
+      }
+      if (event.code !== 'KeyC') return
+      event.preventDefault()
+      event.stopPropagation()
+      if (performance.now() - copiedAt.current < 80) return
+      copiedAt.current = performance.now()
+      const ctrlDown = heldRef.current.has(17)
+      if (ctrlDown) send([{ t: 'k', vk: 67, d: 1 }, { t: 'k', vk: 67, d: 0 }])
+      else sendKeyChord(67)
+    }
+    window.addEventListener('keydown', onWindowKey, true)
+
     const onLeave = () => finishSession()
     window.addEventListener('pagehide', onLeave)
     return () => {
@@ -374,6 +398,7 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
       window.clearInterval(fpsTimer)
       window.clearInterval(pingTimer)
       window.removeEventListener('pagehide', onLeave)
+      window.removeEventListener('keydown', onWindowKey, true)
       window.cancelAnimationFrame(cursorRaf)
       if (paintRaf.current) window.cancelAnimationFrame(paintRaf.current)
       if (moveRaf.current) window.cancelAnimationFrame(moveRaf.current)
@@ -409,18 +434,25 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
   function sendPointer(event: ReactPointerEvent<HTMLCanvasElement>, button: number, down: number, force = false) {
     let p = aim(event)
     controllingRef.current = true
-    minePos.current = { x: p.x, y: p.y, on: true }
-    const prev = lastClickRef.current
     const now = performance.now()
     const rect = canvasRef.current?.getBoundingClientRect()
-    if (prev && button === 0 && down !== 2 && now - prev.t < 500) {
-      const dx = rect ? Math.abs(p.x - prev.x) * rect.width : 0
-      const dy = rect ? Math.abs(p.y - prev.y) * rect.height : 0
-      if (dx < 16 && dy < 16) {
-        p = { x: prev.x, y: prev.y }
-        minePos.current = { x: p.x, y: p.y, on: true }
-      }
+    const anchor = lastClickRef.current
+    const nearClick = (point: { x: number; y: number }) => {
+      if (!anchor || !rect || now - anchor.t >= 500) return false
+      const dx = Math.abs(point.x - anchor.x) * rect.width
+      const dy = Math.abs(point.y - anchor.y) * rect.height
+      return dx < 24 && dy < 24
     }
+    // A move between the two clicks makes Windows drop the double-click.
+    if (down === 2 && !pressRef.current && button === 0 && nearClick(p)) {
+      pendingMove.current = null
+      minePos.current = { x: anchor!.x, y: anchor!.y, on: true }
+      return
+    }
+    if (button === 0 && down !== 2 && nearClick(p)) {
+      p = { x: anchor!.x, y: anchor!.y }
+    }
+    minePos.current = { x: p.x, y: p.y, on: true }
 
     if (down === 1) {
       pressRef.current = { x: p.x, y: p.y, button, dragging: false }
@@ -621,33 +653,56 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
                   event.preventDefault()
                   send([{ t: 'w', d: Math.sign(-event.deltaY) * 120 }])
                 }}
+                onPaste={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  const text = event.clipboardData?.getData('text/plain') ?? ''
+                  const clip = text.replace(/\u0000/g, '').slice(0, 2000)
+                  const prelude: { t: string; vk: number; d: number }[] = []
+                  if (heldRef.current.has(17)) {
+                    heldRef.current.delete(17)
+                    prelude.push({ t: 'k', vk: 17, d: 0 })
+                  }
+                  if (clip.trim()) send([...prelude, { t: 'x', text: clip }])
+                  else {
+                    if (prelude.length) send(prelude)
+                    sendKeyChord(86)
+                  }
+                }}
+                onCopy={(event) => {
+                  event.preventDefault()
+                  if (performance.now() - copiedAt.current < 80) return
+                  copiedAt.current = performance.now()
+                  const ctrlDown = heldRef.current.has(17)
+                  if (ctrlDown) send([{ t: 'k', vk: 67, d: 1 }, { t: 'k', vk: 67, d: 0 }])
+                  else sendKeyChord(67)
+                }}
                 onKeyDown={(event) => {
+                  const shortcut =
+                    (event.ctrlKey || event.metaKey) && !event.altKey && !event.repeat
+                  if (shortcut && event.code === 'KeyV') {
+                    event.stopPropagation()
+                    return
+                  }
+                  if (shortcut && event.code === 'KeyC') {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    if (performance.now() - copiedAt.current < 80) return
+                    copiedAt.current = performance.now()
+                    const ctrlDown = heldRef.current.has(17)
+                    if (ctrlDown) send([{ t: 'k', vk: 67, d: 1 }, { t: 'k', vk: 67, d: 0 }])
+                    else sendKeyChord(67)
+                    return
+                  }
                   const chord =
-                    (event.ctrlKey || event.metaKey) &&
-                    !event.altKey &&
-                    !event.repeat &&
-                    ['KeyC', 'KeyV', 'KeyX', 'KeyA', 'KeyS', 'KeyZ', 'KeyY'].includes(event.code)
+                    shortcut && ['KeyX', 'KeyA', 'KeyS', 'KeyZ', 'KeyY'].includes(event.code)
                   if (chord) {
                     event.preventDefault()
                     event.stopPropagation()
-                    const letter = event.code.charCodeAt(3) // KeyC → 'C'
+                    const letter = event.code.charCodeAt(3)
                     const ctrlDown = heldRef.current.has(17)
-                    const fireChord = () => {
-                      if (ctrlDown) send([{ t: 'k', vk: letter, d: 1 }, { t: 'k', vk: letter, d: 0 }])
-                      else sendKeyChord(letter)
-                    }
-                    if (event.code === 'KeyV') {
-                      void navigator.clipboard
-                        ?.readText()
-                        .then((text) => {
-                          const clip = text.replace(/\u0000/g, '').slice(0, 2000)
-                          if (clip.trim()) send([{ t: 'x', text: clip }])
-                          else fireChord()
-                        })
-                        .catch(() => fireChord())
-                      return
-                    }
-                    fireChord()
+                    if (ctrlDown) send([{ t: 'k', vk: letter, d: 1 }, { t: 'k', vk: letter, d: 0 }])
+                    else sendKeyChord(letter)
                     return
                   }
                   event.preventDefault()

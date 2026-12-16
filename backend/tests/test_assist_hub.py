@@ -35,6 +35,17 @@ async def test_silent_create_wait_and_busy():
 
 
 @pytest.mark.asyncio
+async def test_frame_returns_input_without_a_viewer():
+    hub = AssistHub()
+    sess = await hub.create("PC-FAST", 1, "Анна")
+    await hub.push_input(sess.id, [{"t": "k", "vk": 67, "d": 1}, {"t": "k", "vk": 67, "d": 0}])
+    events = await hub.push_frame(sess.id, "PC-FAST", b"jpeg")
+    assert events == [{"t": "k", "vk": 67, "d": 1}, {"t": "k", "vk": 67, "d": 0}]
+    assert sess.fanout_task is None
+    assert sess.status == "live"
+
+
+@pytest.mark.asyncio
 async def test_input_coalesces_moves_and_keeps_clicks():
     hub = AssistHub()
     sess = await hub.create("PC-LAB-02", 1, "Анна")

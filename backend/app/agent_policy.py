@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AgentCollectPolicy, AgentCollectRequest
+from app.models import AgentCollectHold, AgentCollectPolicy, AgentCollectRequest
 
 MODES = frozenset({"on_demand", "daily", "weekly"})
 
@@ -69,8 +69,20 @@ def directive_for(
     *,
     seen_generation: int,
     pending: bool,
+    paused: bool = False,
 ) -> Directive:
     generation = int(policy.generation or 0)
+    if paused:
+        return Directive(
+            collect=False,
+            reason="paused",
+            generation=generation,
+            mode=(policy.mode or "on_demand").strip().lower(),
+            time_hhmm=(policy.time_hhmm or "09:00")[:5],
+            weekday=int(policy.weekday or 0),
+            timezone=(policy.timezone or "Europe/Moscow").strip() or "Europe/Moscow",
+            poll_minutes=max(1, min(int(policy.poll_minutes or 5), 60)),
+        )
     if pending:
         collect, reason = True, "now"
     elif seen_generation < generation:
@@ -143,10 +155,87 @@ async def ack_hostname(db: AsyncSession, hostname: str) -> None:
         await db.execute(delete(AgentCollectRequest).where(AgentCollectRequest.id.in_(ids)))
 
 
+def hold_key(hostname: str) -> str:
+    """Short lowercase name. '*' is the fleet-wide pause."""
+    raw = " ".join((hostname or "").strip().split()).lower().rstrip(".")
+    if not raw or any(ord(ch) < 32 for ch in raw):
+        return ""
+    if raw == "*":
+        return "*"
+    short = raw.split(".", 1)[0]
+    if not short or len(short) > 255:
+        return ""
+    return short
+
+
+async def list_holds(db: AsyncSession) -> tuple[bool, list[str]]:
+    rows = (await db.execute(select(AgentCollectHold.hostname).order_by(AgentCollectHold.hostname))).scalars().all()
+    names = [(name or "").strip() for name in rows]
+    fleet = "*" in names
+    hosts = [name for name in names if name and name != "*"]
+    return fleet, hosts
+
+
+async def collection_paused(db: AsyncSession, hostname: str) -> bool:
+    fleet, hosts = await list_holds(db)
+    if fleet:
+        return True
+    key = hold_key(hostname)
+    if not key:
+        return False
+    return any(hold_key(name) == key for name in hosts)
+
+
+async def fleet_paused(db: AsyncSession) -> bool:
+    fleet, _hosts = await list_holds(db)
+    return fleet
+
+
+async def apply_holds(
+    db: AsyncSession,
+    *,
+    fleet: bool | None,
+    pause: list[str],
+    resume: list[str],
+    resume_all: bool,
+) -> tuple[bool, list[str]]:
+    if resume_all:
+        await db.execute(delete(AgentCollectHold).where(AgentCollectHold.hostname != "*"))
+    else:
+        for name in resume:
+            key = hold_key(name)
+            if not key or key == "*":
+                continue
+            rows = (await db.execute(select(AgentCollectHold))).scalars().all()
+            ids = [row.id for row in rows if hold_key(row.hostname) == key]
+            if ids:
+                await db.execute(delete(AgentCollectHold).where(AgentCollectHold.id.in_(ids)))
+    existing = (await db.execute(select(AgentCollectHold.hostname))).scalars().all()
+    have = {hold_key(name) for name in existing}
+    for name in pause:
+        key = hold_key(name)
+        if not key or key == "*" or key in have:
+            continue
+        db.add(AgentCollectHold(hostname=key))
+        have.add(key)
+    if fleet is True and "*" not in have:
+        db.add(AgentCollectHold(hostname="*"))
+    elif fleet is False:
+        await db.execute(delete(AgentCollectHold).where(AgentCollectHold.hostname == "*"))
+    await db.commit()
+    return await list_holds(db)
+
+
 async def build_directive(db: AsyncSession, hostname: str, seen_generation: int) -> Directive:
     policy = await get_or_create_policy(db)
     if apply_schedule_bump(policy, datetime.now(_zone(policy.timezone))):
         await db.commit()
         await db.refresh(policy)
-    pending = await has_pending(db, hostname)
-    return directive_for(policy, seen_generation=seen_generation, pending=pending)
+    paused = await collection_paused(db, hostname)
+    if paused:
+        await ack_hostname(db, hostname)
+        await db.commit()
+        pending = False
+    else:
+        pending = await has_pending(db, hostname)
+    return directive_for(policy, seen_generation=seen_generation, pending=pending, paused=paused)
