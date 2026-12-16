@@ -1334,6 +1334,7 @@ export type AgentCollectPolicy = {
   generation: number
   last_reason: string
   poll_minutes: number
+  helpdesk_shortcut?: boolean
 }
 
 export type AgentCollectPolicyUpdate = {
@@ -1342,6 +1343,7 @@ export type AgentCollectPolicyUpdate = {
   weekday: number
   timezone: string
   poll_minutes: number
+  helpdesk_shortcut?: boolean
 }
 
 export type AgentCollectHolds = {

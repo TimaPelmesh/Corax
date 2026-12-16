@@ -314,7 +314,7 @@ def _cpp_public_config(body: AgentBundleCreate, server: str) -> dict:
         "agent_version": AGENT_RELEASE_VERSION,
         "profile": profile,
         "silent": False,
-        "helpdesk_shortcut": True,
+        "helpdesk_shortcut": False,
         "modules": modules,
         "limits": {
             "software_max": 12000,

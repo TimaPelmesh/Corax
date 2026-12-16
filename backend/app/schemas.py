@@ -657,6 +657,7 @@ class AgentCollectPolicyOut(BaseModel):
     generation: int
     last_reason: str
     poll_minutes: int
+    helpdesk_shortcut: bool = False
 
 
 class AgentCollectPolicyUpdate(BaseModel):
@@ -665,6 +666,7 @@ class AgentCollectPolicyUpdate(BaseModel):
     weekday: int = Field(default=0, ge=0, le=6)
     timezone: str = Field(default="Europe/Moscow", max_length=64)
     poll_minutes: int = Field(default=5, ge=1, le=60)
+    helpdesk_shortcut: bool = False
 
 
 class AgentCollectNowIn(BaseModel):

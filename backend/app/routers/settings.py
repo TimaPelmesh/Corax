@@ -137,6 +137,7 @@ def _policy_out(row) -> AgentCollectPolicyOut:
         generation=int(row.generation or 0),
         last_reason=(row.last_reason or "idle").strip() or "idle",
         poll_minutes=int(row.poll_minutes or 5),
+        helpdesk_shortcut=bool(getattr(row, "helpdesk_shortcut", False)),
     )
 
 
@@ -160,6 +161,7 @@ async def put_agent_policy(
     row.weekday = int(body.weekday)
     row.timezone = body.timezone.strip() or "Europe/Moscow"
     row.poll_minutes = int(body.poll_minutes)
+    row.helpdesk_shortcut = bool(body.helpdesk_shortcut)
     await db.commit()
     await db.refresh(row)
     return _policy_out(row)

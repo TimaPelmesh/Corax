@@ -172,3 +172,41 @@ std::string ensure_helpdesk_shortcut(const std::string& server_url, const std::s
   if (ok <= 0) return "shortcut=failed url=" + url;
   return "shortcut=ok n=" + std::to_string(ok) + " " + url;
 }
+
+void delete_shortcut_files(const std::wstring& dir) {
+  if (dir.empty()) return;
+  const wchar_t* names[] = {L"Оставить заявку", L"Заявка в IT", L"Заявка CORAX", L"CORAX-ticket"};
+  const wchar_t* exts[] = {L".url", L".lnk"};
+  for (const wchar_t* name : names) {
+    for (const wchar_t* ext : exts) {
+      DeleteFileW((dir + L"\\" + name + ext).c_str());
+    }
+  }
+}
+
+void remove_helpdesk_shortcut() {
+  delete_shortcut_files(folder_csidl(CSIDL_COMMON_DESKTOPDIRECTORY));
+  if (!is_service_account()) {
+    delete_shortcut_files(folder_csidl(CSIDL_DESKTOPDIRECTORY));
+    return;
+  }
+  const std::wstring root = users_root();
+  WIN32_FIND_DATAW fd{};
+  HANDLE h = FindFirstFileW((root + L"\\*").c_str(), &fd);
+  if (h == INVALID_HANDLE_VALUE) return;
+  do {
+    if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) continue;
+    if (fd.cFileName[0] == L'.') continue;
+    if (skip_profile_name(fd.cFileName)) continue;
+    delete_shortcut_files(root + L"\\" + fd.cFileName + L"\\Desktop");
+  } while (FindNextFileW(h, &fd));
+  FindClose(h);
+}
+
+void sync_helpdesk_shortcut(const std::string& server_url, const std::string& hostname, bool enabled) {
+  if (!enabled) {
+    remove_helpdesk_shortcut();
+    return;
+  }
+  ensure_helpdesk_shortcut(server_url, hostname);
+}

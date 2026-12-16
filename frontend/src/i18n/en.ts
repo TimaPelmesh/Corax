@@ -3703,6 +3703,9 @@ export const en: MessageTree = {
     fleetCollect: 'Collect now',
     fleetSaved: 'Collection policy saved',
     fleetQueued: 'Command sent. Agents will report right away, with no window for the user.',
+    shortcutLabel: '“Leave a request” shortcut on the desktop',
+    shortcutHint:
+      'Off — the agent does not place a shortcut. Turn it on and save: the tray creates it on the next poll.',
     holdTitle: 'Who sends reports',
     holdHint:
       'A paused PC stops sending inventory: the tray sees the pause on its poll and does not POST. If a report still arrives, the server does not store it.',

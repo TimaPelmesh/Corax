@@ -24,6 +24,7 @@ class Directive:
     weekday: int
     timezone: str
     poll_minutes: int
+    helpdesk_shortcut: bool = False
 
 
 def _zone(name: str) -> tzinfo:
@@ -72,6 +73,7 @@ def directive_for(
     paused: bool = False,
 ) -> Directive:
     generation = int(policy.generation or 0)
+    shortcut = bool(getattr(policy, "helpdesk_shortcut", False))
     if paused:
         return Directive(
             collect=False,
@@ -82,6 +84,7 @@ def directive_for(
             weekday=int(policy.weekday or 0),
             timezone=(policy.timezone or "Europe/Moscow").strip() or "Europe/Moscow",
             poll_minutes=max(1, min(int(policy.poll_minutes or 5), 60)),
+            helpdesk_shortcut=shortcut,
         )
     if pending:
         collect, reason = True, "now"
@@ -101,6 +104,7 @@ def directive_for(
         weekday=int(policy.weekday or 0),
         timezone=(policy.timezone or "Europe/Moscow").strip() or "Europe/Moscow",
         poll_minutes=max(1, min(int(policy.poll_minutes or 5), 60)),
+        helpdesk_shortcut=shortcut,
     )
 
 
@@ -118,6 +122,7 @@ async def get_or_create_policy(db: AsyncSession) -> AgentCollectPolicy:
         last_slot="",
         last_reason="idle",
         poll_minutes=5,
+        helpdesk_shortcut=False,
     )
     db.add(row)
     await db.commit()

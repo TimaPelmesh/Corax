@@ -97,6 +97,7 @@ export function AgentBundlePage() {
   const [fleetMode, setFleetMode] = useState<'on_demand' | 'daily' | 'weekly'>('on_demand')
   const [fleetTime, setFleetTime] = useState('09:00')
   const [fleetWeekday, setFleetWeekday] = useState(0)
+  const [helpdeskShortcut, setHelpdeskShortcut] = useState(false)
   const [fleetBusy, setFleetBusy] = useState(false)
   const [fleetHeld, setFleetHeld] = useState(false)
   const [modules, setModules] = useState<Record<string, boolean>>(() =>
@@ -141,6 +142,7 @@ export function AgentBundlePage() {
       setFleetMode(policy.mode)
       setFleetTime(policy.time_hhmm || '09:00')
       setFleetWeekday(policy.weekday ?? 0)
+      setHelpdeskShortcut(Boolean(policy.helpdesk_shortcut))
     }).catch(() => {
       /* policy appears after the API migration; the form keeps defaults */
     })
@@ -676,6 +678,20 @@ export function AgentBundlePage() {
                 </div>
               ) : null}
             </div>
+            <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-[var(--color-border)] px-3 py-3 text-sm text-[var(--color-fg)]">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={helpdeskShortcut}
+                onChange={(event) => setHelpdeskShortcut(event.target.checked)}
+              />
+              <span>
+                <span className="font-medium">{t('agentBundle.shortcutLabel')}</span>
+                <span className="mt-1 block text-xs leading-relaxed text-[var(--color-fg-muted)]">
+                  {t('agentBundle.shortcutHint')}
+                </span>
+              </span>
+            </label>
             <CollectHoldPanel onFleet={setFleetHeld} />
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
               <button
@@ -691,6 +707,7 @@ export function AgentBundlePage() {
                       weekday: fleetWeekday,
                       timezone: 'Europe/Moscow',
                       poll_minutes: 5,
+                      helpdesk_shortcut: helpdeskShortcut,
                     })
                     .then(() => toast.ok(t('agentBundle.fleetSaved')))
                     .catch((ex) => toast.error(ex instanceof Error ? ex.message : String(ex)))

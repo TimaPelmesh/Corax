@@ -1,6 +1,7 @@
 #include "poll.hpp"
 
 #include "collect.hpp"
+#include "desktop_shortcut.hpp"
 #include "http.hpp"
 #include "install.hpp"
 #include "osdetect.hpp"
@@ -65,6 +66,9 @@ int poll_and_maybe_collect(const AgentConfig& cfg) {
                            "&ver=" + query_escape(cfg.agent_version);
   HttpResult directive = http_get(cfg.server_url, path, cfg.agent_token);
   if (!directive.ok) return directive.status == 403 ? kPollAuthRejected : 5;
+  if (directive.body.find("\"helpdesk_shortcut\"") != std::string::npos) {
+    sync_helpdesk_shortcut(cfg.server_url, hostname, json_bool_field(directive.body, "helpdesk_shortcut"));
+  }
   maybe_self_update(cfg, directive.body, true);
   const int minutes = std::max(1, json_int_field(directive.body, "poll_minutes", 5));
   if (!json_bool_field(directive.body, "collect")) return minutes;

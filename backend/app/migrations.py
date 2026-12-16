@@ -2666,6 +2666,22 @@ def _migrate_agent_collect_holds(sync_conn) -> None:
 _MIGRATIONS.append(("2026-12-16_agent_collect_holds", _migrate_agent_collect_holds))
 
 
+def _migrate_agent_helpdesk_shortcut(sync_conn) -> None:
+    if "agent_collect_policy" not in _table_names(sync_conn):
+        return
+    cols = _column_names(sync_conn, "agent_collect_policy")
+    if "helpdesk_shortcut" in cols:
+        return
+    if sync_conn.dialect.name == "postgresql":
+        ddl = "ALTER TABLE agent_collect_policy ADD COLUMN helpdesk_shortcut BOOLEAN NOT NULL DEFAULT FALSE"
+    else:
+        ddl = "ALTER TABLE agent_collect_policy ADD COLUMN helpdesk_shortcut BOOLEAN NOT NULL DEFAULT 0"
+    sync_conn.execute(text(ddl))
+
+
+_MIGRATIONS.append(("2026-12-16_agent_helpdesk_shortcut", _migrate_agent_helpdesk_shortcut))
+
+
 def _fix_postgres_serial_sequences(sync_conn) -> None:
     """Синхронизирует SERIAL/IDENTITY после импорта строк с явным id (SQLite → PostgreSQL)."""
     if sync_conn.dialect.name != "postgresql":

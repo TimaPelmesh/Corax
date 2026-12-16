@@ -424,9 +424,19 @@ int main(int argc, char** argv) {
   if (ack_generation >= 0) write_seen_generation(util::exe_dir(), ack_generation);
   say("=== CORAX-Agent done ===", console_out);
 
-  if (cfg.helpdesk_shortcut) {
-    const std::string shortcut = ensure_helpdesk_shortcut(cfg.server_url, hostname);
-    say(shortcut, console_out);
+  {
+    std::string directive_body;
+    if (!cfg.server_url.empty() && !cfg.agent_token.empty()) {
+      const std::string path = "/api/v1/agent/directive?hostname=" + query_escape(hostname);
+      HttpResult directive = http_get(cfg.server_url, path, cfg.agent_token);
+      if (directive.ok) directive_body = directive.body;
+    }
+    // The baked flag used to be always on. The panel checkbox is the only switch.
+    if (directive_body.find("\"helpdesk_shortcut\"") != std::string::npos) {
+      const bool shortcut_on = json_bool_field(directive_body, "helpdesk_shortcut", false);
+      sync_helpdesk_shortcut(cfg.server_url, hostname, shortcut_on);
+      say(shortcut_on ? "shortcut=on" : "shortcut=off", console_out);
+    }
   }
 
   if (use_splash) {

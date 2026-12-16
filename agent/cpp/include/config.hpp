@@ -33,7 +33,7 @@ struct AgentConfig {
   int services_max = 400;
   int patches_max = 500;
   bool silent = false;  // false = show console progress on double-click; use --silent for Task Scheduler
-  bool helpdesk_shortcut = true;  // desktop «Заявка CORAX» after successful POST
+  bool helpdesk_shortcut = false;  // desktop shortcut only when the panel checkbox is on
 };
 
 AgentConfig load_agent_config();
