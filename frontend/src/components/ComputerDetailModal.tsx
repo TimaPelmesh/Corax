@@ -304,9 +304,13 @@ export function ComputerDetailModal({
       agentExtras?.batteryPercent != null ||
       agentExtras?.batteryHealthPercent != null ||
       /laptop|notebook|portable/i.test(`${detail.manufacturer ?? ''} ${detail.model ?? ''}`)
+    const fromExtras = agentExtras?.windowsEdition?.trim() || ''
+    const fromFields = [detail.os_name, detail.os_version].filter(Boolean).join(' ').trim()
+    // Prefer full product line (Windows 11 Pro · 23H2), not bare EditionID like "Standard".
     const osLine =
-      agentExtras?.windowsEdition ||
-      [detail.os_name, detail.os_version].filter(Boolean).join(' ') ||
+      (fromExtras && /windows|server/i.test(fromExtras) ? fromExtras : null) ||
+      (fromFields || null) ||
+      fromExtras ||
       '—'
     const gpuName = agentExtras?.gpus[0] || detail.gpu_name || ''
     const gpuValue = gpuName
@@ -849,45 +853,55 @@ export function ComputerDetailModal({
               <section className="flex min-w-0 flex-col">
                 <h3 className="shrink-0 text-sm font-medium text-[var(--color-fg)]">{t('computerDetail.disks')}</h3>
                 {(detail.disks?.length ?? 0) > 0 ? (
-                  <div className="mt-2 flex flex-wrap content-start gap-2">
-                    {(detail.disks ?? []).map((d, i) => (
-                      <div
-                        key={`${d.mount}-${i}`}
-                        className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm"
-                      >
-                        <span className="shrink-0 font-mono font-semibold text-[var(--color-fg)]">{d.mount}</span>
-                        {d.label ? (
-                          <span className="max-w-[10rem] truncate text-[var(--color-fg-muted)]" title={d.label}>
-                            {d.label}
-                          </span>
-                        ) : (
-                          <span className="text-[var(--color-fg-subtle)]">—</span>
-                        )}
-                        <span className="hidden h-3 w-px shrink-0 bg-[var(--color-border)] sm:inline" aria-hidden />
-                        <span className="text-[var(--color-fg)]">
-                          {d.total_gb != null ? t('computerDetail.gb', { n: d.total_gb.toFixed(1) }) : '—'}
-                        </span>
-                        <span className="text-[var(--color-fg-muted)]">{t('computerDetail.free')}</span>
-                        <span className="font-mono text-[var(--color-fg)]">
-                          {d.free_gb != null ? t('computerDetail.gb', { n: d.free_gb.toFixed(1) }) : '—'}
-                        </span>
-                        {d.used_percent != null ? (
-                          <span
-                            className={`ml-auto shrink-0 rounded-md px-2 py-0.5 font-mono text-sm sm:ml-0 ${
-                              d.used_percent >= 90
-                                ? 'bg-[var(--color-error-bg)] text-[var(--color-error-fg)]'
-                                : d.used_percent >= 75
-                                  ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning-fg)]'
-                                  : 'bg-[var(--color-surface-muted)] text-[var(--color-fg)]'
-                            }`}
+                  <div className="pc-disk-list mt-2">
+                    {(detail.disks ?? []).map((d, i) => {
+                      const pct =
+                        d.used_percent != null && Number.isFinite(d.used_percent)
+                          ? Math.max(0, Math.min(100, Math.round(d.used_percent)))
+                          : null
+                      const tone =
+                        pct == null ? 'muted' : pct >= 90 ? 'bad' : pct >= 75 ? 'warn' : 'ok'
+                      const usedGb =
+                        d.total_gb != null && d.free_gb != null
+                          ? Math.max(0, d.total_gb - d.free_gb)
+                          : null
+                      return (
+                        <div key={`${d.mount}-${i}`} className="pc-disk-row">
+                          <div className="pc-disk-meta">
+                            <span className="pc-disk-mount">{d.mount}</span>
+                            {d.label ? (
+                              <span className="pc-disk-label" title={d.label}>
+                                {d.label}
+                              </span>
+                            ) : null}
+                            <span className="pc-disk-stats">
+                              {usedGb != null && d.total_gb != null
+                                ? `${t('computerDetail.gb', { n: usedGb.toFixed(0) })} / ${t('computerDetail.gb', { n: d.total_gb.toFixed(0) })}`
+                                : d.total_gb != null
+                                  ? t('computerDetail.gb', { n: d.total_gb.toFixed(1) })
+                                  : '—'}
+                              {d.free_gb != null
+                                ? ` · ${t('computerDetail.free')} ${t('computerDetail.gb', { n: d.free_gb.toFixed(0) })}`
+                                : ''}
+                              {pct != null ? ` · ${pct}%` : ''}
+                            </span>
+                          </div>
+                          <div
+                            className={`pc-disk-bar pc-disk-bar-${tone}`}
+                            role="progressbar"
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={pct ?? undefined}
+                            aria-label={d.mount}
                           >
-                            {d.used_percent}%
-                          </span>
-                        ) : (
-                          <span className="text-[var(--color-fg-subtle)]">—</span>
-                        )}
-                      </div>
-                    ))}
+                            <div
+                              className="pc-disk-bar-fill"
+                              style={{ width: `${pct ?? 0}%` }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
                   </div>
                 ) : (
                   <p className="mt-2 text-sm text-[var(--color-fg-muted)]">

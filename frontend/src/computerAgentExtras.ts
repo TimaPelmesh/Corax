@@ -252,10 +252,12 @@ export function parseAgentExtras(ext: Record<string, unknown> | null | undefined
   const bios = biosParts.length ? biosParts.join(' · ') : null
 
   const win = asObj(ext.windows)
-  const editionParts = [
-    notAProductKey(s(win?.edition) ?? s(win?.product_name)),
-    notAProductKey(s(win?.display_version)),
-  ].filter((x): x is string => Boolean(x))
+  // Prefer ProductName ("Windows 11 Pro") over bare EditionID ("Professional" / "Standard").
+  const productName = notAProductKey(s(win?.product_name))
+  const editionId = notAProductKey(s(win?.edition))
+  const displayVersion = notAProductKey(s(win?.display_version))
+  const osPrimary = productName || editionId
+  const editionParts = [osPrimary, displayVersion].filter((x): x is string => Boolean(x))
   const windowsEdition = editionParts.length ? editionParts.join(' · ') : null
 
   let activation = notAProductKey(s(ext.activation))

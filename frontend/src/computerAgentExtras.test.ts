@@ -101,17 +101,30 @@ describe('parseAgentExtras', () => {
   it('shows firmware, edition and counts, and drops a Windows product key', () => {
     const extras = parseAgentExtras({
       bios: { vendor: 'Dell Inc.', version: '1.12.0', release_date: '2020-03-15' },
-      windows: { edition: 'Professional', display_version: '22H2', activated: true, product_key: 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE' },
+      windows: {
+        edition: 'Professional',
+        product_name: 'Windows 11 Pro',
+        display_version: '22H2',
+        activated: true,
+        product_key: 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE',
+      },
       device_drivers: [{ name: 'Realtek', version: '6.0.1' }],
       firewall_rules: [{ name: 'Core Networking' }, { name: 'File and Printer Sharing' }],
       activation: 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE',
     })
     expect(extras?.bios).toBe('Dell Inc. · 1.12.0 · 2020-03-15')
-    expect(extras?.windowsEdition).toBe('Professional · 22H2')
+    expect(extras?.windowsEdition).toBe('Windows 11 Pro · 22H2')
     expect(extras?.activation).toBe('Licensed')
     expect(extras?.deviceDriversCount).toBe(1)
     expect(extras?.firewallRulesCount).toBe(2)
     expect(JSON.stringify(extras)).not.toContain('AAAAA')
+  })
+
+  it('falls back to EditionID when ProductName is missing', () => {
+    const extras = parseAgentExtras({
+      windows: { edition: 'Standard', display_version: '21H2' },
+    })
+    expect(extras?.windowsEdition).toBe('Standard · 21H2')
   })
 
   it('ignores virtual display adapters and driver versions from other software', () => {

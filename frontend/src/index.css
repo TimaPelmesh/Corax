@@ -1230,13 +1230,11 @@ body {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  margin-top: 0.55rem;
-  padding: 0.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background:
-    radial-gradient(ellipse 80% 50% at 20% 0%, color-mix(in srgb, var(--color-primary) 14%, transparent), transparent 60%),
-    color-mix(in srgb, var(--color-primary) 4%, var(--color-surface));
+  margin-top: 0.45rem;
+  padding: 0.35rem 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .pc-sketch-stage {
@@ -1247,10 +1245,11 @@ body {
   display: block;
   width: 100%;
   height: auto;
+  opacity: 0.92;
 }
 
 .pc-sketch-shadow {
-  fill: color-mix(in srgb, var(--color-fg) 12%, transparent);
+  fill: color-mix(in srgb, var(--color-fg) 8%, transparent);
 }
 
 .pc-sketch-screen-copy {
@@ -1259,8 +1258,8 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.35rem;
-  padding: 0.35rem 0.5rem;
+  gap: 0.3rem;
+  padding: 0.3rem 0.45rem;
   text-align: center;
   pointer-events: none;
   left: 5%;
@@ -1284,7 +1283,7 @@ body {
   font-weight: 600;
   line-height: 1.25;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -1294,8 +1293,8 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border-radius: 999px;
-  padding: 0.12rem 0.4rem;
+  border-radius: 0.35rem;
+  padding: 0.1rem 0.35rem;
   font-size: 10px;
   font-weight: 600;
   line-height: 1.2;
@@ -1324,51 +1323,126 @@ body {
 .pc-sketch-specs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.4rem;
-  margin: 0.7rem 0 0;
+  gap: 0.15rem 1rem;
+  margin: 0.55rem 0 0;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--color-border);
 }
 
 .pc-sketch-spec {
   display: flex;
   min-width: 0;
-  min-height: 4.15rem;
+  min-height: 0;
   flex-direction: column;
   justify-content: flex-start;
-  padding: 0.45rem 0.5rem 0.4rem;
-  border: 1px solid var(--color-border);
-  border-radius: 0.7rem;
-  background: var(--color-surface);
+  padding: 0.3rem 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .pc-sketch-spec dt {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.3rem;
   color: var(--color-fg-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: 10.5px;
+  font-weight: 550;
+  letter-spacing: 0.02em;
   line-height: 1;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .pc-spec-icon {
-  width: 1rem;
-  height: 1rem;
+  width: 0.9rem;
+  height: 0.9rem;
   flex: none;
-  color: var(--color-primary);
+  color: var(--color-fg-subtle);
 }
 
 .pc-sketch-spec dd {
-  margin: 0.28rem 0 0;
+  margin: 0.2rem 0 0;
   overflow: hidden;
   color: var(--color-fg);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 550;
   line-height: 1.3;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+}
+
+.pc-disk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.pc-disk-row {
+  min-width: 0;
+}
+
+.pc-disk-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.55rem;
+  margin-bottom: 0.3rem;
+}
+
+.pc-disk-mount {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: var(--color-fg);
+}
+
+.pc-disk-label {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: var(--color-fg-muted);
+}
+
+.pc-disk-stats {
+  margin-left: auto;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg-muted);
+}
+
+.pc-disk-bar {
+  position: relative;
+  height: 0.45rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-fg) 8%, var(--color-surface-muted));
+}
+
+.pc-disk-bar-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-primary);
+  transition: width 280ms ease;
+}
+
+.pc-disk-bar-ok .pc-disk-bar-fill {
+  background: color-mix(in srgb, var(--color-primary) 82%, #22c55e);
+}
+
+.pc-disk-bar-warn .pc-disk-bar-fill {
+  background: color-mix(in srgb, var(--color-warning-fg, #d97706) 70%, var(--color-primary));
+}
+
+.pc-disk-bar-bad .pc-disk-bar-fill {
+  background: var(--color-error-fg, #dc2626);
+}
+
+.pc-disk-bar-muted .pc-disk-bar-fill {
+  background: color-mix(in srgb, var(--color-fg) 28%, transparent);
+  width: 0;
 }
 
 .pc-fact-grid {
