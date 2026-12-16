@@ -121,11 +121,12 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
   const [fps, setFps] = useState(0)
   const [rtt, setRtt] = useState(0)
   const [frameGap, setFrameGap] = useState(0)
-  const [quality, setQuality] = useState<QualityMode>('auto')
+  const [quality, setQuality] = useState<QualityMode>('smooth')
   const [ended, setEnded] = useState(false)
 
   const controllingRef = useRef(false)
   const lastClickRef = useRef<{ x: number; y: number; t: number } | null>(null)
+  const pressRef = useRef<{ x: number; y: number; button: number; dragging: boolean } | null>(null)
   const endedRef = useRef(false)
   const aliveRef = useRef(0)
   const metaKeyRef = useRef('')
@@ -139,9 +140,16 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
   const paintRaf = useRef(0)
   const pendingFrame = useRef<ArrayBuffer | null>(null)
   const decoding = useRef(false)
-  const qualityRef = useRef<QualityMode>('auto')
+  const qualityRef = useRef<QualityMode>('smooth')
   const heldRef = useRef<Set<number>>(new Set())
+  const qualitySentRef = useRef(false)
   qualityRef.current = quality
+
+  function qualityValue(mode: QualityMode): number {
+    if (mode === 'sharp') return 84
+    if (mode === 'smooth') return 62
+    return 70
+  }
 
   function showEnded() {
     setEnded(true)
@@ -249,6 +257,15 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
     const bind = (ws: WebSocket) => {
       ws.binaryType = 'arraybuffer'
       wsRef.current = ws
+      ws.onopen = () => {
+        if (endedRef.current) return
+        qualitySentRef.current = true
+        try {
+          ws.send(JSON.stringify({ type: 'input', events: [{ t: 'q', v: qualityValue(qualityRef.current) }] }))
+        } catch {
+          /* ignore */
+        }
+      }
       ws.onmessage = (event) => {
         if (typeof event.data === 'string') {
           try {
@@ -395,24 +412,52 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
     minePos.current = { x: p.x, y: p.y, on: true }
     const prev = lastClickRef.current
     const now = performance.now()
+    const rect = canvasRef.current?.getBoundingClientRect()
     if (prev && button === 0 && down !== 2 && now - prev.t < 500) {
-      const rect = canvasRef.current?.getBoundingClientRect()
       const dx = rect ? Math.abs(p.x - prev.x) * rect.width : 0
       const dy = rect ? Math.abs(p.y - prev.y) * rect.height : 0
-      if (dx < 14 && dy < 14) {
+      if (dx < 16 && dy < 16) {
         p = { x: prev.x, y: prev.y }
         minePos.current = { x: p.x, y: p.y, on: true }
       }
     }
-    if (down === 1 && button === 0) lastClickRef.current = { x: p.x, y: p.y, t: now }
-    if (!force && down === 2) {
+
+    if (down === 1) {
+      pressRef.current = { x: p.x, y: p.y, button, dragging: false }
+      if (button === 0) lastClickRef.current = { x: p.x, y: p.y, t: now }
+      pendingMove.current = null
+      send([{ t: 'm', x: p.x, y: p.y, b: button, d: 1 }])
+      return
+    }
+
+    if (down === 0) {
+      const press = pressRef.current
+      const up = press && !press.dragging ? { x: press.x, y: press.y } : p
+      pressRef.current = null
+      pendingMove.current = null
+      send([{ t: 'm', x: up.x, y: up.y, b: button, d: 0 }])
+      return
+    }
+
+    // Moves: suppress jitter while a button is down until drag threshold (~5px).
+    const press = pressRef.current
+    if (press && !press.dragging) {
+      const dx = rect ? Math.abs(p.x - press.x) * rect.width : 0
+      const dy = rect ? Math.abs(p.y - press.y) * rect.height : 0
+      if (dx < 5 && dy < 5) return
+      press.dragging = true
+    }
+
+    if (!force) {
       pendingMove.current = p
-      if (!moveRaf.current) moveRaf.current = window.requestAnimationFrame(() => {
-        moveRaf.current = 0
-        const move = pendingMove.current
-        pendingMove.current = null
-        if (move) send([{ t: 'm', x: move.x, y: move.y, b: 0, d: 2 }])
-      })
+      if (!moveRaf.current) {
+        moveRaf.current = window.requestAnimationFrame(() => {
+          moveRaf.current = 0
+          const move = pendingMove.current
+          pendingMove.current = null
+          if (move) send([{ t: 'm', x: move.x, y: move.y, b: 0, d: 2 }])
+        })
+      }
       return
     }
     pendingMove.current = null
@@ -441,8 +486,19 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
 
   function chooseQuality(mode: 'smooth' | 'sharp') {
     setQuality(mode)
-    // LAN defaults: smooth keeps motion light; sharp pushes resolution/JPEG quality.
-    send([{ t: 'q', v: mode === 'smooth' ? 70 : 92 }])
+    send([{ t: 'q', v: qualityValue(mode) }])
+  }
+
+  function sendKeyChord(letterVk: number) {
+    // Atomic Ctrl+key so the remote app sees a real shortcut, not split keyups.
+    send([
+      { t: 'k', vk: 17, d: 1 },
+      { t: 'k', vk: letterVk, d: 1 },
+      { t: 'k', vk: letterVk, d: 0 },
+      { t: 'k', vk: 17, d: 0 },
+    ])
+    heldRef.current.delete(17)
+    heldRef.current.delete(letterVk)
   }
 
   const screens = meta.screens?.length
@@ -566,22 +622,32 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
                   send([{ t: 'w', d: Math.sign(-event.deltaY) * 120 }])
                 }}
                 onKeyDown={(event) => {
-                  if ((event.ctrlKey || event.metaKey) && event.code === 'KeyV' && !event.altKey) {
+                  const chord =
+                    (event.ctrlKey || event.metaKey) &&
+                    !event.altKey &&
+                    !event.repeat &&
+                    ['KeyC', 'KeyV', 'KeyX', 'KeyA', 'KeyS', 'KeyZ', 'KeyY'].includes(event.code)
+                  if (chord) {
                     event.preventDefault()
-                    void navigator.clipboard
-                      ?.readText()
-                      .then((text) => {
-                        const clip = text.replace(/\u0000/g, '').slice(0, 2000)
-                        if (clip.trim()) send([{ t: 'x', text: clip }])
-                      })
-                      .catch(() => {
-                        send([
-                          { t: 'k', vk: 17, d: 1 },
-                          { t: 'k', vk: 86, d: 1 },
-                          { t: 'k', vk: 86, d: 0 },
-                          { t: 'k', vk: 17, d: 0 },
-                        ])
-                      })
+                    event.stopPropagation()
+                    const letter = event.code.charCodeAt(3) // KeyC → 'C'
+                    const ctrlDown = heldRef.current.has(17)
+                    const fireChord = () => {
+                      if (ctrlDown) send([{ t: 'k', vk: letter, d: 1 }, { t: 'k', vk: letter, d: 0 }])
+                      else sendKeyChord(letter)
+                    }
+                    if (event.code === 'KeyV') {
+                      void navigator.clipboard
+                        ?.readText()
+                        .then((text) => {
+                          const clip = text.replace(/\u0000/g, '').slice(0, 2000)
+                          if (clip.trim()) send([{ t: 'x', text: clip }])
+                          else fireChord()
+                        })
+                        .catch(() => fireChord())
+                      return
+                    }
+                    fireChord()
                     return
                   }
                   event.preventDefault()
@@ -594,6 +660,8 @@ export function AssistViewer({ session, onClose }: { session: AssistSession; onC
                   event.preventDefault()
                   const vk = vkOf(event.nativeEvent)
                   if (!vk) return
+                  // Chord path already released keys; skip duplicate keyups.
+                  if (!heldRef.current.has(vk)) return
                   heldRef.current.delete(vk)
                   send([{ t: 'k', vk, d: 0 }])
                 }}

@@ -65,7 +65,7 @@ def sanitize_input(item: dict) -> dict | None:
     if kind == "s":
         return {"t": "s", "i": max(0, min(15, _as_int(item.get("i"))))}
     if kind == "q":
-        return {"t": "q", "v": max(40, min(90, _as_int(item.get("v"), 72)))}
+        return {"t": "q", "v": max(40, min(95, _as_int(item.get("v"), 70)))}
     if kind == "x":
         text = item.get("text")
         if not isinstance(text, str):

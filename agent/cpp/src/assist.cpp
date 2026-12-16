@@ -35,8 +35,9 @@ struct State {
   std::atomic<bool> stop{false};
   std::atomic<bool> live{false};
   std::atomic<int> monitor{0};
-  std::atomic<int> quality{88};
-  std::atomic<int> quality_request{88};
+  // LAN defaults favour FPS; sharp mode raises these from the panel.
+  std::atomic<int> quality{70};
+  std::atomic<int> quality_request{70};
   std::mutex mu;
   std::string session_id;
   std::string admin;
@@ -199,7 +200,14 @@ void ensure_gdiplus() {
   if (Gdiplus::GdiplusStartup(&g_gdiplus, &input, nullptr) == Gdiplus::Ok) g_gdiplus_ok = true;
 }
 
+CLSID g_jpeg_clsid{};
+bool g_jpeg_clsid_ok = false;
+
 bool jpeg_clsid(CLSID* id) {
+  if (g_jpeg_clsid_ok) {
+    *id = g_jpeg_clsid;
+    return true;
+  }
   UINT num = 0, size = 0;
   Gdiplus::GetImageEncodersSize(&num, &size);
   if (!size) return false;
@@ -208,7 +216,9 @@ bool jpeg_clsid(CLSID* id) {
   Gdiplus::GetImageEncoders(num, size, info);
   for (UINT i = 0; i < num; ++i) {
     if (wcscmp(info[i].MimeType, L"image/jpeg") == 0) {
-      *id = info[i].Clsid;
+      g_jpeg_clsid = info[i].Clsid;
+      g_jpeg_clsid_ok = true;
+      *id = g_jpeg_clsid;
       return true;
     }
   }
@@ -280,17 +290,16 @@ bool this_session_is_active() {
   return state == WTSActive;
 }
 
-bool encode_bitmap_jpeg(HBITMAP bmp, int quality, std::string& out) {
+bool encode_bitmap_jpeg(Gdiplus::Bitmap& image, int quality, std::string& out) {
   ensure_gdiplus();
   if (!g_gdiplus_ok) return false;
-  Gdiplus::Bitmap image(bmp, nullptr);
   CLSID jpeg{};
   if (!jpeg_clsid(&jpeg)) return false;
   IStream* stream = nullptr;
   if (CreateStreamOnHGlobal(nullptr, TRUE, &stream) != S_OK) return false;
   Gdiplus::EncoderParameters params;
   params.Count = 1;
-  ULONG q = static_cast<ULONG>(std::max(50, std::min(95, quality)));
+  ULONG q = static_cast<ULONG>(std::max(45, std::min(92, quality)));
   params.Parameter[0].Guid = Gdiplus::EncoderQuality;
   params.Parameter[0].Type = Gdiplus::EncoderParameterValueTypeLong;
   params.Parameter[0].NumberOfValues = 1;
@@ -310,6 +319,11 @@ bool encode_bitmap_jpeg(HBITMAP bmp, int quality, std::string& out) {
   if (data) GlobalUnlock(hg);
   stream->Release();
   return !out.empty();
+}
+
+bool encode_hbitmap_jpeg(HBITMAP bmp, int quality, std::string& out) {
+  Gdiplus::Bitmap image(bmp, nullptr);
+  return encode_bitmap_jpeg(image, quality, out);
 }
 
 bool grab_secure_placeholder(std::string& out, FrameInfo& info) {
@@ -350,7 +364,7 @@ bool grab_secure_placeholder(std::string& out, FrameInfo& info) {
 
   HBITMAP hbmp = nullptr;
   if (bmp.GetHBITMAP(Gdiplus::Color(255, 18, 22, 30), &hbmp) != Gdiplus::Ok || !hbmp) return false;
-  const bool ok = encode_bitmap_jpeg(hbmp, 70, out);
+  const bool ok = encode_hbitmap_jpeg(hbmp, 70, out);
   DeleteObject(hbmp);
 
   info.sw = sw;
@@ -390,53 +404,75 @@ struct CaptureBuf {
   HDC mem = nullptr;
   HBITMAP bmp = nullptr;
   HGDIOBJ old = nullptr;
+  void* bits = nullptr;
   int dw = 0;
   int dh = 0;
+  int stride = 0;
 
   void release() {
     if (mem && old) SelectObject(mem, old);
     old = nullptr;
     if (bmp) DeleteObject(bmp);
     bmp = nullptr;
+    bits = nullptr;
     if (mem) DeleteDC(mem);
     mem = nullptr;
-    dw = dh = 0;
+    dw = dh = stride = 0;
   }
 
   bool ensure(HDC screen, int width, int height) {
-    if (mem && bmp && dw == width && dh == height) return true;
+    if (mem && bmp && bits && dw == width && dh == height) return true;
     release();
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = width;
+    bmi.bmiHeader.biHeight = -height;  // top-down
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
     mem = CreateCompatibleDC(screen);
     if (!mem) return false;
-    bmp = CreateCompatibleBitmap(screen, width, height);
-    if (!bmp) {
+    bmp = CreateDIBSection(mem, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bmp || !bits) {
       release();
       return false;
     }
     old = SelectObject(mem, bmp);
     dw = width;
     dh = height;
+    stride = width * 4;
     return true;
   }
 };
 
 CaptureBuf g_capture;
+std::vector<MonitorRec> g_mons_cache;
+DWORD g_mons_tick = 0;
+
+const std::vector<MonitorRec>& cached_monitors() {
+  const DWORD now = GetTickCount();
+  if (g_mons_cache.empty() || now - g_mons_tick > 1500) {
+    g_mons_cache = list_monitors();
+    g_mons_tick = now;
+  }
+  return g_mons_cache;
+}
 
 bool grab_jpeg(std::string& out, FrameInfo& info, uint32_t* fingerprint) {
   ensure_gdiplus();
   if (!g_gdiplus_ok) return false;
-  const auto mons = list_monitors();
+  const auto& mons = cached_monitors();
   int index = g.monitor.load();
   if (index < 0 || index >= static_cast<int>(mons.size())) index = 0;
   const RECT mon = mons[index].rect;
   const int sw = mon.right - mon.left;
   const int sh = mon.bottom - mon.top;
   if (sw <= 0 || sh <= 0) return false;
-  // LAN-first caps: sharp keeps more pixels; smooth trades pixels for encode speed.
-  int cap = 1920;
+  // Caps favour FPS on LAN. Sharp (≥84) keeps Full HD; smooth stays lighter.
+  int cap = 1440;
   const int requested = g.quality_request.load();
-  if (requested >= 88) cap = 2560;
-  else if (requested <= 72) cap = 1440;
+  if (requested >= 84) cap = 1920;
+  else if (requested <= 64) cap = 1280;
   int dw = sw;
   int dh = sh;
   if (dw > cap) {
@@ -452,21 +488,20 @@ bool grab_jpeg(std::string& out, FrameInfo& info, uint32_t* fingerprint) {
   if (dw == sw && dh == sh) {
     BitBlt(g_capture.mem, 0, 0, dw, dh, screen, mon.left, mon.top, SRCCOPY | CAPTUREBLT);
   } else {
-    // HALFTONE looks better when downscaling for sharp/auto; COLORONCOLOR is faster for smooth.
-    SetStretchBltMode(g_capture.mem, requested >= 80 ? HALFTONE : COLORONCOLOR);
+    SetStretchBltMode(g_capture.mem, COLORONCOLOR);
     SetBrushOrgEx(g_capture.mem, 0, 0, nullptr);
     StretchBlt(g_capture.mem, 0, 0, dw, dh, screen, mon.left, mon.top, sw, sh, SRCCOPY | CAPTUREBLT);
   }
-  paint_cursor(g_capture.mem, mon, dw, dh);
+  // Cursor is overlaid by the viewer — baking it into JPEG costs encode time.
   if (fingerprint) *fingerprint = 0;
-  // GDI+ encode must not run while the HBITMAP is selected into a DC.
   if (g_capture.old) {
     SelectObject(g_capture.mem, g_capture.old);
     g_capture.old = nullptr;
   }
   ReleaseDC(nullptr, screen);
 
-  const bool ok = encode_bitmap_jpeg(g_capture.bmp, g.quality.load(), out);
+  Gdiplus::Bitmap image(dw, dh, g_capture.stride, PixelFormat32bppRGB, static_cast<BYTE*>(g_capture.bits));
+  const bool ok = encode_bitmap_jpeg(image, g.quality.load(), out);
   if (g_capture.mem && g_capture.bmp) g_capture.old = SelectObject(g_capture.mem, g_capture.bmp);
   if (!ok) return false;
 
@@ -523,10 +558,22 @@ bool near_last_click(int x, int y) {
   return std::abs(x - g_click.x) <= tolx && std::abs(y - g_click.y) <= toly;
 }
 
+void absolute_move_input(INPUT& in, int sx, int sy) {
+  const int virt_l = GetSystemMetrics(SM_XVIRTUALSCREEN);
+  const int virt_t = GetSystemMetrics(SM_YVIRTUALSCREEN);
+  const int virt_w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+  const int virt_h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+  in.type = INPUT_MOUSE;
+  in.mi = {};
+  in.mi.dx = virt_w > 1 ? static_cast<LONG>((sx - virt_l) * 65535.0 / (virt_w - 1)) : 0;
+  in.mi.dy = virt_h > 1 ? static_cast<LONG>((sy - virt_t) * 65535.0 / (virt_h - 1)) : 0;
+  in.mi.dwFlags = MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE | MOUSEEVENTF_VIRTUALDESK;
+}
+
 void apply_mouse(double nx, double ny, int button, int down) {
   attach_input_desktop();
   if (is_locked_desktop()) return;
-  const auto mons = list_monitors();
+  const auto& mons = cached_monitors();
   int index = g.monitor.load();
   if (index < 0 || index >= static_cast<int>(mons.size())) index = 0;
   const RECT mon = mons[index].rect;
@@ -535,8 +582,7 @@ void apply_mouse(double nx, double ny, int button, int down) {
   int sx = mon.left + static_cast<int>(std::lround(std::clamp(nx, 0.0, 1.0) * std::max(0, sw - 1)));
   int sy = mon.top + static_cast<int>(std::lround(std::clamp(ny, 0.0, 1.0) * std::max(0, sh - 1)));
   const bool click = down == 0 || down == 1;
-  // Keep the two clicks of a double-click on one pixel. Moves in between still travel,
-  // otherwise a short drag never leaves the click point.
+  // Pin both halves of a double-click to one pixel so Windows sees a real dblclk.
   if (click && button == 0 && near_last_click(sx, sy)) {
     sx = g_click.x;
     sy = g_click.y;
@@ -552,33 +598,48 @@ void apply_mouse(double nx, double ny, int button, int down) {
   const DWORD fg_tid = fg ? GetWindowThreadProcessId(fg, &fg_pid) : 0;
   const DWORD my_tid = GetCurrentThreadId();
   const bool attached = fg_tid && fg_tid != my_tid && AttachThreadInput(my_tid, fg_tid, TRUE);
-  SetCursorPos(sx, sy);
+
   if (!click) {
-    const int virt_l = GetSystemMetrics(SM_XVIRTUALSCREEN);
-    const int virt_t = GetSystemMetrics(SM_YVIRTUALSCREEN);
-    const int virt_w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-    const int virt_h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    // Ignore jitter moves inside the double-click cell — they break dblclk.
+    if (button == 0 && near_last_click(sx, sy)) {
+      if (attached) AttachThreadInput(my_tid, fg_tid, FALSE);
+      return;
+    }
     INPUT move{};
-    move.type = INPUT_MOUSE;
-    move.mi.dx = virt_w > 1 ? static_cast<LONG>((sx - virt_l) * 65535.0 / (virt_w - 1)) : 0;
-    move.mi.dy = virt_h > 1 ? static_cast<LONG>((sy - virt_t) * 65535.0 / (virt_h - 1)) : 0;
-    move.mi.dwFlags = MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE | MOUSEEVENTF_VIRTUALDESK;
+    absolute_move_input(move, sx, sy);
     SendInput(1, &move, sizeof(INPUT));
+    if (attached) AttachThreadInput(my_tid, fg_tid, FALSE);
+    return;
   }
+
+  // Atomic move+button so click/dblclk is not split by intervening pointer noise.
+  INPUT batch[2] = {};
+  absolute_move_input(batch[0], sx, sy);
+  batch[1].type = INPUT_MOUSE;
   if (down == 1) {
-    if (button == 0) send_mouse_flags(MOUSEEVENTF_LEFTDOWN);
-    else if (button == 2) send_mouse_flags(MOUSEEVENTF_RIGHTDOWN);
-    else if (button == 1) send_mouse_flags(MOUSEEVENTF_MIDDLEDOWN);
-  } else if (down == 0) {
-    if (button == 0) send_mouse_flags(MOUSEEVENTF_LEFTUP);
-    else if (button == 2) send_mouse_flags(MOUSEEVENTF_RIGHTUP);
-    else if (button == 1) send_mouse_flags(MOUSEEVENTF_MIDDLEUP);
+    if (button == 0) batch[1].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    else if (button == 2) batch[1].mi.dwFlags = MOUSEEVENTF_RIGHTDOWN;
+    else if (button == 1) batch[1].mi.dwFlags = MOUSEEVENTF_MIDDLEDOWN;
+  } else {
+    if (button == 0) batch[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    else if (button == 2) batch[1].mi.dwFlags = MOUSEEVENTF_RIGHTUP;
+    else if (button == 1) batch[1].mi.dwFlags = MOUSEEVENTF_MIDDLEUP;
+  }
+  if (batch[1].mi.dwFlags) {
+    if (SendInput(2, batch, sizeof(INPUT)) == 0) {
+      SetCursorPos(sx, sy);
+      send_mouse_flags(batch[1].mi.dwFlags);
+    }
   }
   if (attached) AttachThreadInput(my_tid, fg_tid, FALSE);
 }
 
 void apply_key(int vk, int down) {
   if (vk <= 0 || vk > 254) return;
+  // Normalize right modifiers to the left VK apps expect for Ctrl/Alt shortcuts.
+  if (vk == 163) vk = 17;   // VK_RCONTROL → VK_CONTROL
+  if (vk == 165) vk = 18;   // VK_RMENU → VK_MENU
+  if (vk == 161) vk = 16;   // VK_RSHIFT → VK_SHIFT
   attach_input_desktop();
   if (is_locked_desktop()) return;
   INPUT in{};
@@ -587,7 +648,7 @@ void apply_key(int vk, int down) {
   DWORD flags = down ? 0 : KEYEVENTF_KEYUP;
   switch (vk) {
     case 33: case 34: case 35: case 36: case 37: case 38: case 39: case 40:
-    case 44: case 45: case 46: case 91: case 92: case 93: case 111: case 163: case 165:
+    case 44: case 45: case 46: case 91: case 92: case 93: case 111:
       flags |= KEYEVENTF_EXTENDEDKEY;
       break;
     default:
@@ -659,7 +720,7 @@ void apply_events(const std::string& body) {
     } else if (t == "s") {
       g.monitor.store(std::max(0, json_int_near(slice, "i", 0)));
     } else if (t == "q") {
-      const int v = std::max(60, std::min(95, json_int_near(slice, "v", 88)));
+      const int v = std::max(50, std::min(92, json_int_near(slice, "v", 70)));
       g.quality_request.store(v);
       g.quality.store(v);
     }
@@ -812,14 +873,13 @@ void capture_loop() {
     const uint32_t hash = dirty_hash(mons[index].rect);
     const DWORD now = GetTickCount();
     const bool changed = hash != last_hash;
-    // Idle: light heartbeat. Motion: encode immediately (LAN RDP-like).
-    // Cursor-only motion does not change the pixel hash, so it goes out as a tiny pulse.
-    const bool due = now - last_publish >= 110;
+    // Idle heartbeat ~8 fps; motion encodes as fast as JPEG allows.
+    const bool due = now - last_publish >= 125;
     if (!changed && !due) {
       POINT cursor{};
       GetCursorPos(&cursor);
       const bool cursor_moved = cursor.x != last_cursor_x || cursor.y != last_cursor_y;
-      if (cursor_moved && g_last_info.dw > 0 && now - last_pulse >= 8) {
+      if (cursor_moved && g_last_info.dw > 0 && now - last_pulse >= 10) {
         last_cursor_x = cursor.x;
         last_cursor_y = cursor.y;
         last_pulse = now;
@@ -859,23 +919,24 @@ void capture_loop() {
       continue;
     }
 
+    const DWORD encode_started = GetTickCount();
     if (!grab_jpeg(jpeg, info, nullptr)) {
-      Sleep(12);
+      Sleep(8);
       continue;
     }
-    // Prefer quality on LAN; only back off when a frame is truly huge.
-    if (jpeg.size() > 2'200'000 && g.quality.load() > 72) {
-      g.quality.store(std::max(72, g.quality.load() - 3));
-    } else if (jpeg.size() < 650000 && g.quality.load() < g.quality_request.load()) {
+    const DWORD encode_ms = GetTickCount() - encode_started;
+    // Keep the pipe light: shrink quality when encode or payload is heavy.
+    if ((jpeg.size() > 900000 || encode_ms > 45) && g.quality.load() > 55) {
+      g.quality.store(std::max(55, g.quality.load() - 4));
+    } else if (jpeg.size() < 280000 && encode_ms < 25 && g.quality.load() < g.quality_request.load()) {
       g.quality.store(std::min(g.quality_request.load(), g.quality.load() + 2));
     }
     last_hash = hash;
-    last_publish = now;
+    last_publish = GetTickCount();
     g_last_info = info;
     publish_frame(slot, std::move(jpeg), info);
-    // Yield only; do not throttle motion frames — sender thread absorbs backlog.
     if (changed) Sleep(0);
-    else Sleep(4);
+    else Sleep(2);
   }
   {
     std::lock_guard<std::mutex> lock(slot.mu);

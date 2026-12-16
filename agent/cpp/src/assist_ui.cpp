@@ -209,10 +209,10 @@ void present() {
   const float text_y = card.Y + static_cast<float>(sx(10));
   const std::wstring who = g.admin.empty() ? L"Сотрудник поддержки" : g.admin;
 
-  draw_string(gfx, L"Подключён удалённый сеанс Corax",
+  draw_string(gfx, L"Удалённый сеанс",
               Gdiplus::RectF(text_x, text_y, text_w, static_cast<float>(sx(15))), label,
               with_alpha(255, 156, 168, 186, alpha));
-  draw_string(gfx, who,
+  draw_string(gfx, who.empty() ? L"Подключился сотрудник" : (L"Подключился · " + who),
               Gdiplus::RectF(text_x, text_y + static_cast<float>(sx(16)), text_w, static_cast<float>(sx(20))),
               name_font, with_alpha(255, 236, 240, 248, alpha));
 
