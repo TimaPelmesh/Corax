@@ -64,6 +64,8 @@ struct FrameInfo {
 
 State g;
 std::mutex g_apply_mu;
+std::mutex g_event_q_mu;
+std::vector<std::string> g_event_q;
 FrameInfo g_last_info;
 HttpLane g_frame_lane;
 HttpLane g_input_lane;
@@ -472,7 +474,7 @@ bool grab_jpeg(std::string& out, FrameInfo& info, uint32_t* fingerprint) {
   int cap = 1440;
   const int requested = g.quality_request.load();
   if (requested >= 84) cap = 1920;
-  else if (requested <= 64) cap = 1280;
+  else if (requested <= 64) cap = 960;
   int dw = sw;
   int dh = sh;
   if (dw > cap) {
@@ -582,8 +584,9 @@ void apply_mouse(double nx, double ny, int button, int down) {
   int sx = mon.left + static_cast<int>(std::lround(std::clamp(nx, 0.0, 1.0) * std::max(0, sw - 1)));
   int sy = mon.top + static_cast<int>(std::lround(std::clamp(ny, 0.0, 1.0) * std::max(0, sh - 1)));
   const bool click = down == 0 || down == 1;
-  // Pin both halves of a double-click to one pixel so Windows sees a real dblclk.
-  if (click && button == 0 && near_last_click(sx, sy)) {
+  // A move between the two halves makes Windows throw the double-click away.
+  const bool second_click = click && button == 0 && near_last_click(sx, sy);
+  if (second_click) {
     sx = g_click.x;
     sy = g_click.y;
   }
@@ -598,6 +601,19 @@ void apply_mouse(double nx, double ny, int button, int down) {
   const DWORD fg_tid = fg ? GetWindowThreadProcessId(fg, &fg_pid) : 0;
   const DWORD my_tid = GetCurrentThreadId();
   const bool attached = fg_tid && fg_tid != my_tid && AttachThreadInput(my_tid, fg_tid, TRUE);
+
+  if (second_click) {
+    INPUT button_only{};
+    button_only.type = INPUT_MOUSE;
+    if (down == 1) button_only.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    else button_only.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    if (SendInput(1, &button_only, sizeof(INPUT)) == 0) {
+      SetCursorPos(sx, sy);
+      send_mouse_flags(button_only.mi.dwFlags);
+    }
+    if (attached) AttachThreadInput(my_tid, fg_tid, FALSE);
+    return;
+  }
 
   if (!click) {
     // Ignore jitter moves inside the double-click cell — they break dblclk.
@@ -634,17 +650,20 @@ void apply_mouse(double nx, double ny, int button, int down) {
   if (attached) AttachThreadInput(my_tid, fg_tid, FALSE);
 }
 
-void apply_key(int vk, int down) {
-  if (vk <= 0 || vk > 254) return;
-  // Normalize right modifiers to the left VK apps expect for Ctrl/Alt shortcuts.
-  if (vk == 163) vk = 17;   // VK_RCONTROL → VK_CONTROL
-  if (vk == 165) vk = 18;   // VK_RMENU → VK_MENU
-  if (vk == 161) vk = 16;   // VK_RSHIFT → VK_SHIFT
-  attach_input_desktop();
-  if (is_locked_desktop()) return;
-  INPUT in{};
+int normalize_vk(int vk) {
+  if (vk == 163) return 17;  // VK_RCONTROL → VK_CONTROL
+  if (vk == 165) return 18;  // VK_RMENU → VK_MENU
+  if (vk == 161) return 16;  // VK_RSHIFT → VK_SHIFT
+  return vk;
+}
+
+bool fill_key(INPUT& in, int vk, int down) {
+  vk = normalize_vk(vk);
+  if (vk <= 0 || vk > 254) return false;
+  in = {};
   in.type = INPUT_KEYBOARD;
   in.ki.wVk = static_cast<WORD>(vk);
+  in.ki.wScan = static_cast<WORD>(MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC));
   DWORD flags = down ? 0 : KEYEVENTF_KEYUP;
   switch (vk) {
     case 33: case 34: case 35: case 36: case 37: case 38: case 39: case 40:
@@ -655,6 +674,14 @@ void apply_key(int vk, int down) {
       break;
   }
   in.ki.dwFlags = flags;
+  return true;
+}
+
+void apply_key(int vk, int down) {
+  INPUT in{};
+  if (!fill_key(in, vk, down)) return;
+  attach_input_desktop();
+  if (is_locked_desktop()) return;
   SendInput(1, &in, sizeof(INPUT));
 }
 
@@ -712,7 +739,27 @@ void apply_events(const std::string& body) {
       apply_mouse(json_num_near(slice, "x", 0), json_num_near(slice, "y", 0), json_int_near(slice, "b", 0),
                   json_int_near(slice, "d", 2));
     } else if (t == "k") {
-      apply_key(json_int_near(slice, "vk", 0), json_int_near(slice, "d", 1));
+      // One SendInput for the whole chord. Split calls drop Ctrl before the letter arrives.
+      INPUT batch[32];
+      int n = 0;
+      std::string current = slice;
+      size_t current_close = close;
+      for (;;) {
+        if (n < 32 && fill_key(batch[n], json_int_near(current, "vk", 0), json_int_near(current, "d", 1))) ++n;
+        size_t next_obj = body.find('{', current_close + 1);
+        if (next_obj == std::string::npos || next_obj >= end) break;
+        size_t next_close = json_object_end(body, next_obj);
+        if (next_close == std::string::npos || next_close > end) break;
+        std::string next = body.substr(next_obj, next_close - next_obj + 1);
+        if (json_str(next, "t") != "k") break;
+        current = std::move(next);
+        current_close = next_close;
+        close = next_close;
+      }
+      if (n) {
+        attach_input_desktop();
+        if (!is_locked_desktop()) SendInput(static_cast<UINT>(n), batch, sizeof(INPUT));
+      }
     } else if (t == "w") {
       apply_wheel(json_int_near(slice, "d", 0));
     } else if (t == "x") {
@@ -726,6 +773,22 @@ void apply_events(const std::string& body) {
     }
     cur = close + 1;
   }
+}
+
+void queue_events(const std::string& body) {
+  if (body.find("\"events\"") == std::string::npos) return;
+  std::lock_guard<std::mutex> lock(g_event_q_mu);
+  if (g_event_q.size() > 64) g_event_q.erase(g_event_q.begin());
+  g_event_q.push_back(body);
+}
+
+void drain_queued_events() {
+  std::vector<std::string> batch;
+  {
+    std::lock_guard<std::mutex> lock(g_event_q_mu);
+    batch.swap(g_event_q);
+  }
+  for (const std::string& body : batch) apply_events(body);
 }
 
 /** Tiny blit used only to notice that the picture changed, before a full JPEG encode. */
@@ -806,7 +869,7 @@ void sender_loop(FrameSlot& slot, const AgentConfig& cfg, const std::string& sid
       g.live = false;
       break;
     }
-    if (sent.ok) apply_events(sent.body);
+    if (sent.ok) queue_events(sent.body);
   }
 }
 
@@ -831,7 +894,6 @@ void capture_loop() {
   // live already set by start_capture()
   FrameSlot slot;
   std::thread sender([&] { sender_loop(slot, cfg, sid, host); });
-  uint32_t last_hash = 0;
   DWORD last_publish = 0;
   DWORD last_pulse = 0;
   LONG last_cursor_x = 0x7fffffff;
@@ -840,7 +902,12 @@ void capture_loop() {
   DWORD last_secure_sent = 0;
 
   while (!g.stop && g.live) {
-    if (!this_session_is_active()) break;
+    // One failed session check used to kill capture for good: the viewer kept
+    // the last JPEG and the mouse went dead. Wait and try the same session again.
+    if (!this_session_is_active()) {
+      Sleep(200);
+      continue;
+    }
     // Move onto the unlocked desktop before any GDI work, so a lock → RDP login
     // can resume the real screen on this same thread.
     attach_input_desktop();
@@ -861,21 +928,17 @@ void capture_loop() {
         }
       }
       last_secure = true;
-      last_hash = 0;
       Sleep(80);
       continue;
     }
     last_secure = false;
 
-    const auto mons = list_monitors();
+    const auto& mons = cached_monitors();
     int index = g.monitor.load();
     if (index < 0 || index >= static_cast<int>(mons.size())) index = 0;
-    const uint32_t hash = dirty_hash(mons[index].rect);
     const DWORD now = GetTickCount();
-    const bool changed = hash != last_hash;
-    // Idle heartbeat ~8 fps; motion encodes as fast as JPEG allows.
-    const bool due = now - last_publish >= 125;
-    if (!changed && !due) {
+    // 12 ms ≈ 80 fps. The old 125 ms gate is why the counter sat on 8.
+    if (now - last_publish < 12) {
       POINT cursor{};
       GetCursorPos(&cursor);
       const bool cursor_moved = cursor.x != last_cursor_x || cursor.y != last_cursor_y;
@@ -912,7 +975,7 @@ void capture_loop() {
             g.live = false;
             break;
           }
-          if (sent.ok) apply_events(sent.body);
+          if (sent.ok) queue_events(sent.body);
         }
       }
       Sleep(1);
@@ -926,17 +989,14 @@ void capture_loop() {
     }
     const DWORD encode_ms = GetTickCount() - encode_started;
     // Keep the pipe light: shrink quality when encode or payload is heavy.
-    if ((jpeg.size() > 900000 || encode_ms > 45) && g.quality.load() > 55) {
-      g.quality.store(std::max(55, g.quality.load() - 4));
-    } else if (jpeg.size() < 280000 && encode_ms < 25 && g.quality.load() < g.quality_request.load()) {
+    if ((jpeg.size() > 160000 || encode_ms > 12) && g.quality.load() > 40) {
+      g.quality.store(std::max(40, g.quality.load() - 6));
+    } else if (jpeg.size() < 90000 && encode_ms < 8 && g.quality.load() < g.quality_request.load()) {
       g.quality.store(std::min(g.quality_request.load(), g.quality.load() + 2));
     }
-    last_hash = hash;
     last_publish = GetTickCount();
     g_last_info = info;
     publish_frame(slot, std::move(jpeg), info);
-    if (changed) Sleep(0);
-    else Sleep(2);
   }
   {
     std::lock_guard<std::mutex> lock(slot.mu);
@@ -965,6 +1025,7 @@ void input_loop() {
   const std::string host = util::computer_hostname();
   attach_input_desktop();
   while (!g.stop && g.live) {
+    drain_queued_events();
     std::string sid;
     {
       std::lock_guard<std::mutex> lock(g.mu);
@@ -988,8 +1049,9 @@ void input_loop() {
                                   nullptr, 0);
     if (pulled.status == 410 || pulled.status == 404) break;
     if (pulled.ok) apply_events(pulled.body);
-    // Frames already piggy-back input; this poll is a second lane — keep it light.
-    Sleep(8);
+    // Capture publishes event bodies here. This thread is the only one that
+    // injects them, so SetThreadDesktop still works after GDI starts.
+    Sleep(2);
   }
   http_lane_close(g_input_lane);
 }
