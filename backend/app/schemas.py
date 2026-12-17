@@ -1159,6 +1159,26 @@ class WikiRagDocumentOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class WikiRagMapNode(BaseModel):
+    id: str
+    parent: str | None = None
+    kind: str
+    label: str
+    path: str = ""
+    document_id: int | None = None
+    index_status: str | None = None
+    chunk_count: int = 0
+    docs: int = 0
+    ready: int = 0
+    pending: int = 0
+    error: int = 0
+
+
+class WikiRagMapOut(BaseModel):
+    truncated: bool = False
+    nodes: list[WikiRagMapNode] = Field(default_factory=list)
+
+
 class WikiRagReindexOut(BaseModel):
     ok: bool = True
     document_id: int | None = None

@@ -1674,6 +1674,26 @@ export type WikiRagIndexStatus = {
   pending_ids: number[]
 }
 
+export type WikiRagMapNode = {
+  id: string
+  parent: string | null
+  kind: 'root' | 'folder' | 'document' | string
+  label: string
+  path: string
+  document_id: number | null
+  index_status: string | null
+  chunk_count: number
+  docs: number
+  ready: number
+  pending: number
+  error: number
+}
+
+export type WikiRagMap = {
+  truncated: boolean
+  nodes: WikiRagMapNode[]
+}
+
 export type WikiRagDocumentRow = {
   id: number
   original_filename: string

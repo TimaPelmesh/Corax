@@ -39,6 +39,7 @@ from app.schemas import (
     WikiRagIndexSettingsUpdate,
     WikiRagIndexStatusOut,
     WikiRagLmStudioStatus,
+    WikiRagMapOut,
     WikiRagReindexOut,
     WikiRagResearchRequest,
 )
@@ -1599,6 +1600,35 @@ async def reindex_pending_documents(
             else "Нет файлов в статусе ожидания"
         ),
     )
+
+
+@router.get("/map", response_model=WikiRagMapOut)
+async def wiki_map(
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Outline the library the way the assistant searches it. No file bodies."""
+    from app.wikirag_map import build_wiki_map
+
+    r = await db.execute(
+        select(
+            WikiRagDocument.id,
+            WikiRagDocument.original_filename,
+            WikiRagDocument.index_status,
+            WikiRagDocument.chunk_count,
+        )
+    )
+    documents = [
+        {
+            "id": row[0],
+            "original_filename": row[1],
+            "index_status": row[2],
+            "chunk_count": row[3],
+        }
+        for row in r.all()
+    ]
+    names = [str(item["original_filename"]) for item in documents if item["original_filename"]]
+    return WikiRagMapOut.model_validate(build_wiki_map(documents, _collect_folder_paths(names)))
 
 
 @router.get("/folders", response_model=WikiRagFoldersListOut)

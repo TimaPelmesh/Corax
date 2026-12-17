@@ -150,11 +150,13 @@ export function WikiRagChat({
   onClose,
   onOpenDocument,
   onOpenKnowledge,
+  onOpenMap,
   knowledgeCount,
 }: {
   onClose?: () => void
   onOpenDocument?: (id: number) => void
   onOpenKnowledge?: () => void
+  onOpenMap?: () => void
   knowledgeCount?: number
 }) {
   const t = useT()
@@ -450,6 +452,15 @@ export function WikiRagChat({
           <span>{t('wikirag.chat.modelChip')}</span>
           <b>{modelLabel}</b>
         </span>
+        {onOpenMap ? (
+          <button
+            type="button"
+            onClick={onOpenMap}
+            className="wikirag-chrome-btn inline-flex shrink-0 items-center border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1 text-[11px] font-semibold text-[var(--color-fg)] transition hover:bg-[var(--color-bg-muted)]"
+          >
+            {t('wikirag.map.open')}
+          </button>
+        ) : null}
         {onOpenKnowledge ? (
           <button
             type="button"

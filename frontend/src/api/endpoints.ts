@@ -141,6 +141,7 @@ import type {
   WikiRagCoraxImportResult,
   WikiRagDocContent,
   WikiRagDocumentRow,
+  WikiRagMap,
   WikiRagIndexSettings,
   WikiRagIndexStatus,
   WikiRagLmStudioStatus,
@@ -1756,6 +1757,8 @@ export const api = {
     request<void>(`${API_PREFIX}/service-requests/templates/${id}/delete`, { method: 'POST' }),
 
   wikiRagDocuments: () => request<WikiRagDocumentRow[]>(`${API_PREFIX}/wiki-rag`),
+
+  wikiRagMap: () => request<WikiRagMap>(`${API_PREFIX}/wiki-rag/map`),
 
   wikiRagFolders: () => request<{ folders: string[] }>(`${API_PREFIX}/wiki-rag/folders`),
 
