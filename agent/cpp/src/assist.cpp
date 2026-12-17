@@ -496,14 +496,21 @@ bool grab_jpeg(std::string& out, FrameInfo& info, uint32_t* fingerprint) {
   }
   // Cursor is overlaid by the viewer — baking it into JPEG costs encode time.
   if (fingerprint) *fingerprint = 0;
+  // The DIB must not stay selected while GDI+ encodes it. Selecting it back
+  // before the Bitmap dies deadlocks this thread, so the tray never posts a frame.
   if (g_capture.old) {
     SelectObject(g_capture.mem, g_capture.old);
     g_capture.old = nullptr;
   }
   ReleaseDC(nullptr, screen);
 
-  Gdiplus::Bitmap image(dw, dh, g_capture.stride, PixelFormat32bppRGB, static_cast<BYTE*>(g_capture.bits));
-  const bool ok = encode_bitmap_jpeg(image, g.quality.load(), out);
+  bool ok = false;
+  {
+    // DIB bits are BGRA. The Bitmap must die before the HBITMAP is selected again.
+    Gdiplus::Bitmap image(dw, dh, g_capture.stride, PixelFormat32bppARGB,
+                          static_cast<BYTE*>(g_capture.bits));
+    ok = image.GetLastStatus() == Gdiplus::Ok && encode_bitmap_jpeg(image, g.quality.load(), out);
+  }
   if (g_capture.mem && g_capture.bmp) g_capture.old = SelectObject(g_capture.mem, g_capture.bmp);
   if (!ok) return false;
 
@@ -895,9 +902,6 @@ void capture_loop() {
   FrameSlot slot;
   std::thread sender([&] { sender_loop(slot, cfg, sid, host); });
   DWORD last_publish = 0;
-  DWORD last_pulse = 0;
-  LONG last_cursor_x = 0x7fffffff;
-  LONG last_cursor_y = 0x7fffffff;
   bool last_secure = false;
   DWORD last_secure_sent = 0;
 
@@ -933,51 +937,10 @@ void capture_loop() {
     }
     last_secure = false;
 
-    const auto& mons = cached_monitors();
-    int index = g.monitor.load();
-    if (index < 0 || index >= static_cast<int>(mons.size())) index = 0;
     const DWORD now = GetTickCount();
-    // 12 ms ≈ 80 fps. The old 125 ms gate is why the counter sat on 8.
+    // 12 ms ≈ 80 fps. Cursor rides on the next JPEG. A pulse POST here blocked
+    // this thread on the network, so the first frame never left the tray.
     if (now - last_publish < 12) {
-      POINT cursor{};
-      GetCursorPos(&cursor);
-      const bool cursor_moved = cursor.x != last_cursor_x || cursor.y != last_cursor_y;
-      if (cursor_moved && g_last_info.dw > 0 && now - last_pulse >= 10) {
-        last_cursor_x = cursor.x;
-        last_cursor_y = cursor.y;
-        last_pulse = now;
-        FrameInfo pulse = g_last_info;
-        const int sw = mons[index].rect.right - mons[index].rect.left;
-        const int sh = mons[index].rect.bottom - mons[index].rect.top;
-        pulse.cx = sw > 0 ? std::clamp((cursor.x - mons[index].rect.left) / static_cast<double>(sw), 0.0, 1.0) : 0;
-        pulse.cy = sh > 0 ? std::clamp((cursor.y - mons[index].rect.top) / static_cast<double>(sh), 0.0, 1.0) : 0;
-        pulse.cv = 1;
-        pulse.sd = 0;
-        pulse.mon = index;
-        g_last_info.cx = pulse.cx;
-        g_last_info.cy = pulse.cy;
-        std::string sid_now;
-        {
-          std::lock_guard<std::mutex> lock(g.mu);
-          sid_now = g.session_id;
-        }
-        if (!sid_now.empty()) {
-          const std::string path = "/api/v1/assist/sessions/" + sid_now + "/pulse?hostname=" + query_escape(host) +
-                                   "&mon=" + std::to_string(pulse.mon) + "&mc=" + std::to_string(pulse.mc) +
-                                   "&cx=" + std::to_string(pulse.cx) + "&cy=" + std::to_string(pulse.cy) +
-                                   "&cv=" + std::to_string(pulse.cv) + "&sd=0" +
-                                   "&w=" + std::to_string(pulse.dw) + "&h=" + std::to_string(pulse.dh) +
-                                   "&mw=" + std::to_string(pulse.sw) + "&mh=" + std::to_string(pulse.sh) +
-                                   "&screens=" + query_escape(pulse.screens);
-          HttpResult sent = http_lane(g_pulse_lane, "POST", cfg.server_url, path, cfg.agent_token, "application/json",
-                                      "{}", 2);
-          if (sent.status == 410 || sent.status == 404) {
-            g.live = false;
-            break;
-          }
-          if (sent.ok) queue_events(sent.body);
-        }
-      }
       Sleep(1);
       continue;
     }
@@ -1049,9 +1012,9 @@ void input_loop() {
                                   nullptr, 0);
     if (pulled.status == 410 || pulled.status == 404) break;
     if (pulled.ok) apply_events(pulled.body);
-    // Capture publishes event bodies here. This thread is the only one that
-    // injects them, so SetThreadDesktop still works after GDI starts.
-    Sleep(2);
+    // Frame replies already carry input. A 2 ms poll flooded the one API
+    // worker, so the JPEG post sat behind it and the viewer never left "connecting".
+    Sleep(40);
   }
   http_lane_close(g_input_lane);
 }
