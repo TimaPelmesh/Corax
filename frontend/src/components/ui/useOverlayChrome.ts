@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -23,6 +23,9 @@ export function useOverlayChrome({
   panelRef: RefObject<HTMLElement | null>
   initialFocusRef?: RefObject<HTMLElement | null>
 }) {
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
   useEffect(() => {
     if (!open) return
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -32,6 +35,8 @@ export function useOverlayChrome({
     const focusInitial = () => {
       const panel = panelRef.current
       if (!panel) return
+      const active = document.activeElement
+      if (active instanceof HTMLElement && active !== panel && panel.contains(active)) return
       const preferred = initialFocusRef?.current
       if (preferred && panel.contains(preferred)) {
         preferred.focus()
@@ -46,7 +51,7 @@ export function useOverlayChrome({
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
-        onClose()
+        onCloseRef.current()
         return
       }
       if (event.key !== 'Tab') return
@@ -79,5 +84,5 @@ export function useOverlayChrome({
       document.body.style.overflow = prevOverflow
       previous?.focus()
     }
-  }, [initialFocusRef, onClose, open, panelRef])
+  }, [initialFocusRef, open, panelRef])
 }

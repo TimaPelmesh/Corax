@@ -17,7 +17,14 @@ function sameHost(left: string, right: string): boolean {
   return false
 }
 
-export function CollectHoldPanel({ onFleet }: { onFleet?: (paused: boolean) => void }) {
+export function CollectHoldPanel({
+  onFleet,
+  plain = false,
+}: {
+  onFleet?: (paused: boolean) => void
+  /** Drop the outer frame when the panel already sits inside one. */
+  plain?: boolean
+}) {
   const t = useT()
   const toast = useToast()
   const [fleet, setFleet] = useState(false)
@@ -96,7 +103,7 @@ export function CollectHoldPanel({ onFleet }: { onFleet?: (paused: boolean) => v
   const typed = query.trim()
 
   return (
-    <section className="space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+    <section className={plain ? 'space-y-3' : 'space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4'}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-[var(--color-fg)]">{t('agentBundle.holdTitle')}</h3>
@@ -137,7 +144,6 @@ export function CollectHoldPanel({ onFleet }: { onFleet?: (paused: boolean) => v
         <input
           className="app-input"
           value={query}
-          placeholder={t('agentBundle.holdSearch')}
           onChange={(event) => setQuery(event.target.value)}
         />
       </label>
