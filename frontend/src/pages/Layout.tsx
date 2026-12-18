@@ -12,6 +12,7 @@ import { WikiRagIndexWatcher } from '../components/wikirag/WikiRagIndexWatcher'
 import { useNavCounts } from '../hooks/useNavCounts'
 import { prefetchRoute } from '../routePrefetch'
 import { useWelcomeToast } from '../hooks/useWelcomeToast'
+import { consumeLoginArrival } from '../loginGreeting'
 import { useLocale } from '../i18n/LocaleContext'
 
 function RouteLoader() {
@@ -44,6 +45,7 @@ export function Layout() {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
   const navCounts = useNavCounts(Boolean(user))
   const { welcomeToast, welcomeToastLeaving } = useWelcomeToast(user)
+  const [arriveFromLogin] = useState(() => consumeLoginArrival())
   const mobileNavVisible = mobileNavOpen && mobileNavPath === location.pathname
 
   useEffect(() => {
@@ -170,7 +172,11 @@ export function Layout() {
   )
 
   return (
-    <div className="app-shell app-layout-bg relative isolate flex h-dvh min-h-0 w-full flex-col overflow-hidden lg:flex-row">
+    <div
+      className={`app-shell app-layout-bg relative isolate flex h-dvh min-h-0 w-full flex-col overflow-hidden lg:flex-row${
+        arriveFromLogin ? ' app-arrive' : ''
+      }`}
+    >
       <header className="sidebar-brand-bar safe-area-pt relative z-10 flex h-14 shrink-0 items-center gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-3 lg:hidden">
         <button
           type="button"

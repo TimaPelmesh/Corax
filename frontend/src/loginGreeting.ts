@@ -1,4 +1,5 @@
 const SS_KEY_LOGIN_TOAST = 'inventory.login_toast_username'
+const SS_KEY_LOGIN_ARRIVE = 'corax.login-arrive'
 
 let pendingLoginUsername: string | null = null
 
@@ -20,6 +21,26 @@ export function peekLoginGreeting(): string | null {
     return window.sessionStorage.getItem(SS_KEY_LOGIN_TOAST)
   } catch {
     return null
+  }
+}
+
+/** Ставится после верного пароля, чтобы оболочка один раз плавно появилась. */
+export function markLoginArrival() {
+  try {
+    window.sessionStorage.setItem(SS_KEY_LOGIN_ARRIVE, '1')
+  } catch {
+    // privacy mode / blocked storage
+  }
+}
+
+/** Прочитать и снять флаг. Повторный заход на дашборд уже не анимируется. */
+export function consumeLoginArrival(): boolean {
+  try {
+    if (window.sessionStorage.getItem(SS_KEY_LOGIN_ARRIVE) !== '1') return false
+    window.sessionStorage.removeItem(SS_KEY_LOGIN_ARRIVE)
+    return true
+  } catch {
+    return false
   }
 }
 

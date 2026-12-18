@@ -5,7 +5,7 @@ import { api } from '../api'
 import { useAuth } from '../AuthContext'
 import { CoraxLogo } from '../components/CoraxLogo'
 import { useLocale } from '../i18n/LocaleContext'
-import { markLoginGreeting } from '../loginGreeting'
+import { markLoginArrival, markLoginGreeting } from '../loginGreeting'
 
 const LS_KEY_REMEMBER = 'inventory.remember_login'
 const LS_KEY_USERNAME = 'inventory.saved_username'
@@ -67,6 +67,7 @@ export function LoginPage() {
   const [remember, setRemember] = useState(false)
   const [capsOn, setCapsOn] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [leaving, setLeaving] = useState(false)
   const [errorPhase, setErrorPhase] = useState<ErrorPhase>('hidden')
   const [pending, setPending] = useState(false)
 
@@ -139,16 +140,29 @@ export function LoginPage() {
       await api.login(username, password)
       savePasswordNow(remember)
       markLoginGreeting(username)
+      markLoginArrival()
       await refresh()
-      nav('/', { replace: true })
+      const reduce =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (reduce) {
+        nav('/', { replace: true })
+        return
+      }
+      setLeaving(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : t('login.failed'))
-    } finally {
       setPending(false)
     }
   }
 
-  const shouldRedirect = !loading && Boolean(user)
+  useEffect(() => {
+    if (!leaving) return
+    const timer = window.setTimeout(() => nav('/', { replace: true }), 700)
+    return () => window.clearTimeout(timer)
+  }, [leaving, nav])
+
+  const shouldRedirect = !loading && Boolean(user) && !leaving
   if (shouldRedirect) {
     return <Navigate to="/" replace />
   }
@@ -157,7 +171,7 @@ export function LoginPage() {
   const fieldInvalid = Boolean(error)
 
   return (
-    <main className="login-page">
+    <main className={leaving ? 'login-page login-page--leave' : 'login-page'} aria-busy={leaving || undefined}>
       <div className="login-scene" aria-hidden />
 
       {error ? (
