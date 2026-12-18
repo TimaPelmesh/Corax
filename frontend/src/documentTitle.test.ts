@@ -11,6 +11,8 @@ describe('titleForPath', () => {
   it('resolves dashboard and notes', () => {
     expect(titleForPath('/', 'ru')).toContain('Дашборд')
     expect(titleForPath('/knowledge-base/notes', 'ru')).toMatch(/Заметк/)
+    expect(titleForPath('/knowledge-base/map', 'ru')).toMatch(/Карта знаний/)
+    expect(titleForPath('/knowledge-base/map', 'en')).toMatch(/Knowledge map/)
     expect(titleForPath('/', 'en')).toMatch(/Dashboard/i)
   })
 

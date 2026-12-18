@@ -16,6 +16,7 @@ const routes: Array<[string, Loader]> = [
   ['/settings', () => import('./pages/SettingsIndexPage')],
   ['/knowledge-base/sitemap', () => import('./pages/KnowledgeSitemapPage')],
   ['/knowledge-base/wikirag', () => import('./pages/WikiRagPage')],
+  ['/knowledge-base/map', () => import('./pages/KnowledgeMapPage')],
   ['/knowledge-base/zabbix', () => import('./pages/KnowledgeZabbixPage')],
   ['/knowledge-base/notes', () => import('./pages/NotesPage')],
   ['/knowledge-base/guide', () => import('./pages/GuidePage')],

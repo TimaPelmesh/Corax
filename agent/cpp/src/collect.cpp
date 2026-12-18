@@ -11,6 +11,7 @@
 #include <cctype>
 #include <exception>
 #include <functional>
+#include <map>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -32,6 +33,45 @@ void put_str(JsonWriter& j, const char* key, const std::string& v) {
   j.key(key);
   if (v.empty()) j.null_value();
   else j.value(v);
+}
+
+// Read-only disk life. A number outside the band is omitted, never clamped into a fake reading.
+struct DiskLife {
+  bool temp = false;
+  int64_t temperature_c = 0;
+  bool wear = false;
+  int64_t wear_percent = 0;
+  bool hours = false;
+  int64_t power_on_hours = 0;
+};
+
+bool read_bounded(const std::string& raw, int64_t lo, int64_t hi, int64_t& out) {
+  if (raw.empty()) return false;
+  try {
+    size_t idx = 0;
+    const double v = std::stod(raw, &idx);
+    if (idx == 0 || !std::isfinite(v)) return false;
+    if (v < static_cast<double>(lo) || v > static_cast<double>(hi)) return false;
+    out = std::llround(v);
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+void put_life(JsonWriter& j, const DiskLife& life) {
+  if (life.temp) {
+    j.key("temperature_c");
+    j.value(life.temperature_c);
+  }
+  if (life.wear) {
+    j.key("wear_percent");
+    j.value(life.wear_percent);
+  }
+  if (life.hours) {
+    j.key("power_on_hours");
+    j.value(life.power_on_hours);
+  }
 }
 
 void collect_software(JsonWriter& j, int max_items) {
@@ -658,9 +698,34 @@ std::string build_inventory_payload_full(const AgentConfig& cfg, const OsInfo& o
     bool got = false;
     std::string detail;
     if (os.supports_storage_api && wmi.ok()) {
+      // SELECT only. Reliability counters are a second read of the same provider.
+      // This block does not call a WMI method and does not touch BitLocker.
       auto disks = wmi.query(L"ROOT\\Microsoft\\Windows\\Storage",
-                             L"SELECT FriendlyName,MediaType,HealthStatus,Size,SerialNumber,"
+                             L"SELECT DeviceId,FriendlyName,MediaType,HealthStatus,Size,SerialNumber,"
                              L"BusType FROM MSFT_PhysicalDisk");
+      std::map<std::string, DiskLife> life;
+      auto counters = wmi.query(
+          L"ROOT\\Microsoft\\Windows\\Storage",
+          L"SELECT DeviceId,Temperature,Wear,PowerOnHours FROM MSFT_StorageReliabilityCounter");
+      for (auto& c : counters) {
+        auto id = util::trim(c.get("DeviceId"));
+        if (id.empty() || life.count(id)) continue;
+        DiskLife row;
+        int64_t n = 0;
+        if (read_bounded(c.get("Temperature"), 1, 99, n)) {
+          row.temp = true;
+          row.temperature_c = n;
+        }
+        if (read_bounded(c.get("Wear"), 0, 100, n)) {
+          row.wear = true;
+          row.wear_percent = n;
+        }
+        if (read_bounded(c.get("PowerOnHours"), 1, 150000, n)) {
+          row.hours = true;
+          row.power_on_hours = n;
+        }
+        if (row.temp || row.wear || row.hours) life.emplace(id, row);
+      }
       for (auto& d : disks) {
         auto name = util::clean_wmi(d.get("FriendlyName"), 256);
         if (name.empty()) continue;
@@ -681,6 +746,8 @@ std::string build_inventory_payload_full(const AgentConfig& cfg, const OsInfo& o
         j.key("size_gb");
         j.value(size > 0 ? std::round(size / (1024.0 * 1024.0 * 1024.0) * 100.0) / 100.0 : 0.0);
         put_str(j, "serial_number", util::clean_wmi(d.get("SerialNumber")));
+        auto found = life.find(util::trim(d.get("DeviceId")));
+        if (found != life.end()) put_life(j, found->second);
         j.end_object();
         got = true;
       }

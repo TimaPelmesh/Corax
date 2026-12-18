@@ -1490,7 +1490,9 @@ export const api = {
   windowsWinrmInstall: (
     body: AgentBundleCreateBody & {
       method?: 'winrm' | 'smb'
-      winrm_host: string
+      scope?: 'one' | 'selected' | 'all'
+      computer_ids?: number[]
+      winrm_host?: string
       winrm_port: number
       winrm_user: string
       winrm_password: string
@@ -1499,7 +1501,7 @@ export const api = {
     request<WindowsWinrmInstallResult>(`${API_PREFIX}/agent-bundles/windows-winrm`, {
       method: 'POST',
       json: body,
-      timeout_ms: 180_000,
+      timeout_ms: body.scope && body.scope !== 'one' ? 600_000 : 180_000,
     }),
 
   serviceRequests: (opts?: {

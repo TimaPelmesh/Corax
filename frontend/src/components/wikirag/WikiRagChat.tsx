@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { WikiRagChatParsed } from '../../api'
 import { useT } from '../../i18n/LocaleContext'
 import { AppDrawer } from '../ui/AppDrawer'
@@ -150,14 +151,14 @@ export function WikiRagChat({
   onClose,
   onOpenDocument,
   onOpenKnowledge,
-  onOpenMap,
   knowledgeCount,
+  initialDraft,
 }: {
   onClose?: () => void
   onOpenDocument?: (id: number) => void
   onOpenKnowledge?: () => void
-  onOpenMap?: () => void
   knowledgeCount?: number
+  initialDraft?: string
 }) {
   const t = useT()
   const fallbackTitle = t('wikirag.chat.newSessionTitle')
@@ -167,6 +168,7 @@ export function WikiRagChat({
   const [sessions, setSessions] = useState<WikiRagChatSession[]>(() => loadWikiRagChats(fallbackTitle).sessions)
   const [activeId, setActiveId] = useState(() => loadWikiRagChats(fallbackTitle).activeId)
   const [input, setInput] = useState('')
+  const draftApplied = useRef(false)
   const [pendingTick, setPendingTick] = useState(0)
   const [sessionsOpen, setSessionsOpen] = useState(false)
   const [sourcesFor, setSourcesFor] = useState<number | null>(null)
@@ -175,6 +177,14 @@ export function WikiRagChat({
   const [lmModel, setLmModel] = useState(() => loadWikiRagLmSettings().model)
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    if (draftApplied.current) return
+    const text = initialDraft?.trim()
+    if (!text) return
+    draftApplied.current = true
+    setInput(text)
+  }, [initialDraft])
 
   const active = sessions.find((s) => s.id === activeId) ?? sessions[0]
   const turns = useMemo(() => active?.turns ?? [], [active])
@@ -452,15 +462,12 @@ export function WikiRagChat({
           <span>{t('wikirag.chat.modelChip')}</span>
           <b>{modelLabel}</b>
         </span>
-        {onOpenMap ? (
-          <button
-            type="button"
-            onClick={onOpenMap}
-            className="wikirag-chrome-btn inline-flex shrink-0 items-center border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1 text-[11px] font-semibold text-[var(--color-fg)] transition hover:bg-[var(--color-bg-muted)]"
-          >
-            {t('wikirag.map.open')}
-          </button>
-        ) : null}
+        <Link
+          to="/knowledge-base/map"
+          className="wikirag-chrome-btn inline-flex shrink-0 items-center border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1 text-[11px] font-semibold text-[var(--color-fg)] transition hover:bg-[var(--color-bg-muted)]"
+        >
+          {t('nav.knowledgeMap')}
+        </Link>
         {onOpenKnowledge ? (
           <button
             type="button"

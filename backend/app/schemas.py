@@ -736,10 +736,26 @@ class LinuxSshInstallIn(AgentBundleCreate):
 
 class WindowsWinrmInstallIn(AgentBundleCreate):
     method: str = Field(default="winrm", pattern="^(winrm|smb)$")
-    winrm_host: str = Field(min_length=1, max_length=255)
+    scope: str = Field(default="one", pattern="^(one|selected|all)$")
+    computer_ids: list[int] = Field(default_factory=list, max_length=15)
+    winrm_host: str = Field(default="", max_length=255)
     winrm_port: int = Field(default=5985, ge=1, le=65535)
     winrm_user: str = Field(min_length=1, max_length=128)
     winrm_password: str = Field(min_length=1, max_length=256)
+
+    @model_validator(mode="after")
+    def install_scope(self):
+        if self.scope == "one":
+            if not (self.winrm_host or "").strip():
+                raise ValueError("Нужен адрес компьютера")
+            if self.computer_ids:
+                raise ValueError("Список компьютеров только для выбранных")
+        elif self.scope == "selected":
+            if not self.computer_ids:
+                raise ValueError("Выберите компьютеры")
+        elif self.computer_ids:
+            raise ValueError("Список компьютеров только для выбранных")
+        return self
 
 
 class LdapConfigOut(BaseModel):

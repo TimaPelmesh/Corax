@@ -15,6 +15,7 @@ const ROUTE_TITLES: Array<{ path: string; key: MessageKey; end?: boolean }> = [
   { path: '/knowledge-base/sitemap', key: 'titles.sitemap' },
   { path: '/knowledge-base/guide', key: 'titles.guide' },
   { path: '/knowledge-base/wikirag', key: 'titles.wikirag' },
+  { path: '/knowledge-base/map', key: 'titles.knowledgeMap' },
   { path: '/knowledge-base/notes', key: 'titles.notes' },
   { path: '/knowledge-base/zabbix', key: 'titles.zabbixData' },
   { path: '/knowledge-base/warehouse', key: 'titles.warehouse' },

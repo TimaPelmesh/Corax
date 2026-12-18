@@ -1,10 +1,10 @@
 import { type DragEvent, type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, type WikiRagCoraxImportResult, type WikiRagDocumentRow } from '../api'
 import { useAuth } from '../AuthContext'
 import { WikiRagChat } from '../components/wikirag/WikiRagChat'
 import { WikiRagDocViewer } from '../components/wikirag/WikiRagDocViewer'
 import { WikiRagLibrary } from '../components/wikirag/WikiRagLibrary'
-import { WikiRagMap } from '../components/wikirag/WikiRagMap'
 import { IconFolder } from '../components/icons'
 import { useConfirmDialog } from '../components/ConfirmDialog'
 import { AppDrawer } from '../components/ui/AppDrawer'
@@ -207,8 +207,9 @@ export function WikiRagPage() {
   const [dragOver, setDragOver] = useState(false)
   const [readingDrop, setReadingDrop] = useState(false)
   const [modalDocId, setModalDocId] = useState<number | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [assistantDraft] = useState(() => (searchParams.get('ask') || '').trim())
   const [knowledgeOpen, setKnowledgeOpen] = useState(false)
-  const [mapOpen, setMapOpen] = useState(false)
   const [uploadPanelOpen, setUploadPanelOpen] = useState(false)
   const [autoIndex, setAutoIndex] = useState(false)
   const [embedModel, setEmbedModel] = useState('bge-m3')
@@ -289,6 +290,27 @@ export function WikiRagPage() {
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    if (!assistantDraft) return
+    setSearchParams(
+      (prev) => {
+        if (!prev.get('ask')) return prev
+        const next = new URLSearchParams(prev)
+        next.delete('ask')
+        return next
+      },
+      { replace: true },
+    )
+  }, [assistantDraft, setSearchParams])
+
+  useEffect(() => {
+    const raw = searchParams.get('doc')
+    if (!raw || rows.length === 0) return
+    const id = Number(raw)
+    if (!Number.isFinite(id) || id < 1) return
+    if (rows.some((row) => row.id === id)) setModalDocId(id)
+  }, [rows, searchParams])
 
   useEffect(() => {
     let cancelled = false
@@ -618,21 +640,12 @@ export function WikiRagPage() {
             <WikiRagChat
               onOpenDocument={(id) => setModalDocId(id)}
               onOpenKnowledge={() => setKnowledgeOpen(true)}
-              onOpenMap={() => setMapOpen(true)}
               knowledgeCount={indexStats.total}
+              initialDraft={assistantDraft || undefined}
             />
           </div>
         </section>
       </div>
-
-      <AppDrawer
-        open={mapOpen}
-        onClose={() => setMapOpen(false)}
-        title={t('wikirag.map.title')}
-        width="lg"
-      >
-        <WikiRagMap open={mapOpen} onOpenDocument={(id) => setModalDocId(id)} />
-      </AppDrawer>
 
       <AppDrawer
         open={knowledgeOpen}

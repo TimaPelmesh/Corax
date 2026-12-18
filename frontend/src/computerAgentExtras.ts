@@ -143,7 +143,10 @@ export function parseAgentExtras(ext: Record<string, unknown> | null | undefined
       health: s(r.health_status),
       sizeGb: typeof r.size_gb === 'number' ? r.size_gb : null,
       temperatureC: typeof r.temperature_c === 'number' && r.temperature_c > 0 ? r.temperature_c : null,
-      wearPercent: typeof r.wear_percent === 'number' && r.wear_percent > 0 ? r.wear_percent : null,
+      wearPercent:
+        typeof r.wear_percent === 'number' && r.wear_percent >= 0 && r.wear_percent <= 100
+          ? r.wear_percent
+          : null,
       powerOnHours: typeof r.power_on_hours === 'number' && r.power_on_hours > 0 ? r.power_on_hours : null,
     }
   }).filter((x): x is PhysicalDiskRow => x != null)

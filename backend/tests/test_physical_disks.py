@@ -4,6 +4,7 @@ from app.physical_disks import (
     disk_size_label,
     filter_report_disk_rows,
     normalize_media_type,
+    scrub_disk_life,
 )
 
 
@@ -54,6 +55,34 @@ def test_v3_prefers_physical_over_logical():
     rows = disk_rows_from_payload_data(__import__("json").loads(raw[0]))
     assert len(rows) == 1
     assert rows[0]["media_type"] == "SSD"
+
+
+def test_scrub_disk_life_keeps_a_reading_and_drops_secrets():
+    data = {
+        "extended": {
+            "physical_disks": [
+                {
+                    "friendly_name": "Samsung SSD",
+                    "wear_percent": 0,
+                    "temperature_c": 38.2,
+                    "power_on_hours": "12000",
+                    "recovery_password": "do-not-keep",
+                },
+                {"wear_percent": 140, "temperature_c": 0, "power_on_hours": -1},
+            ],
+            "bitlocker": [{"mount_point": "C:", "protected": True, "recovery_password": "leave-this-block"}],
+        }
+    }
+    scrub_disk_life(data)
+    first = data["extended"]["physical_disks"][0]
+    assert first["wear_percent"] == 0
+    assert first["temperature_c"] == 38
+    assert first["power_on_hours"] == 12000
+    assert "recovery_password" not in first
+    second = data["extended"]["physical_disks"][1]
+    assert "wear_percent" not in second
+    assert "temperature_c" not in second
+    assert data["extended"]["bitlocker"][0]["recovery_password"] == "leave-this-block"
 
 
 def test_filter_small_recovery_partitions():

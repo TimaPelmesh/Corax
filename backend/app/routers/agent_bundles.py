@@ -4,6 +4,7 @@ import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,11 +13,13 @@ from app.auth import get_current_superuser
 from app.database import get_db
 from app.linux_install import InstallError, installer_source, one_command, push_over_ssh
 from app.local_ip import advertise_lan_ipv4, list_lan_ipv4, pick_primary_lan_ipv4, _private_ipv4
-from app.models import User
+from app.models import Computer, User
 from app.schemas import AgentBundleCreate, AgentBundleLanIpOut, LinuxSshInstallIn, WindowsWinrmInstallIn
 from app.windows_install import (
     WindowsInstallError,
+    credentials_rejected,
     discard_windows_exe,
+    plan_windows_installs,
     push_over_smb,
     push_over_winrm,
     stage_windows_exe,
@@ -155,63 +158,131 @@ async def linux_ssh_install(
     return result
 
 
+async def _push_one(body: WindowsWinrmInstallIn, token: str, exe: bytes, host: str) -> dict:
+    if body.method == "smb":
+        return await asyncio.to_thread(
+            push_over_smb,
+            host,
+            body.winrm_user,
+            body.winrm_password,
+            exe,
+        )
+    stage_windows_exe(token, exe)
+    try:
+        return await asyncio.to_thread(
+            push_over_winrm,
+            host,
+            body.winrm_port,
+            body.winrm_user,
+            body.winrm_password,
+            body.server_url,
+            token,
+        )
+    finally:
+        discard_windows_exe(token)
+
+
 @router.post("/windows-winrm")
 async def windows_winrm_install(
     body: WindowsWinrmInstallIn,
     _: User = Depends(get_current_superuser),
     db: AsyncSession = Depends(get_db),
 ):
-    """Install the tray agent on one LAN PC. The password is not stored."""
+    """Install the tray agent on one LAN PC, or on inventory PCs the admin picked.
+
+    The password is used for the push and is not stored. A fleet token is pinned
+    to that computer's hostname. A rejected login stops the rest of the batch.
+    """
     from app.agent_bundle import _resolve_agent_token
     from app.agent_cpp_build import build_cpp_agent_exe
 
-    prepared = body.model_copy(update={"target": "windows", "create_token": True})
-    try:
-        token, _created = await _resolve_agent_token(db, prepared)
-    except IntegrityError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "Не удалось создать токен агента (сбой id в PostgreSQL после миграции). "
-                "Перезапустите API или выполните: python scripts/fix_pg_sequences.py"
-            ),
-        ) from exc
-    if not token:
-        raise HTTPException(status_code=400, detail="Агенту нужен токен")
-    try:
-        exe, _name = build_cpp_agent_exe(prepared, token, quiet=True)
-    except (FileNotFoundError, RuntimeError, ValueError) as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    if body.method == "smb":
+    if body.scope == "one":
+        prepared = body.model_copy(update={"target": "windows", "create_token": True})
         try:
-            result = await asyncio.to_thread(
-                push_over_smb,
-                body.winrm_host,
-                body.winrm_user,
-                body.winrm_password,
-                exe,
-            )
+            token, _created = await _resolve_agent_token(db, prepared)
+        except IntegrityError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Не удалось создать токен агента (сбой id в PostgreSQL после миграции). "
+                    "Перезапустите API или выполните: python scripts/fix_pg_sequences.py"
+                ),
+            ) from exc
+        if not token:
+            raise HTTPException(status_code=400, detail="Агенту нужен токен")
+        try:
+            exe, _name = build_cpp_agent_exe(prepared, token, quiet=True)
+        except (FileNotFoundError, RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        try:
+            result = await _push_one(body, token, exe, body.winrm_host)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except WindowsInstallError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
-    else:
-        stage_windows_exe(token, exe)
-        try:
-            result = await asyncio.to_thread(
-                push_over_winrm,
-                body.winrm_host,
-                body.winrm_port,
-                body.winrm_user,
-                body.winrm_password,
-                body.server_url,
-                token,
+        result["token"] = token
+        return result
+
+    listed = (
+        await db.execute(select(Computer.id, Computer.hostname, Computer.ip_address, Computer.os_name))
+    ).all()
+    try:
+        targets = plan_windows_installs(
+            [(row[0], row[1], row[2], row[3]) for row in listed],
+            scope=body.scope,
+            computer_ids=list(body.computer_ids),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    results: list[dict[str, object]] = []
+    stopped = False
+    for target in targets:
+        if stopped:
+            results.append(
+                {
+                    "hostname": target.hostname,
+                    "host": target.host,
+                    "ok": False,
+                    "detail": "Остановлено: учётка не принята, этот компьютер не трогался",
+                }
             )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except WindowsInstallError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
-        finally:
-            discard_windows_exe(token)
-    result["token"] = token
-    return result
+            continue
+        prepared = body.model_copy(
+            update={
+                "target": "windows",
+                "create_token": True,
+                "allowed_hostname": target.hostname,
+                "token_label": f"install {target.hostname}"[:128],
+            }
+        )
+        try:
+            token, _created = await _resolve_agent_token(db, prepared)
+            if not token:
+                raise ValueError("Агенту нужен токен")
+            exe, _name = build_cpp_agent_exe(prepared, token, quiet=True)
+            pushed = await _push_one(body, token, exe, target.host)
+            detail = str(pushed.get("output") or "запущен")
+            results.append({"hostname": target.hostname, "host": target.host, "ok": True, "detail": detail})
+        except (ValueError, WindowsInstallError, FileNotFoundError, RuntimeError, IntegrityError) as exc:
+            if isinstance(exc, IntegrityError):
+                await db.rollback()
+            detail = str(exc)
+            results.append({"hostname": target.hostname, "host": target.host, "ok": False, "detail": detail[:300]})
+            if credentials_rejected(detail):
+                stopped = True
+    installed = sum(1 for row in results if row["ok"])
+    failed = len(results) - installed
+    lines = [
+        f"{row['hostname']} ({row['host']}): {row['detail']}"
+        for row in results
+    ]
+    return {
+        "ok": failed == 0 and installed > 0,
+        "exit_code": 0 if failed == 0 else 1,
+        "output": "\n".join(lines),
+        "installed": installed,
+        "failed": failed,
+        "stopped": stopped,
+        "results": results,
+    }

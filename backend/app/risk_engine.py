@@ -521,6 +521,26 @@ def evaluate_computer(
             evidence=", ".join(unhealthy[:3]),
         )
 
+    worn: list[tuple[str, int]] = []
+    for disk in physical_disks:
+        wear = _number(disk.get("wear_percent"))
+        if wear is None or wear < 80 or wear > 100:
+            continue
+        worn.append((str(disk.get("friendly_name") or "SSD"), int(round(wear))))
+    if worn:
+        worst = max(item[1] for item in worn)
+        names = ", ".join(name for name, _wear in worn[:3])
+        add(
+            rule="disk-wear",
+            category="reliability",
+            severity="high" if worst >= 95 else "medium",
+            score=22 if worst >= 95 else 12,
+            title="Накопитель заметно изношен",
+            description=f"Счётчик износа Windows показывает {worst}%. Это чтение, диск не обслуживался.",
+            recommendation="Запланируйте замену накопителя и проверьте резервную копию.",
+            evidence=f"{names}: {worst}%",
+        )
+
     memory_used = computer.memory_used_percent
     if memory_used is not None and memory_used >= 95:
         add(

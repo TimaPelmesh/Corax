@@ -381,10 +381,11 @@ export const GUIDE_EN: GuideCopy = {
       steps: [
         {
           title: 'Tabs',
-          body: 'Knowledge base → Wiki / Assistant (chat over documents), Documentation (this text), Notes. The building map sits in inventory next to the network map. Zabbix data sits next to the risk center. Warehouse: /warehouse.',
+          body: 'Knowledge base → Knowledge map (board of PCs, software, printers, network, and files), Wiki / Assistant, Documentation (this text), Notes. The building map is the floor plan, separate from that board. Zabbix data sits next to the risk center. Warehouse: /warehouse.',
         },
       ],
       links: [
+        { to: '/knowledge-base/map', label: 'Knowledge map' },
         { to: '/knowledge-base/wikirag', label: 'WikiRAG' },
         { to: '/knowledge-base/guide', label: 'Documentation' },
         { to: '/knowledge-base/notes', label: 'Notes' },

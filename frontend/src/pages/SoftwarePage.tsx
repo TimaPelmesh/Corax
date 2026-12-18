@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   api,
   type CatalogFilterItem,
@@ -114,6 +114,7 @@ export function SoftwarePage() {
   const toast = useToast()
   const { user } = useAuth()
   const canDownloadAgent = Boolean(user?.is_superuser)
+  const [searchParams] = useSearchParams()
   const [kind, setKind] = useState<CatalogKind>('software')
   const [query, setQuery] = useState('')
   const initialCatalog = peekCache<SoftwareCatalogRow[]>(softwareCacheKey('software', ''))
@@ -165,6 +166,13 @@ export function SoftwarePage() {
     },
     [t, toast],
   )
+
+  useEffect(() => {
+    const q = searchParams.get('q')
+    if (!q) return
+    setKind('software')
+    setQuery(q)
+  }, [searchParams])
 
   useEffect(() => {
     const key = softwareCacheKey(kind, query)

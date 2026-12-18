@@ -233,6 +233,58 @@ def disk_rows_from_raw_payload(raw: str | None) -> list[dict[str, Any]]:
 # Backward-compatible alias used by drilldown helpers.
 physical_disks_from_raw_payload = disk_rows_from_raw_payload
 
+_SECRET_FIELD = ("password", "secret", "recovery", "pin", "key")
+
+
+def _bounded_int(value: Any, lo: int, hi: int) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    if number < lo or number > hi:
+        return None
+    return int(round(number))
+
+
+def _secret_field(name: str) -> bool:
+    low = name.lower()
+    return any(part in low for part in _SECRET_FIELD)
+
+
+def scrub_disk_life(data: dict[str, Any]) -> None:
+    """Keep a disk reading inside a sane band. Drop anything that looks like a secret.
+
+    The agent is only allowed to report temperature, wear and power-on hours.
+    This does not invent values and does not touch BitLocker or other blocks.
+    """
+    extended = data.get("extended")
+    if not isinstance(extended, dict):
+        return
+    rows = extended.get("physical_disks")
+    if not isinstance(rows, list):
+        return
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        for name in [key for key in row if isinstance(key, str) and _secret_field(key)]:
+            row.pop(name, None)
+        for key, lo, hi in (
+            ("temperature_c", 1, 99),
+            ("wear_percent", 0, 100),
+            ("power_on_hours", 1, 150_000),
+        ):
+            if key not in row:
+                continue
+            value = _bounded_int(row.get(key), lo, hi)
+            if value is None:
+                row.pop(key, None)
+            else:
+                row[key] = value
+
 
 def aggregate_physical_disks(
     raw_payloads: list[str | None],

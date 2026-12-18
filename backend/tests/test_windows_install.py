@@ -1,9 +1,14 @@
+from pathlib import Path
+
 from app.windows_install import (
+    InstallPlanError,
     agent_launch_command,
     assert_lan_host,
     claim_windows_exe,
     copy_targets,
+    credentials_rejected,
     explain_remote_failure,
+    plan_windows_installs,
     replace_commands,
     remote_script,
     split_account,
@@ -95,3 +100,56 @@ def test_staged_exe_can_be_claimed_once():
     stage_windows_exe("once.token", b"MZ")
     assert claim_windows_exe("once.token") == b"MZ"
     assert claim_windows_exe("once.token") is None
+
+
+def test_plan_installs_only_selected_lan_pcs():
+    rows = [
+        (1, "PC-A", "10.0.0.5", "Windows 11"),
+        (2, "PC-B", "8.8.8.8", "Windows 11"),
+        (3, "SRV", "10.0.0.6", "Ubuntu Linux"),
+        (4, "PC-C", "192.168.1.9", "Windows 10"),
+    ]
+    picked = plan_windows_installs(rows, scope="selected", computer_ids=[1, 4])
+    assert [(item.hostname, item.host) for item in picked] == [("PC-A", "10.0.0.5"), ("PC-C", "192.168.1.9")]
+    try:
+        plan_windows_installs(rows, scope="selected", computer_ids=[2])
+    except InstallPlanError as exc:
+        assert "локальной сети" in str(exc)
+    else:
+        raise AssertionError("public address")
+    try:
+        plan_windows_installs(rows, scope="selected", computer_ids=[3])
+    except InstallPlanError as exc:
+        assert "Linux" in str(exc)
+    else:
+        raise AssertionError("linux")
+
+
+def test_plan_all_skips_public_and_linux_and_caps():
+    rows = [(index, f"PC-{index}", f"10.1.0.{index}", "Windows 11") for index in range(1, 17)]
+    rows.append((99, "edge", "1.2.3.4", "Windows 11"))
+    rows.append((100, "linux", "10.9.9.9", "Linux"))
+    try:
+        plan_windows_installs(rows, scope="all", computer_ids=[])
+    except InstallPlanError as exc:
+        assert "Отметьте" in str(exc)
+    else:
+        raise AssertionError("cap")
+    small = plan_windows_installs(rows[:2] + rows[-2:], scope="all", computer_ids=[])
+    assert [item.hostname for item in small] == ["PC-1", "PC-2"]
+
+
+def test_rejected_login_stops_a_batch_and_a_copy_error_does_not():
+    assert credentials_rejected("Порт 445 открыт, но учётка не вошла.")
+    assert not credentials_rejected("Вход прошёл, но файл агента на компьютере сейчас открыт")
+
+
+def test_disk_life_query_is_a_select():
+    text = (Path(__file__).resolve().parents[2] / "agent" / "cpp" / "src" / "collect.cpp").read_text(encoding="utf-8")
+    start = text.index("SELECT only. Reliability counters")
+    end = text.index("if (cfg.modules.battery")
+    block = text[start:end]
+    compact = "".join(block.split())
+    assert "SELECTDeviceId,Temperature,Wear,PowerOnHoursFROMMSFT_StorageReliabilityCounter" in compact
+    for banned in ("ExecMethod", "diskpart", "Format", "Defrag", "Optimize", "Encrypt", "Decrypt", "Unlock"):
+        assert banned not in block

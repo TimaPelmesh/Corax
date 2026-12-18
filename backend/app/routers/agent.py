@@ -163,7 +163,10 @@ async def _remember_agent_version(db: AsyncSession, hostname: str, version: str 
 
 def lean_raw_payload_json(dump: dict) -> str:
     """Store inventory JSON without the full software list (normalized table holds rows)."""
+    from app.physical_disks import scrub_disk_life
+
     data = _strip_windows_product_keys(dict(dump))
+    scrub_disk_life(data)
     software_list = data.pop("software", None) or []
     data["software"] = []
     data["software_count"] = len(software_list)

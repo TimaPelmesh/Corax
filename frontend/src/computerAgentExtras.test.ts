@@ -64,6 +64,11 @@ describe('parseAgentExtras', () => {
       wearPercent: 4,
       powerOnHours: 12000,
     })
+    const fresh = parseAgentExtras({
+      physical_disks: [{ friendly_name: 'New SSD', media_type: 'SSD', wear_percent: 0, temperature_c: 0 }],
+    })
+    expect(fresh?.physicalDisks[0]?.wearPercent).toBe(0)
+    expect(fresh?.physicalDisks[0]?.temperatureC).toBeNull()
     expect(extras?.securityHint).toContain('TPM')
     expect(extras?.securityHint).toContain('Secure Boot')
     expect(extras?.securityHint).toContain('Pending reboot')

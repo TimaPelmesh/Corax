@@ -11,6 +11,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
+from dataclasses import dataclass
 import socket
 import time
 
@@ -167,6 +168,102 @@ def assert_lan_host(value: str) -> str:
     if not ips or any(not _private(ip) for ip in ips):
         raise ValueError("Ставить агент можно только на адрес локальной сети")
     return host
+
+
+MAX_FLEET_INSTALLS = 15
+
+
+class InstallPlanError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class InstallTarget:
+    computer_id: int
+    hostname: str
+    host: str
+
+
+def _hostname_ok(value: str | None) -> str | None:
+    host = (value or "").strip()
+    if not host or len(host) > 128 or host == "*" or any(ch in host for ch in "\r\n\x00"):
+        return None
+    return host
+
+
+def _lan_ip(value: str | None) -> str | None:
+    ip = (value or "").strip()
+    if _private(ip):
+        return ip
+    return None
+
+
+def _linux_os(value: str | None) -> bool:
+    return "linux" in (value or "").lower()
+
+
+def plan_windows_installs(
+    rows: list[tuple[int, str | None, str | None, str | None]],
+    *,
+    scope: str,
+    computer_ids: list[int],
+) -> list[InstallTarget]:
+    """Choose inventory PCs for a remote install. No network and no credentials.
+
+    ``rows`` are ``(id, hostname, ip, os_name)`` already stored by the panel.
+    ``all`` skips machines without a private IPv4. ``selected`` refuses a pick
+    that cannot be installed, instead of quietly dropping it.
+    """
+    if scope not in {"selected", "all"}:
+        raise InstallPlanError("Некорректная область установки")
+    by_id = {row[0]: row for row in rows}
+    if scope == "selected":
+        if not computer_ids:
+            raise InstallPlanError("Выберите компьютеры")
+        if len(computer_ids) != len(set(computer_ids)):
+            raise InstallPlanError("Компьютер указан дважды")
+        if len(computer_ids) > MAX_FLEET_INSTALLS:
+            raise InstallPlanError(f"За один раз можно поставить агент не больше чем на {MAX_FLEET_INSTALLS} ПК")
+        chosen = []
+        for computer_id in computer_ids:
+            row = by_id.get(computer_id)
+            if row is None:
+                raise InstallPlanError("В парке нет выбранного компьютера")
+            chosen.append(row)
+    else:
+        chosen = [row for row in rows if not _linux_os(row[3])]
+
+    targets: list[InstallTarget] = []
+    seen_ip: set[str] = set()
+    for computer_id, hostname, ip, os_name in chosen:
+        if _linux_os(os_name):
+            if scope == "selected":
+                raise InstallPlanError("На Linux-сервер Windows-агент не ставится")
+            continue
+        name = _hostname_ok(hostname)
+        host = _lan_ip(ip)
+        if scope == "selected" and (name is None or host is None):
+            raise InstallPlanError("У выбранного компьютера нет имени или адреса локальной сети")
+        if name is None or host is None:
+            continue
+        if host in seen_ip:
+            raise InstallPlanError("Два компьютера парка указывают на один адрес")
+        seen_ip.add(host)
+        targets.append(InstallTarget(computer_id=computer_id, hostname=name, host=host))
+
+    if not targets:
+        raise InstallPlanError("В парке нет компьютеров с адресом локальной сети")
+    if len(targets) > MAX_FLEET_INSTALLS:
+        raise InstallPlanError(
+            f"В парке больше {MAX_FLEET_INSTALLS} компьютеров с адресом в LAN. Отметьте нужные."
+        )
+    return targets
+
+
+def credentials_rejected(detail: str) -> bool:
+    """A bad password must stop the rest of the batch before the account locks."""
+    text = (detail or "").lower()
+    return "учётка не вошла" in text or "вход не прошёл" in text or "оборвал вход" in text
 
 
 def clean_winrm_user(value: str) -> str:

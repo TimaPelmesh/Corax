@@ -33,6 +33,58 @@ def _computer(**overrides) -> Computer:
     return Computer(**values)
 
 
+def test_ssd_wear_is_a_reading_not_a_disk_action():
+    quiet = evaluate_computer(
+        _computer(
+            raw_payload=json.dumps(
+                {
+                    "extended": {
+                        "antivirus": [{"display_name": "Microsoft Defender"}],
+                        "bitlocker": [{"mount_point": "C:", "protected": True}],
+                        "tpm": {"present": True, "enabled": True},
+                        "physical_disks": [
+                            {"friendly_name": "Samsung SSD", "health_status": "Healthy", "wear_percent": 4}
+                        ],
+                        "modules_result": {
+                            "antivirus": {"status": "ok"},
+                            "bitlocker": {"status": "ok"},
+                        },
+                    }
+                }
+            )
+        ),
+        volumes=[DiskVolume(id=1, computer_id=7, mount="C:", used_percent=45)],
+        overdue_tickets=0,
+        now=datetime.now(timezone.utc),
+    )
+    assert quiet == []
+    worn = evaluate_computer(
+        _computer(
+            raw_payload=json.dumps(
+                {
+                    "extended": {
+                        "antivirus": [{"display_name": "Microsoft Defender"}],
+                        "bitlocker": [{"mount_point": "C:", "protected": True}],
+                        "tpm": {"present": True, "enabled": True},
+                        "physical_disks": [
+                            {"friendly_name": "Samsung SSD", "health_status": "Healthy", "wear_percent": 96}
+                        ],
+                        "modules_result": {
+                            "antivirus": {"status": "ok"},
+                            "bitlocker": {"status": "ok"},
+                        },
+                    }
+                }
+            )
+        ),
+        volumes=[DiskVolume(id=1, computer_id=7, mount="C:", used_percent=45)],
+        overdue_tickets=0,
+        now=datetime.now(timezone.utc),
+    )
+    assert [item.rule for item in worn] == ["disk-wear"]
+    assert worn[0].severity == "high"
+
+
 def test_healthy_computer_has_no_findings():
     findings = evaluate_computer(
         _computer(),

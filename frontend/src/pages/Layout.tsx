@@ -35,6 +35,7 @@ export function Layout() {
   const onAudit = location.pathname === '/server-audit' || location.pathname.startsWith('/server-audit/')
   const lockPageScroll =
     location.pathname.startsWith('/knowledge-base/wikirag') ||
+    location.pathname.startsWith('/knowledge-base/map') ||
     location.pathname.startsWith('/network-map') ||
     location.pathname.startsWith('/software') ||
     location.pathname.startsWith('/computers')

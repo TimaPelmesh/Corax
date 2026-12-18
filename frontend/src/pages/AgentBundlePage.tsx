@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { Link } from 'react-router-dom'
-import { api, type AgentBundleProfile, type AgentBundleTarget } from '../api'
+import { api, type AgentBundleProfile, type AgentBundleTarget, type Computer } from '../api'
 import { useAuth } from '../AuthContext'
 import { CollectHoldPanel } from '../components/CollectHoldPanel'
 import { InstallMeter, type InstallRunStatus } from '../components/InstallMeter'
@@ -30,6 +30,17 @@ const MODULE_KEYS = [
   'usb_history',
   'docker_wsl',
 ] as const
+
+function privateIpv4(ip: string | null | undefined): boolean {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec((ip || '').trim())
+  if (!match) return false
+  const parts = match.slice(1).map(Number)
+  if (parts.some((part) => part > 255)) return false
+  const [a, b] = parts
+  if (a === 10) return true
+  if (a === 192 && b === 168) return true
+  return a === 172 && b >= 16 && b <= 31
+}
 
 /** Prod/Docker = :3000 (UI+API). Dev split uses :3001 for API — take from address bar when possible. */
 function defaultAgentPort(): string {
@@ -84,6 +95,9 @@ export function AgentBundlePage() {
   const [sshRun, setSshRun] = useState<InstallRunStatus>('idle')
   const [sshOutput, setSshOutput] = useState('')
   const [winMethod, setWinMethod] = useState<'winrm' | 'smb'>('smb')
+  const [installScope, setInstallScope] = useState<'one' | 'selected' | 'all'>('one')
+  const [pickedIds, setPickedIds] = useState<number[]>([])
+  const [fleetPcs, setFleetPcs] = useState<Computer[]>([])
   const [winHost, setWinHost] = useState('')
   const [winPort, setWinPort] = useState('5985')
   const [winUser, setWinUser] = useState('')
@@ -115,6 +129,22 @@ export function AgentBundlePage() {
   useEffect(() => {
     setInstallCommand('')
   }, [serverUrl, auditIntervalSec])
+
+  useEffect(() => {
+    if (platform !== 'windows' || installScope === 'one') return
+    let cancelled = false
+    void api
+      .computers({ limit: 500, platform: 'windows', sort: 'host', sort_dir: 'asc' })
+      .then((page) => {
+        if (!cancelled) setFleetPcs(page.items)
+      })
+      .catch(() => {
+        if (!cancelled) setFleetPcs([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [platform, installScope])
 
   useEffect(() => {
     if (authLoading || !user?.is_superuser) return
@@ -307,8 +337,18 @@ export function AgentBundlePage() {
   async function onWinrmInstall() {
     if (!requireServer()) return
     const port = Number(winPort)
-    if (!winHost.trim() || !winUser.trim() || !winPassword || !Number.isInteger(port) || port < 1 || port > 65535) {
+    const lanPcs = fleetPcs.filter((pc) => privateIpv4(pc.ip_address))
+    const scopeReady =
+      installScope === 'one'
+        ? Boolean(winHost.trim())
+        : installScope === 'selected'
+          ? pickedIds.length > 0
+          : lanPcs.length > 0
+    if (!scopeReady || !winUser.trim() || !winPassword || !Number.isInteger(port) || port < 1 || port > 65535) {
       toast.error(t('agentBundle.buildError'))
+      return
+    }
+    if (installScope === 'all' && !window.confirm(t('agentBundle.installScopeConfirm', { n: lanPcs.length }))) {
       return
     }
     setWinBusy(true)
@@ -330,7 +370,9 @@ export function AgentBundlePage() {
           task_name: 'CORAX-Agent',
         },
         method: winMethod,
-        winrm_host: winHost.trim(),
+        scope: installScope,
+        computer_ids: installScope === 'selected' ? pickedIds : undefined,
+        winrm_host: installScope === 'one' ? winHost.trim() : undefined,
         winrm_port: port,
         winrm_user: winUser.trim(),
         winrm_password: winPassword,
@@ -750,11 +792,60 @@ export function AgentBundlePage() {
                 {winMethod === 'smb' ? t('agentBundle.installMethodSmbHint') : t('agentBundle.installMethodWinrmHint')}
               </p>
             </div>
+            <div>
+              <span className="app-label">{t('agentBundle.installScope')}</span>
+              <div className={`mt-2 ${winBusy ? 'pointer-events-none opacity-60' : ''}`}>
+                <KitSegmented
+                  size="sm"
+                  value={installScope}
+                  onChange={setInstallScope}
+                  options={[
+                    { id: 'one', label: t('agentBundle.installScopeOne') },
+                    { id: 'selected', label: t('agentBundle.installScopeSelected') },
+                    { id: 'all', label: t('agentBundle.installScopeAll') },
+                  ]}
+                />
+              </div>
+              {installScope === 'all' ? (
+                <p className="mt-2 text-xs text-[var(--color-fg-muted)]">{t('agentBundle.installScopeAllHint')}</p>
+              ) : null}
+            </div>
+            {installScope === 'selected' ? (
+              <div>
+                <span className="app-label">{t('agentBundle.installScopePick')}</span>
+                <div className="mt-2 max-h-48 space-y-1 overflow-auto rounded-lg border border-[var(--color-border)] p-2">
+                  {fleetPcs.map((pc) => {
+                    const lan = privateIpv4(pc.ip_address)
+                    const on = pickedIds.includes(pc.id)
+                    return (
+                      <label key={pc.id} className="flex items-center gap-2 text-sm text-[var(--color-fg)]">
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          disabled={winBusy || !lan}
+                          onChange={() =>
+                            setPickedIds((prev) =>
+                              prev.includes(pc.id) ? prev.filter((id) => id !== pc.id) : [...prev, pc.id],
+                            )
+                          }
+                        />
+                        <span>{pc.hostname}</span>
+                        <span className="text-xs text-[var(--color-fg-muted)]">
+                          {lan ? pc.ip_address : t('agentBundle.installScopeNoLan')}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            ) : null}
             <div className="grid gap-3 sm:grid-cols-2">
+              {installScope === 'one' ? (
               <div className={winMethod === 'winrm' ? '' : 'sm:col-span-2'}>
                 <label className="app-label" htmlFor="win-host">{t('agentBundle.installWinrmHost')}</label>
                 <input id="win-host" className="app-input" value={winHost} placeholder="192.168.1.20" onChange={(event) => setWinHost(event.target.value)} autoComplete="off" disabled={winBusy} onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault() }} />
               </div>
+              ) : null}
               {winMethod === 'winrm' ? (
                 <div>
                   <label className="app-label" htmlFor="win-port">{t('agentBundle.installWinrmPort')}</label>
@@ -803,7 +894,17 @@ export function AgentBundlePage() {
                 type="button"
                 className="app-btn app-btn-primary"
                 aria-busy={winBusy}
-                disabled={winBusy || lanLoading || !serverHost.trim() || !winHost.trim() || !winPassword}
+                disabled={
+                  winBusy ||
+                  lanLoading ||
+                  !serverHost.trim() ||
+                  !winPassword ||
+                  (installScope === 'one'
+                    ? !winHost.trim()
+                    : installScope === 'selected'
+                      ? pickedIds.length === 0
+                      : !fleetPcs.some((pc) => privateIpv4(pc.ip_address)))
+                }
                 onClick={() => void onWinrmInstall()}
               >
                 {winBusy ? t('agentBundle.installWinrmBusy') : t('agentBundle.installWinrm')}

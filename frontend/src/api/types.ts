@@ -1401,6 +1401,10 @@ export type WindowsWinrmInstallResult = {
   exit_code: number
   output: string
   token?: string
+  installed?: number
+  failed?: number
+  stopped?: boolean
+  results?: { hostname: string; host: string; ok: boolean; detail: string }[]
 }
 
 export type SearchResult = {
