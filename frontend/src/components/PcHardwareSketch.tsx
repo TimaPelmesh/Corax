@@ -13,6 +13,68 @@ function tidy(value: string) {
   return value.replace(/\(r\)|\(tm\)|®|™/gi, ' ').replace(/\s+/g, ' ').trim()
 }
 
+function screenLines(value: string, width = 28): string[] {
+  const text = tidy(value)
+  if (!text) return ['—']
+  if (text.length <= width) return [text]
+  const cut = text.lastIndexOf(' ', width)
+  const at = cut > 10 ? cut : width
+  const rest = text.slice(at).trim()
+  return [text.slice(0, at).trim(), rest.length > width ? `${rest.slice(0, width - 1)}…` : rest].filter(Boolean)
+}
+
+function ScreenCaption({
+  cx,
+  cy,
+  os,
+  activation,
+  tone,
+}: {
+  cx: number
+  cy: number
+  os: string
+  activation: string | null
+  tone: ActTone
+}) {
+  const lines = screenLines(os)
+  const act =
+    tone === 'ok' ? '#6ee7b7' : tone === 'warn' ? '#fcd34d' : tone === 'bad' ? '#fecaca' : '#cbd5e1'
+  const top = cy - ((lines.length - 1) * 8 + (activation ? 10 : 0))
+  const actText = activation && activation.length > 34 ? `${activation.slice(0, 33)}…` : activation
+  return (
+    <g>
+      <text
+        x={cx}
+        y={top}
+        textAnchor="middle"
+        fill="#e8eefc"
+        fontSize="13"
+        fontWeight="600"
+        fontFamily="Onest, ui-sans-serif, sans-serif"
+      >
+        {lines.map((line, index) => (
+          <tspan key={`${index}-${line}`} x={cx} dy={index === 0 ? 0 : 16}>
+            {line}
+          </tspan>
+        ))}
+      </text>
+      {actText ? (
+        <text
+          x={cx}
+          y={top + lines.length * 16 + 2}
+          textAnchor="middle"
+          fill={act}
+          fontSize="11"
+          fontWeight="600"
+          fontFamily="Onest, ui-sans-serif, sans-serif"
+        >
+          {actText}
+        </text>
+      ) : null}
+    </g>
+  )
+}
+
 function SpecIcon({ mark }: { mark: Mark }) {
   const stroke = {
     fill: 'none',
@@ -66,7 +128,15 @@ function SpecIcon({ mark }: { mark: Mark }) {
   )
 }
 
-function DesktopArt() {
+function DesktopArt({
+  os,
+  activation,
+  tone,
+}: {
+  os: string
+  activation: string | null
+  tone: ActTone
+}) {
   return (
     <svg className="pc-sketch-art" viewBox="0 0 360 214" aria-hidden="true">
       <defs>
@@ -88,6 +158,7 @@ function DesktopArt() {
       <rect x="8" y="8" width="214" height="132" rx="14" fill="url(#pcDeskBody)" />
       <rect x="18" y="18" width="194" height="104" rx="6" fill="url(#pcDeskScreen)" />
       <path d="M28 28c28-10 70-12 110-4" fill="none" stroke="#93c5fd" strokeOpacity="0.35" strokeWidth="3" strokeLinecap="round" />
+      <ScreenCaption cx={115} cy={72} os={os} activation={activation} tone={tone} />
       <circle cx="115" cy="16" r="1.6" fill="#94a3b8" />
       <path d="M92 140h36l10 22H82z" fill="#334155" />
       <rect x="62" y="160" width="96" height="8" rx="4" fill="#475569" />
@@ -107,7 +178,15 @@ function DesktopArt() {
   )
 }
 
-function LaptopArt() {
+function LaptopArt({
+  os,
+  activation,
+  tone,
+}: {
+  os: string
+  activation: string | null
+  tone: ActTone
+}) {
   return (
     <svg className="pc-sketch-art" viewBox="0 0 360 214" aria-hidden="true">
       <defs>
@@ -125,6 +204,7 @@ function LaptopArt() {
       <rect x="46" y="10" width="268" height="128" rx="12" fill="url(#pcLapBody)" />
       <rect x="58" y="20" width="244" height="104" rx="5" fill="url(#pcLapScreen)" />
       <path d="M72 32c40-12 96-14 150-4" fill="none" stroke="#93c5fd" strokeOpacity="0.35" strokeWidth="3" strokeLinecap="round" />
+      <ScreenCaption cx={180} cy={74} os={os} activation={activation} tone={tone} />
       <circle cx="180" cy="17" r="1.6" fill="#94a3b8" />
       <path d="M22 146h316l-16 28H38z" fill="#334155" />
       <rect x="148" y="156" width="64" height="8" rx="3" fill="#64748b" />
@@ -150,17 +230,12 @@ export function PcHardwareSketch({
   return (
     <div className={`pc-sketch${laptop ? ' pc-sketch-laptop' : ''}`}>
       <div className="pc-sketch-stage">
-        {laptop ? <LaptopArt /> : <DesktopArt />}
-        <div className="pc-sketch-screen-copy">
-          <p className="pc-sketch-os" title={osLine}>
-            {os}
-          </p>
-          {activation ? (
-            <span className={`pc-sketch-act pc-sketch-act-${activationTone}`} title={activation}>
-              {activation}
-            </span>
-          ) : null}
-        </div>
+        {laptop ? (
+          <LaptopArt os={os} activation={activation} tone={activationTone} />
+        ) : (
+          <DesktopArt os={os} activation={activation} tone={activationTone} />
+        )}
+        <p className="sr-only">{os}{activation ? `. ${activation}` : ''}</p>
       </div>
       <dl className="pc-sketch-specs">
         {specs.map((spec) => {

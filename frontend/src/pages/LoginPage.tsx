@@ -68,6 +68,7 @@ export function LoginPage() {
   const [capsOn, setCapsOn] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [leaving, setLeaving] = useState(false)
+  const leavingRef = useRef(false)
   const [errorPhase, setErrorPhase] = useState<ErrorPhase>('hidden')
   const [pending, setPending] = useState(false)
 
@@ -141,15 +142,15 @@ export function LoginPage() {
       savePasswordNow(remember)
       markLoginGreeting(username)
       markLoginArrival()
-      await refresh()
       const reduce =
         typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      if (reduce) {
-        nav('/', { replace: true })
-        return
+      if (!reduce) {
+        leavingRef.current = true
+        setLeaving(true)
       }
-      setLeaving(true)
+      await refresh()
+      if (reduce) nav('/', { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : t('login.failed'))
       setPending(false)
@@ -162,7 +163,7 @@ export function LoginPage() {
     return () => window.clearTimeout(timer)
   }, [leaving, nav])
 
-  const shouldRedirect = !loading && Boolean(user) && !leaving
+  const shouldRedirect = !loading && Boolean(user) && !leaving && !leavingRef.current
   if (shouldRedirect) {
     return <Navigate to="/" replace />
   }

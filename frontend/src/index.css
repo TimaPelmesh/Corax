@@ -5298,6 +5298,68 @@ body {
   background: #f8fafc;
 }
 
+.login-page--leave {
+  pointer-events: none;
+}
+
+.login-page--leave .login-shell,
+.login-page--leave .login-error-wrap {
+  position: relative;
+  z-index: 5;
+  animation: login-depart 0.68s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.login-page--leave::after {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  background: var(--color-bg);
+  opacity: 0;
+  animation: login-veil 0.68s ease forwards;
+  pointer-events: none;
+}
+
+@keyframes login-depart {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -22px, 0);
+  }
+}
+
+@keyframes login-veil {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.app-arrive {
+  animation: app-arrive 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-arrive .dashboard-enter,
+.app-arrive .dashboard-stagger > * {
+  animation-duration: 0.64s;
+}
+
+@keyframes app-arrive {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* Authentication surface — same radii and colors as the rest of the panel */
 .login-page {
   position: relative;
@@ -6169,6 +6231,10 @@ thead .app-table-sticky-col,
   .login-logo-mark,
   .login-bird-orbit,
   .login-page,
+  .login-page--leave .login-shell,
+  .login-page--leave .login-error-wrap,
+  .login-page--leave::after,
+  .app-arrive,
   .help-card,
   .risk-card-enter,
   .app-fade-swap,
