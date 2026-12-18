@@ -1608,7 +1608,7 @@ async def wiki_map(
     db: AsyncSession = Depends(get_db),
 ):
     """Outline the library the way the assistant searches it. No file bodies."""
-    from app.wikirag_map import build_wiki_map
+    from app.wikirag_map import build_wiki_map, link_targets
 
     r = await db.execute(
         select(
@@ -1627,8 +1627,20 @@ async def wiki_map(
         }
         for row in r.all()
     ]
+    chunks = await db.execute(select(WikiRagChunk.document_id, WikiRagChunk.content))
+    mentions: dict[int, list[str]] = {}
+    for doc_id, content in chunks.all():
+        targets = link_targets(content or "")
+        if not targets:
+            continue
+        bucket = mentions.setdefault(int(doc_id), [])
+        for target in targets:
+            if target not in bucket:
+                bucket.append(target)
     names = [str(item["original_filename"]) for item in documents if item["original_filename"]]
-    return WikiRagMapOut.model_validate(build_wiki_map(documents, _collect_folder_paths(names)))
+    return WikiRagMapOut.model_validate(
+        build_wiki_map(documents, _collect_folder_paths(names), mentions)
+    )
 
 
 @router.get("/folders", response_model=WikiRagFoldersListOut)

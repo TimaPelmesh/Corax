@@ -1,436 +1,482 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import {
-  api,
-  type ComputerMapItem,
-  type NetworkDevice,
-  type NetworkPrinter,
-  type SoftwareCatalogRow,
-  type WikiRagMapNode,
-} from '../api'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { api, type WikiRagMapLink, type WikiRagMapNode } from '../api'
 import { PageHeader } from '../components/PageHeader'
 import { StatusPill, type StatusPillTone } from '../components/ui/StatusPill'
 import { useT } from '../i18n/LocaleContext'
 import {
-  BOARD_LANES,
-  computerCards,
-  filterCards,
-  knowledgeCards,
-  layoutGraph,
-  networkCards,
-  printerCards,
-  softwareCards,
-  type BoardCard,
-  type BoardLane,
-  type BoardStatus,
-} from './knowledge-map/boardModel'
+  graphDocuments,
+  graphLinks,
+  linkedIds,
+  settleGraph,
+  type GraphDoc,
+  type GraphPoint,
+} from './knowledge-map/knowledgeGraph'
 
-const PC_LIMIT = 240
-const SOFTWARE_LIMIT = 60
-const PRINTER_LIMIT = 160
-const NETWORK_LIMIT = 80
+const GROUP_COLORS = [
+  'var(--color-primary)',
+  'var(--color-info-fg)',
+  'var(--color-success-fg)',
+  'var(--color-warning-fg)',
+]
 
-type LaneFilter = 'all' | BoardLane
+type Camera = { x: number; y: number; k: number }
 
-type LaneState = {
-  cards: BoardCard[]
-  error: boolean
-  capped: boolean
-  total?: number
+type Drag =
+  | { kind: 'pan'; px: number; py: number; cx: number; cy: number }
+  | { kind: 'node'; id: string; px: number; py: number; ox: number; oy: number }
+
+function fitCamera(points: GraphPoint[], width: number, height: number): Camera {
+  if (points.length === 0 || width < 1 || height < 1) return { x: 0, y: 0, k: 1 }
+  const minX = Math.min(...points.map((point) => point.x))
+  const maxX = Math.max(...points.map((point) => point.x))
+  const minY = Math.min(...points.map((point) => point.y))
+  const maxY = Math.max(...points.map((point) => point.y))
+  const spanX = Math.max(48, maxX - minX)
+  const spanY = Math.max(48, maxY - minY)
+  const k = Math.min(1.7, Math.max(0.35, Math.min((width - 80) / spanX, (height - 80) / spanY)))
+  return {
+    k,
+    x: width / 2 - ((minX + maxX) / 2) * k,
+    y: height / 2 - ((minY + maxY) / 2) * k,
+  }
 }
 
-const EMPTY_LANE: LaneState = { cards: [], error: false, capped: false }
-
-function statusLabel(status: BoardStatus, t: ReturnType<typeof useT>, detail: string) {
-  if (status === 'online') return t('knowledgeMap.statusOnline')
-  if (status === 'offline') return t('knowledgeMap.statusOffline')
-  if (status === 'catalog') return t('knowledgeMap.installs', { n: detail || '0' })
-  if (status === 'up') return t('knowledgeMap.statusUp')
-  if (status === 'warn') return t('knowledgeMap.statusWarn')
-  if (status === 'down') return t('knowledgeMap.statusDown')
-  if (status === 'indexed') return t('knowledgeMap.statusIndexed')
-  if (status === 'pending') return t('knowledgeMap.statusPending')
-  if (status === 'indexError') return t('knowledgeMap.statusIndexError')
-  if (status === 'folder') return t('knowledgeMap.statusFolder')
-  return t('knowledgeMap.statusUnknown')
+function statusOf(status: string | null, t: ReturnType<typeof useT>) {
+  if (status === 'ready') return { tone: 'success' as StatusPillTone, label: t('knowledgeMap.statusIndexed') }
+  if (status === 'error') return { tone: 'error' as StatusPillTone, label: t('knowledgeMap.statusIndexError') }
+  if (status === 'pending' || status === 'indexing') {
+    return { tone: 'warning' as StatusPillTone, label: t('knowledgeMap.statusPending') }
+  }
+  return { tone: 'neutral' as StatusPillTone, label: t('knowledgeMap.statusUnknown') }
 }
 
-function laneLabel(lane: BoardLane, t: ReturnType<typeof useT>) {
-  if (lane === 'computers') return t('knowledgeMap.laneComputers')
-  if (lane === 'software') return t('knowledgeMap.laneSoftware')
-  if (lane === 'printers') return t('knowledgeMap.lanePrinters')
-  if (lane === 'network') return t('knowledgeMap.laneNetwork')
-  return t('knowledgeMap.laneKnowledge')
-}
-
-function askFor(card: BoardCard, t: ReturnType<typeof useT>) {
-  const name = card.title
-  if (card.lane === 'computers') return t('knowledgeMap.askPc', { name })
-  if (card.lane === 'software') return t('knowledgeMap.askSoftware', { name })
-  if (card.lane === 'printers') return t('knowledgeMap.askPrinter', { name })
-  if (card.lane === 'network') return t('knowledgeMap.askNetwork', { name })
-  if (card.status === 'folder') return t('knowledgeMap.askFolder', { name })
-  return t('knowledgeMap.askDoc', { name })
-}
-
-function agentOutline(card: BoardCard, t: ReturnType<typeof useT>) {
-  return [laneLabel(card.lane, t), card.title, card.detail, statusLabel(card.status, t, card.detail)]
-    .filter(Boolean)
-    .join(' | ')
-}
-
-export function KnowledgeMapPage({ embedded = false }: { embedded?: boolean }) {
+export function KnowledgeMapPage({
+  embedded = false,
+  libraryOpen = false,
+  onOpenLibrary,
+}: {
+  embedded?: boolean
+  libraryOpen?: boolean
+  onOpenLibrary?: () => void
+}) {
   const t = useT()
-  const [query, setQuery] = useState('')
-  const [lane, setLane] = useState<LaneFilter>('all')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [nodes, setNodes] = useState<WikiRagMapNode[]>([])
+  const [rawLinks, setRawLinks] = useState<WikiRagMapLink[]>([])
+  const [truncated, setTruncated] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
-  const [lanes, setLanes] = useState<Record<BoardLane, LaneState>>({
-    computers: EMPTY_LANE,
-    software: EMPTY_LANE,
-    printers: EMPTY_LANE,
-    network: EMPTY_LANE,
-    knowledge: EMPTY_LANE,
-  })
-  const [wikiNodes, setWikiNodes] = useState<WikiRagMapNode[]>([])
-  const [wikiTruncated, setWikiTruncated] = useState(false)
-  const [wikiFailed, setWikiFailed] = useState(false)
-  const [wikiFocus, setWikiFocus] = useState('root')
-  const [selected, setSelected] = useState<BoardCard | null>(null)
+  const [query, setQuery] = useState('')
+  const [folder, setFolder] = useState<string | null>(null)
+  const [showOrphans, setShowOrphans] = useState(true)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [hoverId, setHoverId] = useState<string | null>(null)
+  const [size, setSize] = useState({ w: 0, h: 0 })
+  const [points, setPoints] = useState<GraphPoint[]>([])
+  const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, k: 1 })
+  const frameRef = useRef<HTMLDivElement>(null)
+  const svgRef = useRef<SVGSVGElement>(null)
+  const dragRef = useRef<Drag | null>(null)
+  const libraryWasOpen = useRef(false)
 
-  useEffect(() => {
-    let dead = false
+  const load = useCallback(() => {
     setLoading(true)
-    void Promise.allSettled([
-      api.computers({ view: 'map', limit: PC_LIMIT, sort: 'host', sort_dir: 'asc' }),
-      api.softwareCatalog(undefined, SOFTWARE_LIMIT),
-      api.printers({ view: 'map', limit: PRINTER_LIMIT }),
-      api.networkDevices({ limit: NETWORK_LIMIT, sync: false }),
-      api.wikiRagMap(),
-    ]).then((results) => {
-      if (dead) return
-      const [pcs, software, printers, network, wiki] = results
-      const next: Record<BoardLane, LaneState> = {
-        computers: EMPTY_LANE,
-        software: EMPTY_LANE,
-        printers: EMPTY_LANE,
-        network: EMPTY_LANE,
-        knowledge: EMPTY_LANE,
-      }
-      if (pcs.status === 'fulfilled') {
-        const items = pcs.value.items as ComputerMapItem[]
-        next.computers = {
-          cards: computerCards(items),
-          error: false,
-          capped: items.length < pcs.value.total,
-          total: pcs.value.total,
-        }
-      } else {
-        next.computers = { ...EMPTY_LANE, error: true }
-      }
-      if (software.status === 'fulfilled') {
-        const rows = software.value as SoftwareCatalogRow[]
-        next.software = {
-          cards: softwareCards(rows),
-          error: false,
-          capped: rows.length >= SOFTWARE_LIMIT,
-        }
-      } else {
-        next.software = { ...EMPTY_LANE, error: true }
-      }
-      if (printers.status === 'fulfilled') {
-        const rows = printers.value as NetworkPrinter[]
-        next.printers = {
-          cards: printerCards(rows),
-          error: false,
-          capped: rows.length >= PRINTER_LIMIT,
-        }
-      } else {
-        next.printers = { ...EMPTY_LANE, error: true }
-      }
-      if (network.status === 'fulfilled') {
-        const rows = network.value as NetworkDevice[]
-        next.network = {
-          cards: networkCards(rows),
-          error: false,
-          capped: rows.length >= NETWORK_LIMIT,
-        }
-      } else {
-        next.network = { ...EMPTY_LANE, error: true }
-      }
-      if (wiki.status === 'fulfilled') {
-        setWikiNodes(wiki.value.nodes)
-        setWikiTruncated(wiki.value.truncated)
-        setWikiFailed(false)
-      } else {
-        setWikiNodes([])
-        setWikiTruncated(false)
-        setWikiFailed(true)
-      }
-      setLanes(next)
-      setLoading(false)
-    })
-    return () => {
-      dead = true
-    }
-  }, [reloadKey])
-
-  const knowledge = useMemo(
-    () => ({
-      cards: knowledgeCards(wikiNodes, wikiFocus, query),
-      error: wikiFailed,
-      capped: wikiTruncated,
-    }),
-    [query, wikiFailed, wikiFocus, wikiNodes, wikiTruncated],
-  )
-
-  const board = useMemo(() => {
-    const merged = BOARD_LANES.flatMap((key) => (key === 'knowledge' ? knowledge.cards : lanes[key].cards))
-    const matched = filterCards(merged, query)
-    return lane === 'all' ? matched : matched.filter((card) => card.lane === lane)
-  }, [knowledge.cards, lane, lanes, query])
-
-  const wikiParent = wikiNodes.find((node) => node.id === wikiFocus)?.parent || null
-
-  const openCard = useCallback((card: BoardCard) => {
-    setSelected(card)
-    if (card.drillId) {
-      setWikiFocus(card.drillId)
-      setQuery('')
-    }
+    setFailed(false)
+    void api
+      .wikiRagMap()
+      .then((map) => {
+        setNodes(map.nodes)
+        setRawLinks(map.links ?? [])
+        setTruncated(Boolean(map.truncated))
+      })
+      .catch(() => setFailed(true))
+      .finally(() => setLoading(false))
   }, [])
 
+  useEffect(() => {
+    load()
+  }, [load, reloadKey])
+
+  useEffect(() => {
+    if (libraryWasOpen.current && !libraryOpen) setReloadKey((value) => value + 1)
+    libraryWasOpen.current = libraryOpen
+  }, [libraryOpen])
+
+  useEffect(() => {
+    const el = frameRef.current
+    if (!el) return
+    const apply = () => setSize({ w: el.clientWidth, h: el.clientHeight })
+    apply()
+    const observer = new ResizeObserver(apply)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const docs = useMemo(() => graphDocuments(nodes), [nodes])
+  const links = useMemo(() => graphLinks(rawLinks, docs), [docs, rawLinks])
+  const groups = useMemo(() => [...new Set(docs.map((doc) => doc.group))].sort(), [docs])
+
+  const visible = useMemo(() => {
+    let rows = folder === null ? docs : docs.filter((doc) => doc.group === folder)
+    const ids = new Set(rows.map((doc) => doc.id))
+    let edges = links.filter((link) => ids.has(link.source) && ids.has(link.target))
+    if (!showOrphans) {
+      const tied = new Set<string>()
+      for (const edge of edges) {
+        tied.add(edge.source)
+        tied.add(edge.target)
+      }
+      rows = rows.filter((doc) => tied.has(doc.id))
+      const keep = new Set(rows.map((doc) => doc.id))
+      edges = edges.filter((edge) => keep.has(edge.source) && keep.has(edge.target))
+    }
+    return { rows, edges }
+  }, [docs, folder, links, showOrphans])
+
+  const laidOut = useMemo(() => settleGraph(visible.rows, visible.edges, 1200, 800), [visible.edges, visible.rows])
+  const fittedLayout = useRef<GraphPoint[] | null>(null)
+
+  useEffect(() => {
+    setPoints(laidOut)
+    fittedLayout.current = null
+  }, [laidOut])
+
+  useEffect(() => {
+    if (size.w < 1 || size.h < 1 || fittedLayout.current === laidOut) return
+    setCamera(fitCamera(laidOut, size.w, size.h))
+    fittedLayout.current = laidOut
+  }, [laidOut, size.h, size.w])
+
+  const byId = useMemo(() => new Map(docs.map((doc) => [doc.id, doc])), [docs])
+  const pointById = useMemo(() => new Map(points.map((point) => [point.id, point])), [points])
+  const selected = selectedId ? byId.get(selectedId) ?? null : null
+  const needle = query.trim().toLowerCase()
+  const matches = useMemo(() => {
+    if (!needle) return null
+    return new Set(
+      visible.rows
+        .filter((doc) => `${doc.label} ${doc.path}`.toLowerCase().includes(needle))
+        .map((doc) => doc.id),
+    )
+  }, [needle, visible.rows])
+  const focusId = hoverId || selectedId
+  const highlight = focusId ? linkedIds(focusId, links) : matches
+
+  useEffect(() => {
+    const svg = svgRef.current
+    if (!svg) return
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault()
+      const rect = svg.getBoundingClientRect()
+      const mx = event.clientX - rect.left
+      const my = event.clientY - rect.top
+      setCamera((cam) => {
+        const next = Math.min(3.2, Math.max(0.28, cam.k * (event.deltaY < 0 ? 1.1 : 0.9)))
+        const wx = (mx - cam.x) / cam.k
+        const wy = (my - cam.y) / cam.k
+        return { k: next, x: mx - wx * next, y: my - wy * next }
+      })
+    }
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    return () => svg.removeEventListener('wheel', onWheel)
+  }, [])
+
+  function colorFor(group: string) {
+    const index = Math.max(0, groups.indexOf(group))
+    return GROUP_COLORS[index % GROUP_COLORS.length]
+  }
+
+  function groupLabel(group: string) {
+    return group || t('knowledgeMap.root')
+  }
+
+  function openDocument(doc: GraphDoc) {
+    const next = new URLSearchParams(searchParams)
+    next.set('pane', 'map')
+    next.set('doc', String(doc.documentId))
+    setSearchParams(next)
+  }
+
+  function zoomBy(factor: number) {
+    setCamera((cam) => {
+      const next = Math.min(3.2, Math.max(0.28, cam.k * factor))
+      const mx = size.w / 2
+      const my = size.h / 2
+      const wx = (mx - cam.x) / cam.k
+      const wy = (my - cam.y) / cam.k
+      return { k: next, x: mx - wx * next, y: my - wy * next }
+    })
+  }
+
+  const outgoing = selected ? links.filter((link) => link.source === selected.id) : []
+  const incoming = selected ? links.filter((link) => link.target === selected.id) : []
+
   const inspector = selected ? (
-    <div className="flex min-h-0 flex-col gap-3">
-      <div className="min-w-0">
-        <p className="text-[11px] font-semibold text-[var(--color-fg-subtle)]">{laneLabel(selected.lane, t)}</p>
-        <p className="mt-1 break-words text-sm font-semibold text-[var(--color-fg)]">{selected.title}</p>
-        {selected.detail ? (
-          <p className="mt-1 break-words text-xs text-[var(--color-fg-muted)]">{selected.detail}</p>
-        ) : null}
+    <div className="space-y-3">
+      <div>
+        <h2 className="truncate text-sm font-semibold text-[var(--color-fg)]">{selected.label}</h2>
+        <p className="mt-1 break-all text-xs text-[var(--color-fg-muted)]">
+          <span className="text-[var(--color-fg-subtle)]">{t('knowledgeMap.pathLabel')}: </span>
+          {selected.path || selected.label}
+        </p>
         <div className="mt-2">
-          <StatusPill tone={selected.tone as StatusPillTone}>
-            {statusLabel(selected.status, t, selected.detail)}
-          </StatusPill>
+          <StatusPill tone={statusOf(selected.status, t).tone}>{statusOf(selected.status, t).label}</StatusPill>
         </div>
       </div>
       <div>
-        <p className="text-[11px] font-semibold text-[var(--color-fg-subtle)]">{t('knowledgeMap.agentLabel')}</p>
-        <p className="mt-1 break-words font-mono text-[11px] leading-relaxed text-[var(--color-fg)]">
-          {agentOutline(selected, t)}
-        </p>
-        <p className="mt-2 text-[11px] leading-relaxed text-[var(--color-fg-muted)]">{t('knowledgeMap.agentHint')}</p>
+        <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-fg-subtle)]">
+          {t('knowledgeMap.linksOut')}
+        </h3>
+        {outgoing.length === 0 ? (
+          <p className="mt-1 text-xs text-[var(--color-fg-muted)]">
+            {selected.status === 'ready' ? t('knowledgeMap.noLinks') : t('knowledgeMap.linksAfterIndex')}
+          </p>
+        ) : (
+          <ul className="mt-1 space-y-1">
+            {outgoing.map((link) => {
+              const doc = byId.get(link.target)
+              if (!doc) return null
+              return (
+                <li key={`${link.source}-${link.target}`}>
+                  <button type="button" className="truncate text-xs font-medium text-[var(--color-primary)]" onClick={() => setSelectedId(doc.id)}>
+                    {doc.label}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+      <div>
+        <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-fg-subtle)]">
+          {t('knowledgeMap.linksIn')}
+        </h3>
+        {incoming.length === 0 ? (
+          <p className="mt-1 text-xs text-[var(--color-fg-muted)]">{t('knowledgeMap.noLinks')}</p>
+        ) : (
+          <ul className="mt-1 space-y-1">
+            {incoming.map((link) => {
+              const doc = byId.get(link.source)
+              if (!doc) return null
+              return (
+                <li key={`${link.source}-${link.target}-in`}>
+                  <button type="button" className="truncate text-xs font-medium text-[var(--color-primary)]" onClick={() => setSelectedId(doc.id)}>
+                    {doc.label}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
-        {selected.href ? (
-          <Link to={selected.href} className="app-btn app-btn-secondary">
-            {t('knowledgeMap.openRecord')}
-          </Link>
-        ) : null}
+        <button type="button" className="app-btn app-btn-primary !min-h-8 !px-2.5 !py-1 text-xs" onClick={() => openDocument(selected)}>
+          {t('knowledgeMap.openDoc')}
+        </button>
         <Link
-          to={`/knowledge-base/wikirag?ask=${encodeURIComponent(askFor(selected, t))}`}
-          className="app-btn app-btn-primary"
+          className="app-btn app-btn-secondary !min-h-8 !px-2.5 !py-1 text-xs"
+          to={`/knowledge-base/wikirag?ask=${encodeURIComponent(t('knowledgeMap.askDoc', { name: selected.label }))}`}
         >
           {t('knowledgeMap.ask')}
         </Link>
       </div>
     </div>
   ) : (
-    <p className="text-sm leading-relaxed text-[var(--color-fg-muted)]">{t('knowledgeMap.agentEmpty')}</p>
+    <p className="text-xs leading-relaxed text-[var(--color-fg-muted)]">{t('knowledgeMap.pickDoc')}</p>
   )
-
-  const graph = useMemo(() => layoutGraph(board, lane), [board, lane])
-  const pointById = useMemo(() => new Map(graph.points.map((point) => [point.id, point])), [graph.points])
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       {embedded ? <h1 className="sr-only">{t('knowledgeMap.title')}</h1> : <PageHeader title={t('knowledgeMap.title')} />}
-      <section
-        className={embedded ? 'flex min-h-0 flex-1 flex-col' : 'kit-shell flex min-h-0 flex-1 flex-col'}
-        aria-label={t('knowledgeMap.title')}
-      >
-        <header className="kit-shell__header flex-wrap">
-          <div
-            className="grid grid-cols-3 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] sm:flex"
-            role="group"
-            aria-label={t('knowledgeMap.title')}
-          >
-            {(['all', ...BOARD_LANES] as LaneFilter[]).map((key) => {
-              const on = lane === key
-              const label = key === 'all' ? t('knowledgeMap.all') : laneLabel(key, t)
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className={`inline-flex min-h-0 items-center justify-center px-2 py-1 text-[11px] font-medium transition ${
-                    on
-                      ? 'bg-[var(--color-primary-muted)] text-[var(--color-fg)]'
-                      : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-fg)]'
-                  }`}
-                  aria-pressed={on}
-                  onClick={() => setLane(key)}
-                >
-                  {label}
-                </button>
-              )
-            })}
-          </div>
+      <section className="flex min-h-0 flex-1 flex-col" aria-label={t('knowledgeMap.title')}>
+        <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)] px-3 py-1.5">
           <input
-            className="app-input min-w-[12rem] flex-1"
+            className="app-input min-w-[10rem] flex-1 !min-h-8 text-xs"
             value={query}
             placeholder={t('knowledgeMap.searchPh')}
             aria-label={t('knowledgeMap.searchAria')}
             onChange={(event) => setQuery(event.target.value)}
           />
-          <button
-            type="button"
-            className="app-btn app-btn-secondary"
-            onClick={() => setReloadKey((value) => value + 1)}
+          <select
+            className="app-input w-auto !min-h-8 max-w-[12rem] text-xs"
+            value={folder === null ? '__all' : folder === '' ? '__root' : folder}
+            aria-label={t('knowledgeMap.folderAll')}
+            onChange={(event) => {
+              const value = event.target.value
+              setFolder(value === '__all' ? null : value === '__root' ? '' : value)
+            }}
           >
+            <option value="__all">{t('knowledgeMap.folderAll')}</option>
+            {groups.map((group) => (
+              <option key={group || '__root'} value={group || '__root'}>
+                {groupLabel(group)}
+              </option>
+            ))}
+          </select>
+          <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-fg-muted)]">
+            <input
+              type="checkbox"
+              checked={showOrphans}
+              onChange={(event) => setShowOrphans(event.target.checked)}
+            />
+            {t('knowledgeMap.orphans')}
+          </label>
+          <span className="text-[11px] tabular-nums text-[var(--color-fg-subtle)]">
+            {t('knowledgeMap.docsCount', { n: visible.rows.length })} · {t('knowledgeMap.linksCount', { n: visible.edges.length })}
+          </span>
+          <button type="button" className="app-btn app-btn-secondary !min-h-8 !px-2 !py-1 text-[11px]" onClick={() => zoomBy(1 / 1.15)}>
+            {t('knowledgeMap.zoomOut')}
+          </button>
+          <button type="button" className="app-btn app-btn-secondary !min-h-8 !px-2 !py-1 text-[11px]" onClick={() => zoomBy(1.15)}>
+            {t('knowledgeMap.zoomIn')}
+          </button>
+          <button type="button" className="app-btn app-btn-secondary !min-h-8 !px-2 !py-1 text-[11px]" onClick={() => setCamera(fitCamera(points, size.w, size.h))}>
+            {t('knowledgeMap.fit')}
+          </button>
+          <button type="button" className="app-btn app-btn-secondary !min-h-8 !px-2 !py-1 text-[11px]" onClick={() => setReloadKey((value) => value + 1)}>
             {t('knowledgeMap.refresh')}
           </button>
+          {onOpenLibrary ? (
+            <button type="button" className="app-btn app-btn-primary !min-h-8 !px-2.5 !py-1 text-[11px]" onClick={onOpenLibrary}>
+              {t('knowledgeMap.addDocs')}
+            </button>
+          ) : null}
         </header>
-        <p className="shrink-0 border-b border-[var(--color-border)] px-3.5 py-2 text-xs leading-relaxed text-[var(--color-fg-muted)]">
+        <p className="shrink-0 border-b border-[var(--color-border)] px-3 py-1.5 text-[11px] leading-snug text-[var(--color-fg-muted)]">
           {t('knowledgeMap.hint')}
+          {truncated ? ` ${t('knowledgeMap.truncatedWiki')}` : ''}
         </p>
-        {selected ? (
-          <div className="shrink-0 border-b border-[var(--color-border)] px-3.5 py-3 lg:hidden">{inspector}</div>
-        ) : null}
         <div className="flex min-h-0 flex-1">
-          <div className="relative min-w-0 flex-1">
+          <div ref={frameRef} className="relative min-w-0 flex-1 bg-[var(--color-bg)]">
             {loading ? (
-              <p className="absolute left-3 top-3 text-xs text-[var(--color-fg-muted)]">{t('common.loading')}</p>
+              <p className="absolute left-3 top-3 z-10 text-xs text-[var(--color-fg-muted)]">{t('common.loading')}</p>
             ) : null}
-            {wikiFocus !== 'root' ? (
-              <button
-                type="button"
-                className="absolute left-3 top-3 z-10 text-[11px] font-semibold text-[var(--color-primary)]"
-                onClick={() => setWikiFocus(wikiParent || 'root')}
-              >
-                {t('knowledgeMap.up')}
-              </button>
+            {failed ? (
+              <p className="absolute left-3 top-3 z-10 text-xs text-[var(--color-error-fg)]">{t('knowledgeMap.loadError')}</p>
             ) : null}
-            <svg viewBox="0 0 1000 640" className="h-full w-full" role="img" aria-label={t('knowledgeMap.title')}>
-              {graph.edges.map(([from, to]) => {
-                const a = pointById.get(from)
-                const b = pointById.get(to)
-                if (!a || !b) return null
-                return (
-                  <line
-                    key={`${from}-${to}`}
-                    x1={a.x}
-                    y1={a.y}
-                    x2={b.x}
-                    y2={b.y}
-                    stroke="var(--color-border)"
-                    strokeWidth={from === 'core' ? 1.6 : 1}
-                  />
-                )
-              })}
-              {graph.points.map((point) => {
-                const card = point.cardId ? board.find((item) => item.id === point.cardId) : null
-                const on = Boolean(card && selected?.id === card.id)
-                const laneOn = point.role === 'lane' && point.lane != null && lane === point.lane
-                const label =
-                  point.role === 'lane' && point.lane
-                    ? laneLabel(point.lane, t)
-                    : point.role === 'core'
-                      ? 'CORAX'
-                      : point.label
-                const short = label.length > 22 ? `${label.slice(0, 21)}…` : label
-                const toneFill =
-                  card?.tone === 'success'
-                    ? 'var(--color-success-fg)'
-                    : card?.tone === 'warning'
-                      ? 'var(--color-warning-fg)'
-                      : card?.tone === 'error'
-                        ? 'var(--color-error-fg)'
-                        : card?.tone === 'info'
-                          ? 'var(--color-info-fg)'
-                          : 'var(--color-fg-subtle)'
-                const fill =
-                  point.role === 'core' || laneOn || on
-                    ? 'var(--color-primary)'
-                    : point.role === 'lane'
-                      ? 'var(--color-primary-muted)'
-                      : 'var(--color-surface)'
-                const stroke =
-                  point.role === 'card' ? toneFill : on || point.role === 'lane' || point.role === 'core' ? 'var(--color-primary)' : 'var(--color-border)'
-                const interactive = point.role === 'card' || point.role === 'lane'
-                const activate = () => {
-                  if (card) openCard(card)
-                  else if (point.lane) setLane(lane === point.lane ? 'all' : point.lane)
+            {!loading && !failed && docs.length === 0 ? (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-6 text-center">
+                <p className="max-w-sm text-sm text-[var(--color-fg-muted)]">{t('knowledgeMap.emptyLibrary')}</p>
+                {onOpenLibrary ? (
+                  <button type="button" className="app-btn app-btn-primary" onClick={onOpenLibrary}>
+                    {t('knowledgeMap.addDocs')}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {!loading && docs.length > 0 && needle && matches && matches.size === 0 ? (
+              <p className="absolute left-3 top-3 z-10 text-xs text-[var(--color-fg-muted)]">{t('knowledgeMap.filteredEmpty')}</p>
+            ) : null}
+            <svg
+              ref={svgRef}
+              className="h-full w-full touch-none"
+              role="img"
+              aria-label={t('knowledgeMap.title')}
+              onPointerDown={(event) => {
+                const node = (event.target as Element).closest('[data-node]')
+                const id = node?.getAttribute('data-node')
+                if (id) {
+                  const point = pointById.get(id)
+                  if (!point) return
+                  dragRef.current = { kind: 'node', id, px: event.clientX, py: event.clientY, ox: point.x, oy: point.y }
+                  setSelectedId(id)
+                } else {
+                  dragRef.current = { kind: 'pan', px: event.clientX, py: event.clientY, cx: camera.x, cy: camera.y }
+                  setHoverId(null)
                 }
-                return (
-                  <g
-                    key={point.id}
-                    role={interactive ? 'button' : undefined}
-                    tabIndex={interactive ? 0 : undefined}
-                    style={{ cursor: interactive ? 'pointer' : undefined }}
-                    onClick={interactive ? activate : undefined}
-                    onKeyDown={
-                      interactive
-                        ? (event) => {
-                            if (event.key !== 'Enter' && event.key !== ' ') return
-                            event.preventDefault()
-                            activate()
-                          }
-                        : undefined
-                    }
-                  >
-                    <circle
-                      cx={point.x}
-                      cy={point.y}
-                      r={on ? point.r + 3 : point.r}
-                      fill={fill}
-                      stroke={stroke}
-                      strokeWidth={point.role === 'card' ? 2.4 : 1.4}
+                event.currentTarget.setPointerCapture(event.pointerId)
+              }}
+              onPointerMove={(event) => {
+                const drag = dragRef.current
+                if (!drag) return
+                if (drag.kind === 'pan') {
+                  setCamera((cam) => ({
+                    ...cam,
+                    x: drag.cx + event.clientX - drag.px,
+                    y: drag.cy + event.clientY - drag.py,
+                  }))
+                  return
+                }
+                const dx = (event.clientX - drag.px) / camera.k
+                const dy = (event.clientY - drag.py) / camera.k
+                setPoints((prev) => prev.map((point) => (point.id === drag.id ? { ...point, x: drag.ox + dx, y: drag.oy + dy } : point)))
+              }}
+              onPointerUp={() => {
+                dragRef.current = null
+              }}
+              onDoubleClick={(event) => {
+                const id = (event.target as Element).closest('[data-node]')?.getAttribute('data-node')
+                const doc = id ? byId.get(id) : null
+                if (doc) openDocument(doc)
+              }}
+            >
+              <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.k})`}>
+                {visible.edges.map((edge) => {
+                  const a = pointById.get(edge.source)
+                  const b = pointById.get(edge.target)
+                  if (!a || !b) return null
+                  const hot = highlight ? highlight.has(edge.source) && highlight.has(edge.target) : false
+                  return (
+                    <line
+                      key={`${edge.source}-${edge.target}`}
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                      stroke={hot ? 'var(--color-primary)' : 'var(--color-border)'}
+                      strokeWidth={hot ? 1.6 : 1}
+                      opacity={highlight && !hot ? 0.2 : 0.9}
                     />
-                    {point.role === 'core' ? (
-                      <text
-                        x={point.x}
-                        y={point.y + 4}
-                        textAnchor="middle"
-                        fill="var(--color-on-primary)"
-                        fontSize={11}
-                        fontWeight={700}
-                      >
-                        CORAX
-                      </text>
-                    ) : null}
-                    {point.role === 'lane' ? (
-                      <text
-                        x={point.x}
-                        y={point.y + point.r + 16}
-                        textAnchor="middle"
-                        fill={laneOn ? 'var(--color-primary)' : 'var(--color-fg)'}
-                        fontSize={12}
-                        fontWeight={600}
-                      >
-                        {short}
-                      </text>
-                    ) : null}
-                    {point.role === 'card' ? (
-                      <text
-                        x={point.x}
-                        y={point.y - point.r - 6}
-                        textAnchor="middle"
-                        fill="var(--color-fg-muted)"
-                        fontSize={10}
-                      >
-                        {short}
-                      </text>
-                    ) : null}
-                    {card ? <title>{card.title}</title> : null}
-                  </g>
-                )
-              })}
+                  )
+                })}
+                {points.map((point) => {
+                  const doc = byId.get(point.id)
+                  if (!doc) return null
+                  const on = selectedId === point.id
+                  const hot = !highlight || highlight.has(point.id)
+                  const showLabel = points.length <= 36 || camera.k >= 1.15 || on || hoverId === point.id || (matches?.has(point.id) ?? false)
+                  return (
+                    <g
+                      key={point.id}
+                      data-node={point.id}
+                      opacity={hot ? 1 : 0.16}
+                      style={{ cursor: 'pointer' }}
+                      onPointerEnter={() => setHoverId(point.id)}
+                      onPointerLeave={() => setHoverId((current) => (current === point.id ? null : current))}
+                    >
+                      <circle
+                        cx={point.x}
+                        cy={point.y}
+                        r={on ? point.r + 2 : point.r}
+                        fill={colorFor(doc.group)}
+                        stroke={on ? 'var(--color-fg)' : 'var(--color-surface)'}
+                        strokeWidth={on ? 1.6 : 1}
+                      />
+                      {showLabel ? (
+                        <text
+                          x={point.x + point.r + 4}
+                          y={point.y + 3}
+                          fill="var(--color-fg)"
+                          fontSize={11}
+                          style={{ pointerEvents: 'none' }}
+                        >
+                          {doc.label.length > 28 ? `${doc.label.slice(0, 27)}…` : doc.label}
+                        </text>
+                      ) : null}
+                      <title>{doc.path || doc.label}</title>
+                    </g>
+                  )
+                })}
+              </g>
             </svg>
           </div>
-          <aside className="hidden w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--color-border)] px-4 py-3 lg:block">
+          <aside className="hidden w-[18rem] shrink-0 overflow-y-auto border-l border-[var(--color-border)] px-3 py-3 md:block">
             {inspector}
           </aside>
         </div>
+        {selected ? <div className="shrink-0 border-t border-[var(--color-border)] px-3 py-3 md:hidden">{inspector}</div> : null}
       </section>
     </div>
   )

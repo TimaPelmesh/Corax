@@ -1693,9 +1693,15 @@ export type WikiRagMapNode = {
   error: number
 }
 
+export type WikiRagMapLink = {
+  source: string
+  target: string
+}
+
 export type WikiRagMap = {
   truncated: boolean
   nodes: WikiRagMapNode[]
+  links?: WikiRagMapLink[]
 }
 
 export type WikiRagDocumentRow = {

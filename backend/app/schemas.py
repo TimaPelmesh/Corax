@@ -1190,9 +1190,15 @@ class WikiRagMapNode(BaseModel):
     error: int = 0
 
 
+class WikiRagMapLink(BaseModel):
+    source: str
+    target: str
+
+
 class WikiRagMapOut(BaseModel):
     truncated: bool = False
     nodes: list[WikiRagMapNode] = Field(default_factory=list)
+    links: list[WikiRagMapLink] = Field(default_factory=list)
 
 
 class WikiRagReindexOut(BaseModel):

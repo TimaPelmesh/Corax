@@ -675,7 +675,11 @@ export function WikiRagPage() {
           </div>
           <div className="min-h-0 flex-1">
             {wikiPane === 'map' ? (
-              <KnowledgeMapPage embedded />
+              <KnowledgeMapPage
+                embedded
+                libraryOpen={knowledgeOpen}
+                onOpenLibrary={() => setKnowledgeOpen(true)}
+              />
             ) : (
               <WikiRagChat
                 onOpenDocument={(id) => setModalDocId(id)}

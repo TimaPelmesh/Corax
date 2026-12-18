@@ -1,4 +1,4 @@
-from app.wikirag_map import build_wiki_map, safe_rel
+from app.wikirag_map import build_wiki_map, link_targets, safe_rel
 
 
 def test_safe_rel_rejects_traversal():
@@ -33,3 +33,20 @@ def test_map_is_outline_without_file_bodies():
     assert by_id["d:4"]["path"] == "contour/network.md"
     assert by_id["d:4"]["chunk_count"] == 3
     assert by_id["root"]["docs"] == 1
+    assert payload["links"] == []
+
+
+def test_document_links_resolve_without_keeping_the_text():
+    secret = "пароль в теле файла не должен уехать на карту"
+    targets = link_targets(f"Смотри [[network]] и [схема](./empty/plan.md).\n{secret}\n[внешняя](https://example.com)")
+    assert targets == ["network", "./empty/plan.md"]
+    payload = build_wiki_map(
+        [
+            {"id": 4, "original_filename": "contour/network.md", "index_status": "ready", "chunk_count": 1},
+            {"id": 5, "original_filename": "contour/index.md", "index_status": "ready", "chunk_count": 1},
+            {"id": 6, "original_filename": "contour/empty/plan.md", "index_status": "pending", "chunk_count": 0},
+        ],
+        mentions={5: targets},
+    )
+    assert secret not in str(payload)
+    assert {(row["source"], row["target"]) for row in payload["links"]} == {("d:5", "d:4"), ("d:5", "d:6")}
