@@ -143,7 +143,6 @@ export function buildNavSections(user: { is_superuser?: boolean; role?: string }
       titleKey: 'nav.overview',
       icon: IconDashboard,
       collapsible: false,
-      hideTitle: true,
       items: [
         { to: '/', end: true, icon: IconDashboard, labelKey: 'nav.dashboard', keywords: ['home', 'главная'] },
         {

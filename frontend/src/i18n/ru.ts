@@ -45,7 +45,7 @@ export const ru = {
   },
   nav: {
     inventory: 'Инвентарь',
-    overview: 'Обзор',
+    overview: 'Основное',
     sidebarBlurb: 'Парк, заявки и база знаний',
     dashboard: 'Дашборд',
     events: 'События',

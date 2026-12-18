@@ -47,7 +47,7 @@ export const en: MessageTree = {
   },
   nav: {
     inventory: 'Inventory',
-    overview: 'Overview',
+    overview: 'Main',
     sidebarBlurb: 'Fleet, tickets, and knowledge',
     dashboard: 'Dashboard',
     events: 'Events',

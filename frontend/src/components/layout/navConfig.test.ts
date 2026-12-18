@@ -23,7 +23,7 @@ describe('buildNavSections', () => {
     const inventory = sections.find((s) => s.titleKey === 'nav.inventory')
     const network = sections.find((s) => s.titleKey === 'nav.networkHub')
     const settings = sections[sections.length - 1]
-    expect(overview?.hideTitle).toBe(true)
+    expect(overview?.hideTitle).toBeFalsy()
     expect(overview?.collapsible).toBe(false)
     expect(inventory?.hideTitle).toBeFalsy()
     expect(inventory?.collapsible).toBe(false)
