@@ -58,10 +58,20 @@ export function SidebarNavLink({
   )
 }
 
-export function NavBlock({ title, children }: { title?: string; children: ReactNode }) {
+const MARKED_SECTIONS = new Set(['nav.inventory', 'nav.networkHub', 'nav.requests', 'nav.knowledge'])
+
+export function NavBlock({
+  title,
+  marked = false,
+  children,
+}: {
+  title?: string
+  marked?: boolean
+  children: ReactNode
+}) {
   return (
     <div>
-      {title ? <div className="sidebar-section-label">{title}</div> : null}
+      {title ? <div className={`sidebar-section-label${marked ? ' sidebar-section-label--mark' : ''}`}>{title}</div> : null}
       <div className="flex flex-col gap-0.5">{children}</div>
     </div>
   )
@@ -255,7 +265,7 @@ export function SidebarSectionList({
             data-nav-section={section.titleKey}
             data-nav-current={current ? 'true' : undefined}
           >
-            <NavBlock title={section.hideTitle ? undefined : sectionTitle}>
+            <NavBlock title={section.hideTitle ? undefined : sectionTitle} marked={MARKED_SECTIONS.has(section.titleKey)}>
               {section.items.map((item) => (
                 <SidebarNavLink
                   key={item.to}

@@ -55,7 +55,6 @@ export function SettingsDatabasePage() {
       <PageHeader
         icon={<IconServer className="h-7 w-7" />}
         title={t('titles.database')}
-        subtitle={t('settingsPurpose.database')}
       />
 
       {statusErr ? <div className="app-alert app-alert-warning">{statusErr}</div> : null}

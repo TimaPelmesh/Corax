@@ -134,7 +134,7 @@ export function SettingsBitrix24Page() {
 
   return (
     <div className="settings-page settings-page--wide">
-      <PageHeader title={t('titles.bitrix24')} subtitle={t('pages.bitrixSubtitle')} />
+      <PageHeader title={t('titles.bitrix24')} />
       <div className="mb-4 flex flex-wrap gap-1 border-b border-[var(--color-border)] pb-2">
         {tabBtn('bitrix', t('settingsBitrix.tabBots'))}
         {tabBtn('builder', t('settingsBitrix.tabBuilder'))}

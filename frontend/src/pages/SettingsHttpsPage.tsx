@@ -280,7 +280,6 @@ export function SettingsHttpsPage() {
       <PageHeader
         icon={<IconLock className="h-7 w-7" />}
         title={t('titles.https')}
-        subtitle={t('pages.httpsSubtitle')}
       />
 
       {loading ? (

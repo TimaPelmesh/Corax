@@ -16,6 +16,7 @@ import {
   computerCards,
   filterCards,
   knowledgeCards,
+  layoutGraph,
   networkCards,
   printerCards,
   softwareCards,
@@ -78,7 +79,7 @@ function agentOutline(card: BoardCard, t: ReturnType<typeof useT>) {
     .join(' | ')
 }
 
-export function KnowledgeMapPage() {
+export function KnowledgeMapPage({ embedded = false }: { embedded?: boolean }) {
   const t = useT()
   const [query, setQuery] = useState('')
   const [lane, setLane] = useState<LaneFilter>('all')
@@ -189,20 +190,7 @@ export function KnowledgeMapPage() {
     return lane === 'all' ? matched : matched.filter((card) => card.lane === lane)
   }, [knowledge.cards, lane, lanes, query])
 
-  const byLane = useMemo(() => {
-    const grouped: Record<BoardLane, BoardCard[]> = {
-      computers: [],
-      software: [],
-      printers: [],
-      network: [],
-      knowledge: [],
-    }
-    for (const card of board) grouped[card.lane].push(card)
-    return grouped
-  }, [board])
-
   const wikiParent = wikiNodes.find((node) => node.id === wikiFocus)?.parent || null
-  const visibleLanes = lane === 'all' ? BOARD_LANES : [lane]
 
   const openCard = useCallback((card: BoardCard) => {
     setSelected(card)
@@ -211,17 +199,6 @@ export function KnowledgeMapPage() {
       setQuery('')
     }
   }, [])
-
-  function laneMeta(key: BoardLane) {
-    if (query.trim()) return null
-    if (key === 'computers' && lanes.computers.total != null) {
-      return t('knowledgeMap.shown', { n: lanes.computers.cards.length, total: lanes.computers.total })
-    }
-    if (key === 'software' && lanes.software.capped) return t('knowledgeMap.topSoftware')
-    if (key === 'knowledge' && wikiTruncated) return t('knowledgeMap.truncatedWiki')
-    if (lanes[key].capped && key !== 'knowledge') return t('knowledgeMap.capped')
-    return null
-  }
 
   const inspector = selected ? (
     <div className="flex min-h-0 flex-col gap-3">
@@ -262,10 +239,16 @@ export function KnowledgeMapPage() {
     <p className="text-sm leading-relaxed text-[var(--color-fg-muted)]">{t('knowledgeMap.agentEmpty')}</p>
   )
 
+  const graph = useMemo(() => layoutGraph(board, lane), [board, lane])
+  const pointById = useMemo(() => new Map(graph.points.map((point) => [point.id, point])), [graph.points])
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      <PageHeader title={t('knowledgeMap.title')} />
-      <section className="kit-shell flex min-h-0 flex-1 flex-col" aria-label={t('knowledgeMap.title')}>
+      {embedded ? <h1 className="sr-only">{t('knowledgeMap.title')}</h1> : <PageHeader title={t('knowledgeMap.title')} />}
+      <section
+        className={embedded ? 'flex min-h-0 flex-1 flex-col' : 'kit-shell flex min-h-0 flex-1 flex-col'}
+        aria-label={t('knowledgeMap.title')}
+      >
         <header className="kit-shell__header flex-wrap">
           <div
             className="grid grid-cols-3 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] sm:flex"
@@ -279,7 +262,7 @@ export function KnowledgeMapPage() {
                 <button
                   key={key}
                   type="button"
-                  className={`inline-flex min-h-0 items-center justify-center px-2.5 py-1.5 text-xs font-medium transition ${
+                  className={`inline-flex min-h-0 items-center justify-center px-2 py-1 text-[11px] font-medium transition ${
                     on
                       ? 'bg-[var(--color-primary-muted)] text-[var(--color-fg)]'
                       : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-fg)]'
@@ -314,81 +297,135 @@ export function KnowledgeMapPage() {
           <div className="shrink-0 border-b border-[var(--color-border)] px-3.5 py-3 lg:hidden">{inspector}</div>
         ) : null}
         <div className="flex min-h-0 flex-1">
-          <div className="flex min-w-0 flex-1 gap-3 overflow-x-auto p-3">
-            {visibleLanes.map((key) => {
-              const source = key === 'knowledge' ? knowledge : lanes[key]
-              const cards = byLane[key]
-              const meta = laneMeta(key)
-              return (
-                <section
-                  key={key}
-                  className="flex w-[17.5rem] shrink-0 flex-col overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]"
-                  aria-label={laneLabel(key, t)}
-                >
-                  <header className="shrink-0 border-b border-[var(--color-border)] px-3 py-2.5">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <h2 className="text-sm font-semibold text-[var(--color-fg)]">{laneLabel(key, t)}</h2>
-                      <span className="text-[11px] tabular-nums text-[var(--color-fg-subtle)]">{cards.length}</span>
-                    </div>
-                    {meta ? <p className="mt-1 text-[11px] leading-snug text-[var(--color-fg-subtle)]">{meta}</p> : null}
-                    {key === 'knowledge' && wikiFocus !== 'root' ? (
-                      <button
-                        type="button"
-                        className="mt-2 text-[11px] font-semibold text-[var(--color-primary)]"
-                        onClick={() => setWikiFocus(wikiParent || 'root')}
+          <div className="relative min-w-0 flex-1">
+            {loading ? (
+              <p className="absolute left-3 top-3 text-xs text-[var(--color-fg-muted)]">{t('common.loading')}</p>
+            ) : null}
+            {wikiFocus !== 'root' ? (
+              <button
+                type="button"
+                className="absolute left-3 top-3 z-10 text-[11px] font-semibold text-[var(--color-primary)]"
+                onClick={() => setWikiFocus(wikiParent || 'root')}
+              >
+                {t('knowledgeMap.up')}
+              </button>
+            ) : null}
+            <svg viewBox="0 0 1000 640" className="h-full w-full" role="img" aria-label={t('knowledgeMap.title')}>
+              {graph.edges.map(([from, to]) => {
+                const a = pointById.get(from)
+                const b = pointById.get(to)
+                if (!a || !b) return null
+                return (
+                  <line
+                    key={`${from}-${to}`}
+                    x1={a.x}
+                    y1={a.y}
+                    x2={b.x}
+                    y2={b.y}
+                    stroke="var(--color-border)"
+                    strokeWidth={from === 'core' ? 1.6 : 1}
+                  />
+                )
+              })}
+              {graph.points.map((point) => {
+                const card = point.cardId ? board.find((item) => item.id === point.cardId) : null
+                const on = Boolean(card && selected?.id === card.id)
+                const laneOn = point.role === 'lane' && point.lane != null && lane === point.lane
+                const label =
+                  point.role === 'lane' && point.lane
+                    ? laneLabel(point.lane, t)
+                    : point.role === 'core'
+                      ? 'CORAX'
+                      : point.label
+                const short = label.length > 22 ? `${label.slice(0, 21)}…` : label
+                const toneFill =
+                  card?.tone === 'success'
+                    ? 'var(--color-success-fg)'
+                    : card?.tone === 'warning'
+                      ? 'var(--color-warning-fg)'
+                      : card?.tone === 'error'
+                        ? 'var(--color-error-fg)'
+                        : card?.tone === 'info'
+                          ? 'var(--color-info-fg)'
+                          : 'var(--color-fg-subtle)'
+                const fill =
+                  point.role === 'core' || laneOn || on
+                    ? 'var(--color-primary)'
+                    : point.role === 'lane'
+                      ? 'var(--color-primary-muted)'
+                      : 'var(--color-surface)'
+                const stroke =
+                  point.role === 'card' ? toneFill : on || point.role === 'lane' || point.role === 'core' ? 'var(--color-primary)' : 'var(--color-border)'
+                const interactive = point.role === 'card' || point.role === 'lane'
+                const activate = () => {
+                  if (card) openCard(card)
+                  else if (point.lane) setLane(lane === point.lane ? 'all' : point.lane)
+                }
+                return (
+                  <g
+                    key={point.id}
+                    role={interactive ? 'button' : undefined}
+                    tabIndex={interactive ? 0 : undefined}
+                    style={{ cursor: interactive ? 'pointer' : undefined }}
+                    onClick={interactive ? activate : undefined}
+                    onKeyDown={
+                      interactive
+                        ? (event) => {
+                            if (event.key !== 'Enter' && event.key !== ' ') return
+                            event.preventDefault()
+                            activate()
+                          }
+                        : undefined
+                    }
+                  >
+                    <circle
+                      cx={point.x}
+                      cy={point.y}
+                      r={on ? point.r + 3 : point.r}
+                      fill={fill}
+                      stroke={stroke}
+                      strokeWidth={point.role === 'card' ? 2.4 : 1.4}
+                    />
+                    {point.role === 'core' ? (
+                      <text
+                        x={point.x}
+                        y={point.y + 4}
+                        textAnchor="middle"
+                        fill="var(--color-on-primary)"
+                        fontSize={11}
+                        fontWeight={700}
                       >
-                        {wikiParent ? t('knowledgeMap.up') : t('knowledgeMap.root')}
-                      </button>
+                        CORAX
+                      </text>
                     ) : null}
-                  </header>
-                  <div className="min-h-0 flex-1 overflow-y-auto p-2">
-                    {loading ? (
-                      <p className="px-1 py-2 text-xs text-[var(--color-fg-muted)]">{t('common.loading')}</p>
+                    {point.role === 'lane' ? (
+                      <text
+                        x={point.x}
+                        y={point.y + point.r + 16}
+                        textAnchor="middle"
+                        fill={laneOn ? 'var(--color-primary)' : 'var(--color-fg)'}
+                        fontSize={12}
+                        fontWeight={600}
+                      >
+                        {short}
+                      </text>
                     ) : null}
-                    {!loading && source.error ? (
-                      <p className="px-1 py-2 text-xs text-[var(--color-error-fg)]">{t('knowledgeMap.loadError')}</p>
+                    {point.role === 'card' ? (
+                      <text
+                        x={point.x}
+                        y={point.y - point.r - 6}
+                        textAnchor="middle"
+                        fill="var(--color-fg-muted)"
+                        fontSize={10}
+                      >
+                        {short}
+                      </text>
                     ) : null}
-                    {!loading && !source.error && cards.length === 0 ? (
-                      <p className="px-1 py-2 text-xs text-[var(--color-fg-muted)]">
-                        {query.trim() ? t('knowledgeMap.filteredEmpty') : t('knowledgeMap.emptyLane')}
-                      </p>
-                    ) : null}
-                    <ul className="space-y-2">
-                      {cards.map((card) => {
-                        const on = selected?.id === card.id
-                        return (
-                          <li key={card.id}>
-                            <button
-                              type="button"
-                              className={`w-full rounded-lg border px-3 py-2.5 text-left transition ${
-                                on
-                                  ? 'border-[var(--color-primary)] bg-[var(--color-primary-muted)]'
-                                  : 'border-[var(--color-border)] bg-[var(--color-bg)] hover:bg-[var(--color-surface-muted)]'
-                              }`}
-                              onClick={() => openCard(card)}
-                            >
-                              <span className="block truncate text-sm font-medium text-[var(--color-fg)]">
-                                {card.title}
-                              </span>
-                              {card.detail && card.status !== 'catalog' ? (
-                                <span className="mt-0.5 block truncate text-xs text-[var(--color-fg-muted)]">
-                                  {card.detail}
-                                </span>
-                              ) : null}
-                              <span className="mt-2 block">
-                                <StatusPill tone={card.tone as StatusPillTone}>
-                                  {statusLabel(card.status, t, card.detail)}
-                                </StatusPill>
-                              </span>
-                            </button>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  </div>
-                </section>
-              )
-            })}
+                    {card ? <title>{card.title}</title> : null}
+                  </g>
+                )
+              })}
+            </svg>
           </div>
           <aside className="hidden w-[20rem] shrink-0 overflow-y-auto border-l border-[var(--color-border)] px-4 py-3 lg:block">
             {inspector}

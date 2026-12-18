@@ -71,6 +71,71 @@ export type BoardWikiNode = {
 
 export const BOARD_LANES: BoardLane[] = ['computers', 'software', 'printers', 'network', 'knowledge']
 
+export type GraphRole = 'core' | 'lane' | 'card'
+
+export type GraphPoint = {
+  id: string
+  x: number
+  y: number
+  r: number
+  role: GraphRole
+  lane?: BoardLane
+  cardId?: string
+  label: string
+}
+
+const CORE = { x: 500, y: 330 }
+const ANCHORS: Record<BoardLane, { x: number; y: number }> = {
+  computers: { x: 188, y: 168 },
+  software: { x: 812, y: 168 },
+  printers: { x: 176, y: 512 },
+  network: { x: 824, y: 512 },
+  knowledge: { x: 500, y: 78 },
+}
+
+function fan(anchor: { x: number; y: number }, count: number, radius: number, center: { x: number; y: number }) {
+  if (count <= 0) return []
+  const base = Math.atan2(anchor.y - center.y, anchor.x - center.x)
+  const spread = Math.min(Math.PI * 0.85, 0.42 * count)
+  return Array.from({ length: count }, (_, index) => {
+    const t = count === 1 ? 0.5 : index / (count - 1)
+    const angle = base - spread / 2 + spread * t
+    return { x: anchor.x + Math.cos(angle) * radius, y: anchor.y + Math.sin(angle) * radius }
+  })
+}
+
+/** Places the fleet as a graph: one core, five domains, a few objects around each. */
+export function layoutGraph(cards: BoardCard[], focus: 'all' | BoardLane): { points: GraphPoint[]; edges: [string, string][] } {
+  const points: GraphPoint[] = [{ id: 'core', x: CORE.x, y: CORE.y, r: 28, role: 'core', label: 'CORAX' }]
+  const edges: [string, string][] = []
+  for (const lane of BOARD_LANES) {
+    const anchor = ANCHORS[lane]
+    const laneId = `lane:${lane}`
+    points.push({ id: laneId, x: anchor.x, y: anchor.y, r: 22, role: 'lane', lane, label: lane })
+    edges.push(['core', laneId])
+    const mine = cards.filter((card) => card.lane === lane)
+    const limit = focus === 'all' ? 5 : focus === lane ? 14 : 0
+    const shown = mine.slice(0, limit)
+    const spots = fan(anchor, shown.length, focus === lane ? 108 : 72, CORE)
+    shown.forEach((card, index) => {
+      const spot = spots[index]
+      if (!spot) return
+      points.push({
+        id: `node:${card.id}`,
+        x: spot.x,
+        y: spot.y,
+        r: 7,
+        role: 'card',
+        lane,
+        cardId: card.id,
+        label: card.title,
+      })
+      edges.push([laneId, `node:${card.id}`])
+    })
+  }
+  return { points, edges }
+}
+
 const PC_HREF = '/computers'
 const SOFTWARE_HREF = '/software'
 

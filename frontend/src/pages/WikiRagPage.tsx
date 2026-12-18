@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { api, type WikiRagCoraxImportResult, type WikiRagDocumentRow } from '../api'
 import { useAuth } from '../AuthContext'
 import { WikiRagChat } from '../components/wikirag/WikiRagChat'
+import { KnowledgeMapPage } from './KnowledgeMapPage'
 import { WikiRagDocViewer } from '../components/wikirag/WikiRagDocViewer'
 import { WikiRagLibrary } from '../components/wikirag/WikiRagLibrary'
 import { IconFolder } from '../components/icons'
@@ -209,6 +210,7 @@ export function WikiRagPage() {
   const [modalDocId, setModalDocId] = useState<number | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const [assistantDraft] = useState(() => (searchParams.get('ask') || '').trim())
+  const wikiPane = searchParams.get('pane') === 'map' ? 'map' : 'chat'
   const [knowledgeOpen, setKnowledgeOpen] = useState(false)
   const [uploadPanelOpen, setUploadPanelOpen] = useState(false)
   const [autoIndex, setAutoIndex] = useState(false)
@@ -636,13 +638,52 @@ export function WikiRagPage() {
           className="kit-shell wikirag-shell flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
           aria-label={t('wikirag.page.chatAria')}
         >
+          <div
+            className="flex shrink-0 gap-1 border-b border-[var(--color-border)] px-3 py-1.5"
+            role="tablist"
+            aria-label={t('nav.wikirag')}
+          >
+            {(
+              [
+                ['chat', t('nav.wikirag')],
+                ['map', t('nav.knowledgeMap')],
+              ] as const
+            ).map(([id, label]) => {
+              const on = wikiPane === id
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                    on
+                      ? 'bg-[var(--color-primary-muted)] text-[var(--color-primary)]'
+                      : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]'
+                  }`}
+                  onClick={() => {
+                    const next = new URLSearchParams(searchParams)
+                    if (id === 'map') next.set('pane', 'map')
+                    else next.delete('pane')
+                    setSearchParams(next, { replace: true })
+                  }}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
           <div className="min-h-0 flex-1">
-            <WikiRagChat
-              onOpenDocument={(id) => setModalDocId(id)}
-              onOpenKnowledge={() => setKnowledgeOpen(true)}
-              knowledgeCount={indexStats.total}
-              initialDraft={assistantDraft || undefined}
-            />
+            {wikiPane === 'map' ? (
+              <KnowledgeMapPage embedded />
+            ) : (
+              <WikiRagChat
+                onOpenDocument={(id) => setModalDocId(id)}
+                onOpenKnowledge={() => setKnowledgeOpen(true)}
+                knowledgeCount={indexStats.total}
+                initialDraft={assistantDraft || undefined}
+              />
+            )}
           </div>
         </section>
       </div>

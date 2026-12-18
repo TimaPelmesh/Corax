@@ -665,6 +665,7 @@ export function ComputerDetailModal({
 
             {cardTab === 'hardware' ? (
             <div className="app-scroll mt-2 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+              <div className="pc-hardware-layout">
               <section className="pc-hardware">
                 <div className="pc-hardware-lead">
                 <h3 className="shrink-0 text-sm font-medium text-[var(--color-fg)]">
@@ -850,7 +851,7 @@ export function ComputerDetailModal({
                 </div>
               </section>
 
-              <section className="flex min-w-0 flex-col">
+              <aside className="pc-disk-rail" aria-label={t('computerDetail.disks')}>
                 <h3 className="shrink-0 text-sm font-medium text-[var(--color-fg)]">{t('computerDetail.disks')}</h3>
                 {(detail.disks?.length ?? 0) > 0 ? (
                   <div className="pc-disk-list mt-2">
@@ -909,122 +910,146 @@ export function ComputerDetailModal({
                   </p>
                 )}
                 {agentExtras && agentExtras.physicalDisks.length > 0 ? (
-                  <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm leading-5 text-[var(--color-fg-muted)]">
-                    <span className="text-sm font-medium text-[var(--color-fg)]">
-                      {t('computerDetail.media')}
-                    </span>
-                    {agentExtras.physicalDisks.map((pd, i) => {
-                      const bits = [
-                        pd.name,
-                        pd.media,
-                        pd.sizeGb != null ? t('computerDetail.gb', { n: pd.sizeGb }) : '',
-                        pd.health ?? '',
-                        pd.temperatureC != null ? `${pd.temperatureC}°C` : '',
-                        pd.wearPercent != null ? t('computerDetail.diskWear', { n: pd.wearPercent }) : '',
-                        pd.powerOnHours != null ? t('computerDetail.diskPowerOnHours', { n: pd.powerOnHours }) : '',
-                      ].filter(Boolean)
-                      return (
-                        <span key={i} className="text-[var(--color-fg)]">
-                          {bits.join(' · ')}
-                        </span>
-                      )
-                    })}
+                  <div className="pc-disk-life">
+                    <div className="pc-disk-life-title">{t('computerDetail.media')}</div>
+                    <div className="pc-disk-list">
+                      {agentExtras.physicalDisks.map((pd, i) => {
+                        const wear =
+                          pd.wearPercent != null && Number.isFinite(pd.wearPercent)
+                            ? Math.max(0, Math.min(100, Math.round(pd.wearPercent)))
+                            : null
+                        const tone = wear == null ? 'muted' : wear >= 95 ? 'bad' : wear >= 80 ? 'warn' : 'ok'
+                        const bits = [
+                          pd.media,
+                          pd.sizeGb != null ? t('computerDetail.gb', { n: pd.sizeGb }) : '',
+                          pd.health ?? '',
+                          pd.temperatureC != null ? `${pd.temperatureC}°C` : '',
+                          pd.powerOnHours != null ? t('computerDetail.diskPowerOnHours', { n: pd.powerOnHours }) : '',
+                        ].filter(Boolean)
+                        return (
+                          <div key={`${pd.name}-${i}`} className="pc-disk-row">
+                            <div className="pc-disk-meta">
+                              <span className="pc-disk-mount" title={pd.name}>
+                                {pd.name}
+                              </span>
+                              <span className="pc-disk-stats">
+                                {wear != null ? t('computerDetail.diskWear', { n: wear }) : pd.health || '—'}
+                              </span>
+                            </div>
+                            {bits.length ? <div className="pc-disk-sub">{bits.join(' · ')}</div> : null}
+                            {wear != null ? (
+                              <div
+                                className={`pc-disk-bar pc-disk-bar-${tone}`}
+                                role="progressbar"
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-valuenow={wear}
+                                aria-label={pd.name}
+                              >
+                                <div className="pc-disk-bar-fill" style={{ width: `${wear}%` }} />
+                              </div>
+                            ) : null}
+                          </div>
+                        )
+                      })}
+                    </div>
                     {agentExtras.batteryPercent != null ? (
-                      <span>{t('computerDetail.battery', { n: agentExtras.batteryPercent })}</span>
+                      <p className="mt-2 text-xs text-[var(--color-fg-muted)]">
+                        {t('computerDetail.battery', { n: agentExtras.batteryPercent })}
+                      </p>
                     ) : null}
                   </div>
                 ) : null}
 
-                {agentExtras &&
-                (agentExtras.monitors.length ||
-                  agentExtras.ramModules.length ||
-                  agentExtras.listeningPortsCount != null ||
-                  agentExtras.scheduledTasksCount != null ||
-                  agentExtras.hardErrorsCount != null ||
-                  agentExtras.problemDevicesCount != null ||
-                  agentExtras.sharesCount != null ||
-                  agentExtras.usbHistoryCount != null ||
-                  agentExtras.localUsersEnabled != null ||
-                  agentExtras.deviceDriversCount != null ||
-                  agentExtras.firewallRulesCount != null ||
-                  agentExtras.expiringCerts.length) ? (
-                  <div className="mt-4 space-y-2 border-t border-[var(--color-border)] pt-3">
-                    <div className="text-sm font-medium text-[var(--color-fg)]">
-                      {t('computerDetail.fullAudit')}
+              </aside>
+              </div>
+
+              {agentExtras &&
+              (agentExtras.monitors.length ||
+                agentExtras.ramModules.length ||
+                agentExtras.listeningPortsCount != null ||
+                agentExtras.scheduledTasksCount != null ||
+                agentExtras.hardErrorsCount != null ||
+                agentExtras.problemDevicesCount != null ||
+                agentExtras.sharesCount != null ||
+                agentExtras.usbHistoryCount != null ||
+                agentExtras.localUsersEnabled != null ||
+                agentExtras.deviceDriversCount != null ||
+                agentExtras.firewallRulesCount != null ||
+                agentExtras.expiringCerts.length) ? (
+                <div className="space-y-2 border-t border-[var(--color-border)] pt-3">
+                  <div className="text-sm font-medium text-[var(--color-fg)]">{t('computerDetail.fullAudit')}</div>
+                  {agentExtras.monitors.length ? (
+                    <div className="text-sm">
+                      <span className="text-[var(--color-fg-muted)]">{t('computerDetail.monitors')}: </span>
+                      <span className="text-[var(--color-fg)]">{agentExtras.monitors.join(' · ')}</span>
                     </div>
-                    {agentExtras.monitors.length ? (
-                      <div className="text-sm">
-                        <span className="text-[var(--color-fg-muted)]">{t('computerDetail.monitors')}: </span>
-                        <span className="text-[var(--color-fg)]">{agentExtras.monitors.join(' · ')}</span>
-                      </div>
-                    ) : null}
-                    {agentExtras.ramModules.length ? (
-                      <div className="text-sm">
-                        <span className="text-[var(--color-fg-muted)]">{t('computerDetail.ramModules')}: </span>
-                        <span className="font-mono text-sm text-[var(--color-fg)]">{agentExtras.ramModules.join(' · ')}</span>
-                      </div>
-                    ) : null}
-                    <div className="flex flex-wrap gap-2 text-sm">
-                      {agentExtras.listeningPortsCount != null ? (
-                        <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
-                          {t('computerDetail.listeningPorts', { n: agentExtras.listeningPortsCount })}
-                        </span>
-                      ) : null}
-                      {agentExtras.scheduledTasksCount != null ? (
-                        <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
-                          {t('computerDetail.scheduledTasks', { n: agentExtras.scheduledTasksCount })}
-                        </span>
-                      ) : null}
-                      {agentExtras.hardErrorsCount != null ? (
-                        <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-950">
-                          {t('computerDetail.hardErrors', { n: agentExtras.hardErrorsCount })}
-                        </span>
-                      ) : null}
-                      {agentExtras.problemDevicesCount != null ? (
-                        <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-950">
-                          {t('computerDetail.problemDevices', { n: agentExtras.problemDevicesCount })}
-                        </span>
-                      ) : null}
-                      {agentExtras.deviceDriversCount != null ? (
-                        <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
-                          {t('computerDetail.deviceDrivers', { n: agentExtras.deviceDriversCount })}
-                        </span>
-                      ) : null}
-                      {agentExtras.firewallRulesCount != null ? (
-                        <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
-                          {t('computerDetail.firewallRules', { n: agentExtras.firewallRulesCount })}
-                        </span>
-                      ) : null}
-                      {agentExtras.localUsersEnabled != null ? (
-                        <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
-                          {t('computerDetail.localUsers', { n: agentExtras.localUsersEnabled })}
-                        </span>
-                      ) : null}
-                      {agentExtras.sharesCount != null ? (
-                        <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
-                          {t('computerDetail.shares', { n: agentExtras.sharesCount })}
-                        </span>
-                      ) : null}
-                      {agentExtras.usbHistoryCount != null ? (
-                        <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
-                          {t('computerDetail.usbHistory', { n: agentExtras.usbHistoryCount })}
-                        </span>
-                      ) : null}
+                  ) : null}
+                  {agentExtras.ramModules.length ? (
+                    <div className="text-sm">
+                      <span className="text-[var(--color-fg-muted)]">{t('computerDetail.ramModules')}: </span>
+                      <span className="font-mono text-sm text-[var(--color-fg)]">{agentExtras.ramModules.join(' · ')}</span>
                     </div>
-                    {agentExtras.expiringCerts.length ? (
-                      <div className="text-sm">
-                        <span className="text-[var(--color-fg-muted)]">{t('computerDetail.expiringCerts')}: </span>
-                        <span className="text-[var(--color-fg)]">
-                          {agentExtras.expiringCerts
-                            .map((c) => `${c.subject.replace(/^CN=/, '')} (${c.daysLeft}d)`)
-                            .join(', ')}
-                        </span>
-                      </div>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2 text-sm">
+                    {agentExtras.listeningPortsCount != null ? (
+                      <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
+                        {t('computerDetail.listeningPorts', { n: agentExtras.listeningPortsCount })}
+                      </span>
+                    ) : null}
+                    {agentExtras.scheduledTasksCount != null ? (
+                      <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
+                        {t('computerDetail.scheduledTasks', { n: agentExtras.scheduledTasksCount })}
+                      </span>
+                    ) : null}
+                    {agentExtras.hardErrorsCount != null ? (
+                      <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-950">
+                        {t('computerDetail.hardErrors', { n: agentExtras.hardErrorsCount })}
+                      </span>
+                    ) : null}
+                    {agentExtras.problemDevicesCount != null ? (
+                      <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-950">
+                        {t('computerDetail.problemDevices', { n: agentExtras.problemDevicesCount })}
+                      </span>
+                    ) : null}
+                    {agentExtras.deviceDriversCount != null ? (
+                      <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
+                        {t('computerDetail.deviceDrivers', { n: agentExtras.deviceDriversCount })}
+                      </span>
+                    ) : null}
+                    {agentExtras.firewallRulesCount != null ? (
+                      <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
+                        {t('computerDetail.firewallRules', { n: agentExtras.firewallRulesCount })}
+                      </span>
+                    ) : null}
+                    {agentExtras.localUsersEnabled != null ? (
+                      <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
+                        {t('computerDetail.localUsers', { n: agentExtras.localUsersEnabled })}
+                      </span>
+                    ) : null}
+                    {agentExtras.sharesCount != null ? (
+                      <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
+                        {t('computerDetail.shares', { n: agentExtras.sharesCount })}
+                      </span>
+                    ) : null}
+                    {agentExtras.usbHistoryCount != null ? (
+                      <span className="rounded-md bg-[var(--color-surface-muted)] px-2 py-0.5 text-[var(--color-fg)]">
+                        {t('computerDetail.usbHistory', { n: agentExtras.usbHistoryCount })}
+                      </span>
                     ) : null}
                   </div>
-                ) : null}
-
-              </section>
+                  {agentExtras.expiringCerts.length ? (
+                    <div className="text-sm">
+                      <span className="text-[var(--color-fg-muted)]">{t('computerDetail.expiringCerts')}: </span>
+                      <span className="text-[var(--color-fg)]">
+                        {agentExtras.expiringCerts
+                          .map((c) => `${c.subject.replace(/^CN=/, '')} (${c.daysLeft}d)`)
+                          .join(', ')}
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
             ) : null}
 
@@ -1056,7 +1081,7 @@ export function ComputerDetailModal({
                         total: softwareTotal,
                       })}
                 </p>
-                <ul className="mt-1 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-sm">
+                <ul className="pc-inv-list">
                   {softwareLoading && softwareSafe.length === 0 ? (
                     <li className="px-3 py-4 text-[var(--color-fg-muted)]">{t('computerDetail.loading')}</li>
                   ) : softwareSafe.length === 0 ? (
@@ -1065,14 +1090,11 @@ export function ComputerDetailModal({
                     <li className="px-3 py-4 text-[var(--color-fg-muted)]">{t('computerDetail.noSearchMatches')}</li>
                   ) : (
                     filteredSoftware.map((s, i) => (
-                      <li
-                        key={`${s.name}-${i}`}
-                        className="border-b border-[var(--color-border)] px-2.5 py-1.5 last:border-0"
-                      >
-                        <span className="break-words text-[var(--color-fg)]">{s.name}</span>
-                        {s.version && (
-                          <span className="ml-2 font-mono text-sm text-[var(--color-fg-muted)]">{s.version}</span>
-                        )}
+                      <li key={`${s.name}-${i}`} title={s.version ? `${s.name} ${s.version}` : s.name}>
+                        <div className="pc-sw-row">
+                          <span className="pc-sw-name">{s.name}</span>
+                          {s.version ? <span className="pc-sw-ver">{s.version}</span> : null}
+                        </div>
                       </li>
                     ))
                   )}
@@ -1085,7 +1107,7 @@ export function ComputerDetailModal({
                 <h3 className="shrink-0 text-sm font-medium text-[var(--color-fg)]">
                   {t('computerDetail.peripherals')}
                 </h3>
-                <ul className="mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-sm">
+                <ul className="pc-inv-list">
                   {!peripheralGroups.length ? (
                     <li className="px-3 py-4 text-sm text-[var(--color-fg-muted)]">
                       {t('computerDetail.noPeripheralData')}
@@ -1095,20 +1117,10 @@ export function ComputerDetailModal({
                       g.items.map((p, i) => {
                         const kindLabel = peripheralKindLabel(g.kind, t)
                         return (
-                          <li
-                            key={`${p.kind}-${p.name}-${i}`}
-                            className="border-b border-[var(--color-border)] px-2.5 py-1.5 last:border-0"
-                          >
-                            <div className="grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3">
-                              <span
-                                className="truncate text-xs leading-5 text-[var(--color-fg-muted)]"
-                                title={kindLabel}
-                              >
-                                {kindLabel}
-                              </span>
-                              <span className="min-w-0 break-words text-sm leading-5 text-[var(--color-fg)]">
-                                {p.name}
-                              </span>
+                          <li key={`${p.kind}-${p.name}-${i}`} title={`${kindLabel}: ${p.name}`}>
+                            <div className="pc-inv-row">
+                              <span className="pc-inv-kind">{kindLabel}</span>
+                              <span className="pc-inv-name">{p.name}</span>
                             </div>
                           </li>
                         )

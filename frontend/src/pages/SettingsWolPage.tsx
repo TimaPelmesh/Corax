@@ -137,7 +137,6 @@ export function SettingsWolPage() {
       <PageHeader
         icon={<IconPcs className="h-7 w-7" />}
         title={t('titles.wol')}
-        subtitle={t('pages.wolSubtitle')}
       />
 
       {loading ? (

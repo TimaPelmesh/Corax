@@ -273,7 +273,6 @@ export function SettingsGlpiPage() {
       <PageHeader
         icon={<IconPcs className="h-6 w-6" />}
         title={t('titles.glpi')}
-        subtitle={t('pages.glpiSubtitle')}
       />
 
       <div className="flex flex-col gap-4">

@@ -15,22 +15,6 @@ const STATE_TONE: Record<SettingsBoardItem['state'], StatusPillTone> = {
   local: 'info',
 }
 
-const PURPOSE_KEY: Record<string, MessageKey> = {
-  '/settings/llm': 'settingsPurpose.llm',
-  '/settings/tags': 'settingsPurpose.tags',
-  '/settings/categories': 'settingsPurpose.categories',
-  '/users': 'settingsPurpose.users',
-  '/settings/ldap': 'settingsPurpose.ldap',
-  '/settings/bitrix24': 'settingsPurpose.bitrix24',
-  '/settings/zabbix': 'settingsPurpose.zabbix',
-  '/settings/database': 'settingsPurpose.database',
-  '/settings/glpi': 'settingsPurpose.glpi',
-  '/settings/agent-tokens': 'settingsPurpose.agentTokens',
-  '/settings/agent-bundle': 'settingsPurpose.agentBundle',
-  '/settings/wol': 'settingsPurpose.wol',
-  '/settings/https': 'settingsPurpose.https',
-}
-
 export function SettingsIndexPage() {
   const t = useT()
   const { user } = useAuth()
@@ -59,11 +43,9 @@ export function SettingsIndexPage() {
   return (
     <KitPage wide>
       <h1 className="sr-only">{t('titles.settings')}</h1>
-      <p className="text-sm text-[var(--color-fg-muted)]">{t('pages.settingsSubtitle')}</p>
       <div className="grid gap-3 lg:grid-cols-2">
         {items.map((item) => {
           const Icon = item.icon
-          const purposeKey = PURPOSE_KEY[item.to]
           const status = board[item.to]
           const codeKey = status ? (`settingsBoard.${status.code}` as MessageKey) : null
           return (
@@ -77,9 +59,6 @@ export function SettingsIndexPage() {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold text-[var(--color-fg)]">{t(item.labelKey)}</span>
-                {purposeKey ? (
-                  <span className="block truncate text-[13px] text-[var(--color-fg-muted)]">{t(purposeKey)}</span>
-                ) : null}
               </span>
               {status && codeKey ? (
                 <StatusPill tone={STATE_TONE[status.state]} className="max-w-[11rem] truncate">

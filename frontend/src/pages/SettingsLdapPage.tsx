@@ -187,7 +187,6 @@ export function SettingsLdapPage() {
       <PageHeader
         icon={<IconKey className="h-7 w-7" />}
         title={t('titles.ldap')}
-        subtitle={t('pages.ldapSubtitle')}
       />
 
       {syncResult ? (

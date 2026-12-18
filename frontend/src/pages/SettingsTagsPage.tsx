@@ -220,7 +220,6 @@ export function SettingsTagsPage() {
       <PageHeader
         icon={<IconTag className="h-7 w-7" />}
         title={t('titles.tags')}
-        subtitle={t('settingsPurpose.tags')}
       />
 
       {canManage ? (

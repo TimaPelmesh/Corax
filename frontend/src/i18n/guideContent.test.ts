@@ -104,7 +104,7 @@ describe('guideCopy', () => {
   it('documents knowledge as WikiRAG plus guide and notes; floor and Zabbix stay linked elsewhere', () => {
     const knowledge = guideCopy('ru').sections.find((s) => s.id === 'knowledge')
     expect((knowledge?.links ?? []).map((l) => l.to)).toEqual([
-      '/knowledge-base/map',
+      '/knowledge-base/wikirag?pane=map',
       '/knowledge-base/wikirag',
       '/knowledge-base/guide',
       '/knowledge-base/notes',

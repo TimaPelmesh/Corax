@@ -9,7 +9,7 @@ export const GUIDE_RU: GuideCopy = {
   toc: 'Разделы',
   tip: 'Совет',
   tipBody:
-    'Сервер поднимается одной командой: npm run docker:up. Сборка агента — только с панели по LAN-IP, не с 127.0.0.1. Панель не для публичного интернета.',
+    'Сервер поднимается одной командой: npm run docker:up. Пакет агента собирают только со страницы «Агенты», по LAN-IP, не с 127.0.0.1. Панель не для публичного интернета.',
   searchPlaceholder: 'Найти раздел или шаг…',
   searchEmpty: 'Ничего не найдено. Попробуйте другое слово.',
   openLabel: 'Открыть',
@@ -113,7 +113,7 @@ export const GUIDE_RU: GuideCopy = {
         },
         {
           title: 'Два пакета на панели',
-          body: 'Настройки → Сборка агента.\n• Windows — один файл CORAX-Agent.exe. Токен и адрес сервера уже внутри. Запуск ставит агента, сразу шлёт отчёт и оставляет иконку в трее. Окно небольшое, его можно свернуть. После отчёта на рабочем столе появляется ярлык «Оставить заявку» на /h#pc=ИМЯ-ПК.\n• ZIP Linux (bash) — отдельный раздел ниже.',
+          body: 'Настройки → Агенты.\n• Windows — один файл CORAX-Agent.exe. Токен и адрес сервера уже внутри. Запуск ставит агента, сразу шлёт отчёт и оставляет иконку в трее. Окно небольшое, его можно свернуть. После отчёта на рабочем столе появляется ярлык «Оставить заявку» на /h#pc=ИМЯ-ПК.\n• ZIP Linux (bash) — отдельный раздел ниже.',
         },
         {
           title: 'Перед сборкой — LAN-IP',
@@ -121,7 +121,7 @@ export const GUIDE_RU: GuideCopy = {
         },
         {
           title: 'Сборка',
-          body: 'Войдите как админ → Настройки → Сборка агента. Проверьте URL, скачайте CORAX-Agent.exe. URL сервера и токен вшиваются в файл автоматически — руками ничего вставлять не нужно. Каждая сборка создаёт новый токен. Один и тот же EXE можно положить на шару и запустить на любом Windows.',
+          body: 'Войдите как админ → Настройки → Агенты. Проверьте URL, скачайте CORAX-Agent.exe. URL сервера и токен вшиваются в файл автоматически — руками ничего вставлять не нужно. Каждая сборка создаёт новый токен. Один и тот же EXE можно положить на шару и запустить на любом Windows.',
         },
         {
           title: 'Токены',
@@ -161,7 +161,7 @@ export const GUIDE_RU: GuideCopy = {
         },
       ],
       links: [
-        { to: '/settings/agent-bundle', label: 'Сборка агента' },
+        { to: '/settings/agent-bundle', label: 'Агенты' },
         { to: '/settings/agent-tokens', label: 'Токены' },
         { to: '/computers', label: 'Компьютеры' },
       ],
@@ -178,7 +178,7 @@ export const GUIDE_RU: GuideCopy = {
         },
         {
           title: 'Первый запуск',
-          body: 'Панель → Сборка агента → Linux. Адрес панели — LAN-IP.\n«Команда установки» — одна строка. На сервере: sudo python3 -c \'...\'\nКоманда сама кладёт агент в /opt/corax-agent, пишет токен и запускает службу.\nЛибо «Поставить по SSH»: хост, пользователь и пароль. Пароль не сохраняется.\nИнтервал и действия после этого — во вкладке «Серверы». ZIP остаётся запасным путём.',
+          body: 'Панель → Агенты → Linux. Адрес панели — LAN-IP.\n«Команда установки» — одна строка. На сервере: sudo python3 -c \'...\'\nКоманда сама кладёт агент в /opt/corax-agent, пишет токен и запускает службу.\nЛибо «Поставить по SSH»: хост, пользователь и пароль. Пароль не сохраняется.\nИнтервал и действия после этого — во вкладке «Серверы». ZIP остаётся запасным путём.',
         },
         {
           title: 'Файлы в ZIP',
@@ -202,7 +202,7 @@ export const GUIDE_RU: GuideCopy = {
         },
       ],
       links: [
-        { to: '/settings/agent-bundle', label: 'Сборка агента' },
+        { to: '/settings/agent-bundle', label: 'Агенты' },
         { to: '/computers', label: 'Компьютеры' },
         { to: '/server-audit', label: 'Серверы' },
       ],
@@ -236,7 +236,7 @@ export const GUIDE_RU: GuideCopy = {
       ],
       links: [
         { to: '/server-audit', label: 'Серверы' },
-        { to: '/settings/agent-bundle', label: 'Сборка агента' },
+        { to: '/settings/agent-bundle', label: 'Агенты' },
       ],
     },
     {
@@ -259,7 +259,7 @@ export const GUIDE_RU: GuideCopy = {
         },
       ],
       links: [
-        { to: '/settings/agent-bundle', label: 'Сборка агента' },
+        { to: '/settings/agent-bundle', label: 'Агенты' },
         { to: '/computers', label: 'Компьютеры' },
       ],
     },
@@ -385,7 +385,7 @@ export const GUIDE_RU: GuideCopy = {
         },
       ],
       links: [
-        { to: '/knowledge-base/map', label: 'Карта знаний' },
+        { to: '/knowledge-base/wikirag?pane=map', label: 'Карта знаний' },
         { to: '/knowledge-base/wikirag', label: 'WikiRAG' },
         { to: '/knowledge-base/guide', label: 'Документация' },
         { to: '/knowledge-base/notes', label: 'Заметки' },
@@ -446,12 +446,12 @@ export const GUIDE_RU: GuideCopy = {
         },
         {
           title: 'Модели',
-          body: '«Настройки → ИИ агент»: chat-модель (Ollama / LM Studio). Эмбеддинги индекса — отдельно (по умолчанию bge-m3), URL задаётся в окружении сервера.',
+          body: '«Настройки → ИИ агенты»: chat-модель (Ollama / LM Studio). Эмбеддинги индекса — отдельно (по умолчанию bge-m3), URL задаётся в окружении сервера.',
         },
       ],
       links: [
         { to: '/knowledge-base/wikirag', label: 'WikiRAG' },
-        { to: '/settings/llm', label: 'Агенты' },
+        { to: '/settings/llm', label: 'ИИ агенты' },
       ],
     },
     {
@@ -532,7 +532,7 @@ export const GUIDE_RU: GuideCopy = {
       ],
       links: [
         { to: '/users', label: 'Пользователи' },
-        { to: '/settings/llm', label: 'Агенты' },
+        { to: '/settings/llm', label: 'ИИ агенты' },
         { to: '/settings/tags', label: 'Теги ПК' },
         { to: '/settings/ldap', label: 'LDAP' },
         { to: '/settings/bitrix24', label: 'Bitrix24' },
@@ -540,7 +540,7 @@ export const GUIDE_RU: GuideCopy = {
         { to: '/settings/database', label: 'БД / бэкап' },
         { to: '/settings/glpi', label: 'GLPI' },
         { to: '/settings/agent-tokens', label: 'Токены' },
-        { to: '/settings/agent-bundle', label: 'Сборка агента' },
+        { to: '/settings/agent-bundle', label: 'Агенты' },
         { to: '/settings/wol', label: 'Wake-on-LAN' },
         { to: '/settings/https', label: 'HTTPS' },
       ],

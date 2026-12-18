@@ -81,6 +81,7 @@ export function AgentBundlePage() {
   const [lanLoading, setLanLoading] = useState(true)
   const [serverPort, setServerPort] = useState(() => defaultAgentPort())
   const [platform, setPlatform] = useState<AgentBundleTarget>('windows')
+  const [bundlePane, setBundlePane] = useState<'build' | 'install' | 'fleet' | 'portal'>('build')
   const [level, setLevel] = useState<AgentBundleProfile>('full')
   const [tokenLabel, setTokenLabel] = useState('CORAX deploy')
   const [scheduleEnabled, setScheduleEnabled] = useState(false)
@@ -450,12 +451,14 @@ export function AgentBundlePage() {
     <div className="settings-page">
       <PageHeader
         title={t('titles.agentBundle')}
-        subtitle={t('pages.agentBundleSubtitle')}
         actions={
           <KitSegmented
             size="sm"
             value={platform}
-            onChange={setPlatform}
+            onChange={(next) => {
+              setPlatform(next)
+              if (next !== 'windows') setBundlePane((pane) => (pane === 'fleet' ? 'build' : pane))
+            }}
             options={[
               { id: 'windows', label: t('agentBundle.platformWin10') },
               { id: 'linux', label: t('agentBundle.platformLinux') },
@@ -464,7 +467,39 @@ export function AgentBundlePage() {
         }
       />
 
-      <form onSubmit={(e) => void onSubmit(e)} className="app-panel space-y-5">
+      <div className="flex flex-wrap gap-1" role="tablist" aria-label={t('titles.agentBundle')}>
+        {(
+          [
+            ['build', t('agentBundle.parametersTitle')],
+            ['install', t('agentBundle.deploymentTitle')],
+            ...(platform === 'windows' ? ([['fleet', t('agentBundle.fleetTitle')]] as const) : []),
+            ['portal', t('agentBundle.portalTabs.title')],
+          ] as const
+        ).map(([id, label]) => {
+          const on = bundlePane === id
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                on
+                  ? 'bg-[var(--color-primary-muted)] text-[var(--color-primary)]'
+                  : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-fg)]'
+              }`}
+              onClick={() => setBundlePane(id)}
+            >
+              {label}
+            </button>
+          )
+        })}
+      </div>
+
+      <form
+        onSubmit={(e) => void onSubmit(e)}
+        className={bundlePane === 'build' ? 'app-panel space-y-5' : 'hidden'}
+      >
         <div>
           <h2 className="text-sm font-semibold text-[var(--color-fg)]">{t('agentBundle.parametersTitle')}</h2>
           <p className="mt-1 text-xs leading-relaxed text-[var(--color-fg-muted)]">
@@ -674,7 +709,7 @@ export function AgentBundlePage() {
         </div>
       </form>
 
-      <section className="app-panel space-y-4">
+      <section className={bundlePane === 'install' ? 'app-panel space-y-4' : 'hidden'}>
         <div>
           <h2 className="text-sm font-semibold text-[var(--color-fg)]">{t('agentBundle.deploymentTitle')}</h2>
           <p className="mt-1 text-xs leading-relaxed text-[var(--color-fg-muted)]">
@@ -938,7 +973,7 @@ export function AgentBundlePage() {
       </section>
 
       {platform === 'windows' ? (
-        <section className="app-panel space-y-4">
+        <section className={bundlePane === 'fleet' ? 'app-panel space-y-4' : 'hidden'}>
           <div>
             <h2 className="text-sm font-semibold text-[var(--color-fg)]">{t('agentBundle.fleetTitle')}</h2>
             <p className="mt-1 text-xs leading-relaxed text-[var(--color-fg-muted)]">{t('agentBundle.fleetHint')}</p>
@@ -1041,7 +1076,7 @@ export function AgentBundlePage() {
         </section>
       ) : null}
 
-      <EmployeePortalTabsPanel />
+      {bundlePane === 'portal' ? <EmployeePortalTabsPanel /> : null}
     </div>
   )
 }

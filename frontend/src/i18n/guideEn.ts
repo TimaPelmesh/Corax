@@ -113,7 +113,7 @@ export const GUIDE_EN: GuideCopy = {
         },
         {
           title: 'Two packages on the panel',
-          body: 'Settings → Agent build.\n• Windows — a single CORAX-Agent.exe. The token and server address are already inside. Running it installs the agent, sends a report immediately, and leaves a tray icon. The window is small and can be minimized. After the first report a “Оставить заявку” desktop shortcut opens /h#pc=HOSTNAME.\n• ZIP Linux (bash) — see the Linux section below.',
+          body: 'Settings → Agents.\n• Windows — a single CORAX-Agent.exe. The token and server address are already inside. Running it installs the agent, sends a report immediately, and leaves a tray icon. The window is small and can be minimized. After the first report a “Оставить заявку” desktop shortcut opens /h#pc=HOSTNAME.\n• ZIP Linux (bash) — see the Linux section below.',
         },
         {
           title: 'Before you build — LAN IP',
@@ -121,7 +121,7 @@ export const GUIDE_EN: GuideCopy = {
         },
         {
           title: 'Build',
-          body: 'Sign in as admin → Settings → Agent build. Check the URL and download CORAX-Agent.exe. Server URL and token are stamped into the file — you do not paste them by hand. Each build creates a new token. The same EXE can sit on a share and run on any Windows PC.',
+          body: 'Sign in as admin → Settings → Agents. Check the URL and download CORAX-Agent.exe. Server URL and token are stamped into the file — you do not paste them by hand. Each build creates a new token. The same EXE can sit on a share and run on any Windows PC.',
         },
         {
           title: 'Tokens',
@@ -161,7 +161,7 @@ export const GUIDE_EN: GuideCopy = {
         },
       ],
       links: [
-        { to: '/settings/agent-bundle', label: 'Agent build' },
+        { to: '/settings/agent-bundle', label: 'Agents' },
         { to: '/settings/agent-tokens', label: 'Tokens' },
         { to: '/computers', label: 'Computers' },
       ],
@@ -178,7 +178,7 @@ export const GUIDE_EN: GuideCopy = {
         },
         {
           title: 'First run',
-          body: 'Panel → Agent build → Linux. The panel address is the LAN IP.\nInstall command is one line. On the server: sudo python3 -c \'...\'\nThe command puts the agent in /opt/corax-agent, writes the token, and starts the service.\nOr Install over SSH: host, user, and password. The password is not stored.\nInterval and actions after that are on the Servers tab. The ZIP stays as a fallback.',
+          body: 'Panel → Agents → Linux. The panel address is the LAN IP.\nInstall command is one line. On the server: sudo python3 -c \'...\'\nThe command puts the agent in /opt/corax-agent, writes the token, and starts the service.\nOr Install over SSH: host, user, and password. The password is not stored.\nInterval and actions after that are on the Servers tab. The ZIP stays as a fallback.',
         },
         {
           title: 'Files in the ZIP',
@@ -202,7 +202,7 @@ export const GUIDE_EN: GuideCopy = {
         },
       ],
       links: [
-        { to: '/settings/agent-bundle', label: 'Agent build' },
+        { to: '/settings/agent-bundle', label: 'Agents' },
         { to: '/computers', label: 'Computers' },
         { to: '/server-audit', label: 'Servers' },
       ],
@@ -236,7 +236,7 @@ export const GUIDE_EN: GuideCopy = {
       ],
       links: [
         { to: '/server-audit', label: 'Servers' },
-        { to: '/settings/agent-bundle', label: 'Agent build' },
+        { to: '/settings/agent-bundle', label: 'Agents' },
       ],
     },
     {
@@ -259,7 +259,7 @@ export const GUIDE_EN: GuideCopy = {
         },
       ],
       links: [
-        { to: '/settings/agent-bundle', label: 'Agent build' },
+        { to: '/settings/agent-bundle', label: 'Agents' },
         { to: '/computers', label: 'Computers' },
       ],
     },
@@ -385,7 +385,7 @@ export const GUIDE_EN: GuideCopy = {
         },
       ],
       links: [
-        { to: '/knowledge-base/map', label: 'Knowledge map' },
+        { to: '/knowledge-base/wikirag?pane=map', label: 'Knowledge map' },
         { to: '/knowledge-base/wikirag', label: 'WikiRAG' },
         { to: '/knowledge-base/guide', label: 'Documentation' },
         { to: '/knowledge-base/notes', label: 'Notes' },
@@ -446,12 +446,12 @@ export const GUIDE_EN: GuideCopy = {
         },
         {
           title: 'Models',
-          body: 'Settings → AI agent: chat model (Ollama / LM Studio). Index embeddings are separate (default bge-m3); URL is set in server env.',
+          body: 'Settings → AI agents: chat model (Ollama / LM Studio). Index embeddings are separate (default bge-m3); URL is set in server env.',
         },
       ],
       links: [
         { to: '/knowledge-base/wikirag', label: 'WikiRAG' },
-        { to: '/settings/llm', label: 'Agents' },
+        { to: '/settings/llm', label: 'AI agents' },
       ],
     },
     {
@@ -532,7 +532,7 @@ export const GUIDE_EN: GuideCopy = {
       ],
       links: [
         { to: '/users', label: 'Users' },
-        { to: '/settings/llm', label: 'Agents' },
+        { to: '/settings/llm', label: 'AI agents' },
         { to: '/settings/tags', label: 'PC tags' },
         { to: '/settings/ldap', label: 'LDAP' },
         { to: '/settings/bitrix24', label: 'Bitrix24' },
@@ -540,7 +540,7 @@ export const GUIDE_EN: GuideCopy = {
         { to: '/settings/database', label: 'DB / backup' },
         { to: '/settings/glpi', label: 'GLPI' },
         { to: '/settings/agent-tokens', label: 'Tokens' },
-        { to: '/settings/agent-bundle', label: 'Agent build' },
+        { to: '/settings/agent-bundle', label: 'Agents' },
         { to: '/settings/wol', label: 'Wake-on-LAN' },
         { to: '/settings/https', label: 'HTTPS' },
       ],

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import type { WikiRagChatParsed } from '../../api'
 import { useT } from '../../i18n/LocaleContext'
 import { AppDrawer } from '../ui/AppDrawer'
@@ -450,7 +449,7 @@ export function WikiRagChat({
         <button
           type="button"
           onClick={() => setPromptOpen((open) => !open)}
-          className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
             promptOpen
               ? 'border-[var(--color-primary)] bg-[var(--color-primary-muted)] text-[var(--color-primary)]'
               : 'border-[var(--color-border)] text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]'
@@ -462,17 +461,11 @@ export function WikiRagChat({
           <span>{t('wikirag.chat.modelChip')}</span>
           <b>{modelLabel}</b>
         </span>
-        <Link
-          to="/knowledge-base/map"
-          className="wikirag-chrome-btn inline-flex shrink-0 items-center border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1 text-[11px] font-semibold text-[var(--color-fg)] transition hover:bg-[var(--color-bg-muted)]"
-        >
-          {t('nav.knowledgeMap')}
-        </Link>
         {onOpenKnowledge ? (
           <button
             type="button"
             onClick={onOpenKnowledge}
-            className="wikirag-chrome-btn inline-flex shrink-0 items-center gap-1.5 border border-[var(--color-primary)]/25 bg-[var(--color-primary-muted)] px-3 py-1 text-[11px] font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-primary)]/50"
+            className="wikirag-chrome-btn inline-flex shrink-0 items-center gap-1 border border-[var(--color-primary)]/25 bg-[var(--color-primary-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-primary)]/50"
           >
             <IconFolder className="h-3.5 w-3.5 text-[var(--color-primary)]" />
             <span className="hidden sm:inline">{t('wikirag.library.title')}</span>

@@ -1,14 +1,6 @@
 import type { ReactNode } from 'react'
 import { StatusPill, type StatusPillTone } from '../ui/StatusPill'
 
-const BAR: Record<StatusPillTone, string> = {
-  success: 'bg-[var(--color-success-fg)]',
-  warning: 'bg-[var(--color-warning-fg)]',
-  error: 'bg-[var(--color-error-fg)]',
-  info: 'bg-[var(--color-info-fg)]',
-  neutral: 'bg-[var(--color-border-strong)]',
-}
-
 export type StatusFact = {
   label: string
   value: string
@@ -34,9 +26,8 @@ export function SettingsStatusBoard({
   actions?: ReactNode
 }) {
   return (
-    <section className="app-panel overflow-hidden !p-0" aria-live="polite">
-      <div className={`h-1 ${BAR[tone]}`} />
-      <div className="flex flex-col gap-4 p-4 sm:p-5">
+    <section className="app-panel" aria-live="polite">
+      <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0 max-w-2xl">
             <StatusPill tone={tone}>{kicker}</StatusPill>

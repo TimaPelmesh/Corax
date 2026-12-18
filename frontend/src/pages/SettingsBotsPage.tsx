@@ -254,7 +254,6 @@ export function SettingsBotsPanel({ embedded = false }: { embedded?: boolean }) 
         <PageHeader
           icon={<IconAssistant className="h-5 w-5" />}
           title={t('titles.bots')}
-          subtitle={t('settingsBots.subtitle')}
           actions={createBtn}
         />
       )}

@@ -81,9 +81,6 @@ const KnowledgeSitemapPage = lazyPage(() =>
 const WikiRagPage = lazyPage(() =>
   import('./pages/WikiRagPage').then((module) => ({ default: module.WikiRagPage })),
 )
-const KnowledgeMapPage = lazyPage(() =>
-  import('./pages/KnowledgeMapPage').then((module) => ({ default: module.KnowledgeMapPage })),
-)
 const NotesPage = lazyPage(() => import('./pages/NotesPage').then((module) => ({ default: module.NotesPage })))
 const KnowledgeZabbixPage = lazyPage(() =>
   import('./pages/KnowledgeZabbixPage').then((module) => ({ default: module.KnowledgeZabbixPage })),
@@ -225,7 +222,7 @@ export default function App() {
         <Route path="knowledge-base/sitemap" element={<KnowledgeSitemapPage />} />
         <Route path="knowledge-base/guide" element={<GuidePage />} />
         <Route path="knowledge-base/wikirag" element={<WikiRagPage />} />
-        <Route path="knowledge-base/map" element={<KnowledgeMapPage />} />
+        <Route path="knowledge-base/map" element={<Navigate to="/knowledge-base/wikirag?pane=map" replace />} />
         <Route path="knowledge-base/notes" element={<NotesPage />} />
         <Route path="knowledge-base/zabbix" element={<KnowledgeZabbixPage />} />
         <Route path="knowledge-base/warehouse" element={<Navigate to="/warehouse" replace />} />

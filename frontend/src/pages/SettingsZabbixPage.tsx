@@ -95,7 +95,6 @@ export function SettingsZabbixPage() {
       <PageHeader
         icon={<IconZabbix className="h-6 w-6" />}
         title={t('titles.zabbix')}
-        subtitle={t('pages.zabbixSubtitle')}
       />
 
       {!cfg ? (

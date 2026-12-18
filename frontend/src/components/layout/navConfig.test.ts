@@ -68,7 +68,6 @@ describe('buildNavSections', () => {
     expect(tickets?.collapsible).toBe(false)
     expect(paths).toEqual([
       '/knowledge-base/wikirag',
-      '/knowledge-base/map',
       '/knowledge-base/guide',
       '/knowledge-base/notes',
       '/knowledge-base/sitemap',
@@ -175,7 +174,7 @@ describe('prefsNavItems', () => {
     expect(paths).toContain('/knowledge-base/sitemap')
     expect(paths).toContain('/knowledge-base/notes')
     expect(paths).toContain('/knowledge-base/wikirag')
-    expect(paths).toContain('/knowledge-base/map')
+    expect(paths).not.toContain('/knowledge-base/map')
     expect(paths).not.toContain('/users')
   })
 

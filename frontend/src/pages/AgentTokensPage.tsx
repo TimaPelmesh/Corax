@@ -133,7 +133,6 @@ export function AgentTokensPage() {
       <PageHeader
         icon={<IconKey className="h-7 w-7" />}
         title={t('titles.agentTokens')}
-        subtitle={t('pages.agentTokensSubtitle')}
       />
 
       {loadError && !loading ? (

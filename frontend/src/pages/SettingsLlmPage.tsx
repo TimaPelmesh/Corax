@@ -61,6 +61,7 @@ export function SettingsLlmPage() {
   const [ready, setReady] = useState(false)
   const [focusId, setFocusId] = useState<string | null>(null)
   const [dialog, setDialog] = useState<null | 'servers' | 'prompt' | 'setup'>(null)
+  const [rolePane, setRolePane] = useState<'servers' | 'chat' | 'embed' | 'tickets' | 'bitrix'>('servers')
   const [roles, setRoles] = useState<AiRoleRow[]>([])
   const [ticketsModel, setTicketsModel] = useState('')
   const [ticketsEndpoint, setTicketsEndpoint] = useState('')
@@ -470,7 +471,6 @@ export function SettingsLlmPage() {
       <PageHeader
         icon={<IconActivity className="h-6 w-6" />}
         title={t('titles.llm')}
-        subtitle={t('pages.llmSubtitle')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {status ? (
@@ -500,8 +500,38 @@ export function SettingsLlmPage() {
         <p className="break-words text-[11px] text-[var(--color-fg-muted)]">{status.detail}</p>
       ) : null}
 
+      <div className="flex flex-wrap gap-1" role="tablist" aria-label={t('titles.llm')}>
+        {(
+          [
+            ['servers', t('settingsLlm.serversStep')],
+            ['chat', t('settingsLlm.chatRole')],
+            ['embed', t('settingsLlm.embedRole')],
+            ['tickets', t('settingsLlm.ticketsRole')],
+            ['bitrix', t('settingsLlm.bitrixRole')],
+          ] as const
+        ).map(([id, label]) => {
+          const on = rolePane === id
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                on
+                  ? 'bg-[var(--color-primary-muted)] text-[var(--color-primary)]'
+                  : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-fg)]'
+              }`}
+              onClick={() => setRolePane(id)}
+            >
+              {label.replace(/^\d+\.\s*/, '')}
+            </button>
+          )
+        })}
+      </div>
+
       <div className="flex flex-col gap-4">
-        <section className={PANEL}>
+        <section className={rolePane === 'servers' ? PANEL : 'hidden'}>
           <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--color-border)] px-3 py-2.5">
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-[var(--color-fg)]">{t('settingsLlm.serversStep')}</h2>
@@ -605,10 +635,9 @@ export function SettingsLlmPage() {
           ) : null}
         </section>
 
-        <div>
-          <h2 className="mb-2 text-sm font-semibold text-[var(--color-fg)]">{t('settingsLlm.rolesStep')}</h2>
-          <div className="grid gap-3 lg:grid-cols-2">
-          <section className={PANEL}>
+        <div className={rolePane === 'servers' ? 'hidden' : ''}>
+          <div className="grid gap-3">
+          <section className={rolePane === 'chat' ? PANEL : 'hidden'}>
             <div className="border-b border-[var(--color-border)] px-3 py-2">
               <h2 className="text-sm font-semibold text-[var(--color-fg)]" title={t('settingsLlm.chatSeparate')}>
                 {t('settingsLlm.chatRole')}
@@ -716,7 +745,7 @@ export function SettingsLlmPage() {
             </div>
           </section>
 
-          <section className={PANEL}>
+          <section className={rolePane === 'embed' ? PANEL : 'hidden'}>
             <div className="border-b border-[var(--color-border)] px-3 py-2">
               <h2 className="text-sm font-semibold text-[var(--color-fg)]" title={t('settingsLlm.embedSeparate')}>
                 {t('settingsLlm.embedRole')}
@@ -765,7 +794,7 @@ export function SettingsLlmPage() {
             </div>
           </section>
 
-          <section className={PANEL}>
+          <section className={rolePane === 'tickets' ? PANEL : 'hidden'}>
             <div className="border-b border-[var(--color-border)] px-3 py-2">
               <h2 className="text-sm font-semibold text-[var(--color-fg)]" title={t('settingsLlm.ticketsSeparate')}>
                 {t('settingsLlm.ticketsRole')}
@@ -822,7 +851,7 @@ export function SettingsLlmPage() {
             </div>
           </section>
 
-          <section className={PANEL}>
+          <section className={rolePane === 'bitrix' ? PANEL : 'hidden'}>
             <div className="border-b border-[var(--color-border)] px-3 py-2">
               <h2 className="text-sm font-semibold text-[var(--color-fg)]" title={t('settingsLlm.bitrixSeparate')}>
                 {t('settingsLlm.bitrixRole')}

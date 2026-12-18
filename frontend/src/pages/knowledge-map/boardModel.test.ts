@@ -3,8 +3,10 @@ import {
   computerCards,
   filterCards,
   knowledgeCards,
+  layoutGraph,
   printerCards,
   softwareCards,
+  type BoardCard,
   type BoardWikiNode,
 } from './boardModel'
 
@@ -91,5 +93,17 @@ describe('knowledge map board', () => {
     expect(knowledgeCards(wiki, 'f:ops', '').map((card) => card.documentId)).toEqual([4])
     const found = filterCards(knowledgeCards(wiki, 'root', 'vpn'), 'vpn')
     expect(found.map((card) => card.title)).toEqual(['vpn.md'])
+  })
+
+  it('draws domains around one core instead of a flat list', () => {
+    const cards: BoardCard[] = [
+      { id: 'pc:1', lane: 'computers', title: 'pc-1', detail: '', tone: 'success', status: 'online' },
+      { id: 'sw:zip', lane: 'software', title: '7-Zip', detail: '3', tone: 'info', status: 'catalog' },
+    ]
+    const graph = layoutGraph(cards, 'all')
+    expect(graph.points.find((point) => point.role === 'core')?.label).toBe('CORAX')
+    expect(graph.points.filter((point) => point.role === 'lane')).toHaveLength(5)
+    expect(graph.edges.some(([from, to]) => from === 'core' && to === 'lane:computers')).toBe(true)
+    expect(graph.points.some((point) => point.cardId === 'pc:1')).toBe(true)
   })
 })
