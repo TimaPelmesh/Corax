@@ -4,6 +4,7 @@ import { api, type WikiRagMapLink, type WikiRagMapNode } from '../api'
 import { PageHeader } from '../components/PageHeader'
 import { StatusPill, type StatusPillTone } from '../components/ui/StatusPill'
 import { useT } from '../i18n/LocaleContext'
+import { useToast } from '../ToastContext'
 import {
   graphDocuments,
   graphLinks,
@@ -61,6 +62,7 @@ export function KnowledgeMapPage({
   onOpenLibrary?: () => void
 }) {
   const t = useT()
+  const toast = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
   const [nodes, setNodes] = useState<WikiRagMapNode[]>([])
   const [rawLinks, setRawLinks] = useState<WikiRagMapLink[]>([])
@@ -72,6 +74,14 @@ export function KnowledgeMapPage({
   const [folder, setFolder] = useState<string | null>(null)
   const [showOrphans, setShowOrphans] = useState(true)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [noteName, setNoteName] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [body, setBody] = useState('')
+  const [editable, setEditable] = useState(false)
+  const [contentState, setContentState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const [saving, setSaving] = useState(false)
+  const [savedMark, setSavedMark] = useState(false)
+  const baseline = useRef('')
   const [hoverId, setHoverId] = useState<string | null>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [points, setPoints] = useState<GraphPoint[]>([])
@@ -152,6 +162,36 @@ export function KnowledgeMapPage({
   const byId = useMemo(() => new Map(docs.map((doc) => [doc.id, doc])), [docs])
   const pointById = useMemo(() => new Map(points.map((point) => [point.id, point])), [points])
   const selected = selectedId ? byId.get(selectedId) ?? null : null
+  const dirty = editable && body !== baseline.current
+
+  useEffect(() => {
+    const docId = selected?.documentId
+    if (!docId) {
+      setBody('')
+      setEditable(false)
+      setContentState('idle')
+      return
+    }
+    let dead = false
+    setContentState('loading')
+    setSavedMark(false)
+    void api
+      .wikiRagDocumentContent(docId)
+      .then((doc) => {
+        if (dead) return
+        const text = doc.content || ''
+        baseline.current = text
+        setBody(text)
+        setEditable(Boolean(doc.editable))
+        setContentState('ready')
+      })
+      .catch(() => {
+        if (!dead) setContentState('error')
+      })
+    return () => {
+      dead = true
+    }
+  }, [selected?.documentId])
   const needle = query.trim().toLowerCase()
   const matches = useMemo(() => {
     if (!needle) return null
@@ -192,6 +232,46 @@ export function KnowledgeMapPage({
     return group || t('knowledgeMap.root')
   }
 
+  async function saveNote() {
+    if (!selected || !editable || saving || !dirty) return
+    setSaving(true)
+    try {
+      const doc = await api.saveWikiRagDocumentContent(selected.documentId, body)
+      const text = doc.content || body
+      baseline.current = text
+      setBody(text)
+      setSavedMark(true)
+      setReloadKey((value) => value + 1)
+      toast.ok(t('knowledgeMap.savedIndex'))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('common.error'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function createNote() {
+    const raw = noteName.trim().replace(/[\\/]/g, '')
+    if (!raw || creating) return
+    const filename = raw.toLowerCase().endsWith('.md') ? raw : `${raw}.md`
+    const rel = folder ? `${folder}/${filename}` : filename
+    setCreating(true)
+    try {
+      const row = await api.uploadWikiRagDocument(
+        new File([`# ${raw}\n\n`], filename, { type: 'text/markdown' }),
+        null,
+        rel,
+      )
+      setNoteName('')
+      setSelectedId(`d:${row.id}`)
+      setReloadKey((value) => value + 1)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('common.error'))
+    } finally {
+      setCreating(false)
+    }
+  }
+
   function openDocument(doc: GraphDoc) {
     const next = new URLSearchParams(searchParams)
     next.set('pane', 'map')
@@ -214,7 +294,7 @@ export function KnowledgeMapPage({
   const incoming = selected ? links.filter((link) => link.target === selected.id) : []
 
   const inspector = selected ? (
-    <div className="space-y-3">
+    <div className="flex h-full min-h-0 flex-col gap-3">
       <div>
         <h2 className="truncate text-sm font-semibold text-[var(--color-fg)]">{selected.label}</h2>
         <p className="mt-1 break-all text-xs text-[var(--color-fg-muted)]">
@@ -225,54 +305,89 @@ export function KnowledgeMapPage({
           <StatusPill tone={statusOf(selected.status, t).tone}>{statusOf(selected.status, t).label}</StatusPill>
         </div>
       </div>
-      <div>
-        <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-fg-subtle)]">
-          {t('knowledgeMap.linksOut')}
-        </h3>
-        {outgoing.length === 0 ? (
-          <p className="mt-1 text-xs text-[var(--color-fg-muted)]">
-            {selected.status === 'ready' ? t('knowledgeMap.noLinks') : t('knowledgeMap.linksAfterIndex')}
-          </p>
-        ) : (
-          <ul className="mt-1 space-y-1">
-            {outgoing.map((link) => {
-              const doc = byId.get(link.target)
-              if (!doc) return null
-              return (
-                <li key={`${link.source}-${link.target}`}>
-                  <button type="button" className="truncate text-xs font-medium text-[var(--color-primary)]" onClick={() => setSelectedId(doc.id)}>
-                    {doc.label}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        )}
+      <div className="max-h-28 shrink-0 space-y-2 overflow-y-auto">
+        <div>
+          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-fg-subtle)]">
+            {t('knowledgeMap.linksOut')}
+          </h3>
+          {outgoing.length === 0 ? (
+            <p className="mt-1 text-xs text-[var(--color-fg-muted)]">
+              {selected.status === 'ready' ? t('knowledgeMap.noLinks') : t('knowledgeMap.linksAfterIndex')}
+            </p>
+          ) : (
+            <ul className="mt-1 space-y-1">
+              {outgoing.map((link) => {
+                const doc = byId.get(link.target)
+                if (!doc) return null
+                return (
+                  <li key={`${link.source}-${link.target}`}>
+                    <button type="button" className="truncate text-xs font-medium text-[var(--color-primary)]" onClick={() => setSelectedId(doc.id)}>
+                      {doc.label}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+        <div>
+          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-fg-subtle)]">
+            {t('knowledgeMap.linksIn')}
+          </h3>
+          {incoming.length === 0 ? (
+            <p className="mt-1 text-xs text-[var(--color-fg-muted)]">{t('knowledgeMap.noLinks')}</p>
+          ) : (
+            <ul className="mt-1 space-y-1">
+              {incoming.map((link) => {
+                const doc = byId.get(link.source)
+                if (!doc) return null
+                return (
+                  <li key={`${link.source}-${link.target}-in`}>
+                    <button type="button" className="truncate text-xs font-medium text-[var(--color-primary)]" onClick={() => setSelectedId(doc.id)}>
+                      {doc.label}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
       </div>
-      <div>
-        <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-fg-subtle)]">
-          {t('knowledgeMap.linksIn')}
-        </h3>
-        {incoming.length === 0 ? (
-          <p className="mt-1 text-xs text-[var(--color-fg-muted)]">{t('knowledgeMap.noLinks')}</p>
-        ) : (
-          <ul className="mt-1 space-y-1">
-            {incoming.map((link) => {
-              const doc = byId.get(link.source)
-              if (!doc) return null
-              return (
-                <li key={`${link.source}-${link.target}-in`}>
-                  <button type="button" className="truncate text-xs font-medium text-[var(--color-primary)]" onClick={() => setSelectedId(doc.id)}>
-                    {doc.label}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        )}
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-fg-subtle)]">
+          {t('knowledgeMap.editorLabel')}
+        </p>
+        {contentState === 'loading' ? <p className="text-xs text-[var(--color-fg-muted)]">{t('common.loading')}</p> : null}
+        {contentState === 'error' ? <p className="text-xs text-[var(--color-error-fg)]">{t('knowledgeMap.contentError')}</p> : null}
+        {contentState === 'ready' ? (
+          <textarea
+            className="app-input min-h-40 w-full flex-1 resize-none font-mono text-xs leading-relaxed"
+            value={body}
+            readOnly={!editable}
+            aria-label={t('knowledgeMap.editorLabel')}
+            onChange={(event) => {
+              setBody(event.target.value)
+              setSavedMark(false)
+            }}
+          />
+        ) : null}
+        {contentState === 'ready' && !editable ? (
+          <p className="text-[11px] text-[var(--color-fg-muted)]">{t('knowledgeMap.readOnly')}</p>
+        ) : null}
+        {savedMark ? <p className="text-[11px] text-[var(--color-fg-muted)]">{t('knowledgeMap.savedIndex')}</p> : null}
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="app-btn app-btn-primary !min-h-8 !px-2.5 !py-1 text-xs" onClick={() => openDocument(selected)}>
+        {editable ? (
+          <button
+            type="button"
+            className="app-btn app-btn-primary !min-h-8 !px-2.5 !py-1 text-xs"
+            disabled={!dirty || saving}
+            onClick={() => void saveNote()}
+          >
+            {saving ? t('common.saving') : t('common.save')}
+          </button>
+        ) : null}
+        <button type="button" className="app-btn app-btn-secondary !min-h-8 !px-2.5 !py-1 text-xs" onClick={() => openDocument(selected)}>
           {t('knowledgeMap.openDoc')}
         </button>
         <Link
@@ -338,8 +453,26 @@ export function KnowledgeMapPage({
           <button type="button" className="app-btn app-btn-secondary !min-h-8 !px-2 !py-1 text-[11px]" onClick={() => setReloadKey((value) => value + 1)}>
             {t('knowledgeMap.refresh')}
           </button>
+          <form
+            className="flex items-center gap-1"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void createNote()
+            }}
+          >
+            <input
+              className="app-input w-36 !min-h-8 text-xs"
+              value={noteName}
+              placeholder={t('knowledgeMap.newNotePh')}
+              aria-label={t('knowledgeMap.newNote')}
+              onChange={(event) => setNoteName(event.target.value)}
+            />
+            <button type="submit" className="app-btn app-btn-primary !min-h-8 !px-2.5 !py-1 text-[11px]" disabled={creating || !noteName.trim()}>
+              {t('knowledgeMap.createNote')}
+            </button>
+          </form>
           {onOpenLibrary ? (
-            <button type="button" className="app-btn app-btn-primary !min-h-8 !px-2.5 !py-1 text-[11px]" onClick={onOpenLibrary}>
+            <button type="button" className="app-btn app-btn-secondary !min-h-8 !px-2.5 !py-1 text-[11px]" onClick={onOpenLibrary}>
               {t('knowledgeMap.addDocs')}
             </button>
           ) : null}
@@ -349,7 +482,15 @@ export function KnowledgeMapPage({
           {truncated ? ` ${t('knowledgeMap.truncatedWiki')}` : ''}
         </p>
         <div className="flex min-h-0 flex-1">
-          <div ref={frameRef} className="relative min-w-0 flex-1 bg-[var(--color-bg)]">
+          <div
+            ref={frameRef}
+            className="relative min-w-0 flex-1 bg-[var(--color-bg)]"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle, color-mix(in srgb, var(--color-border-strong) 75%, transparent) 1px, transparent 1px)',
+              backgroundSize: '22px 22px',
+            }}
+          >
             {loading ? (
               <p className="absolute left-3 top-3 z-10 text-xs text-[var(--color-fg-muted)]">{t('common.loading')}</p>
             ) : null}
@@ -472,8 +613,8 @@ export function KnowledgeMapPage({
               </g>
             </svg>
           </div>
-          <aside className="hidden w-[18rem] shrink-0 overflow-y-auto border-l border-[var(--color-border)] px-3 py-3 md:block">
-            {inspector}
+          <aside className="hidden min-h-0 w-[min(26rem,40%)] shrink-0 flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-surface)] md:flex">
+            <div className="flex min-h-0 flex-1 flex-col px-3 py-3">{inspector}</div>
           </aside>
         </div>
         {selected ? <div className="shrink-0 border-t border-[var(--color-border)] px-3 py-3 md:hidden">{inspector}</div> : null}

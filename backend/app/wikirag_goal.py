@@ -274,7 +274,7 @@ def decide_next_action(
     if needs_live_inventory_tools(q, focus) and "query_corax" not in used:
         return once("query_corax", "Живой снимок CORAX")
     if "search_wiki" not in used:
-        return once("search_wiki", "Поиск по векторной базе WikiRAG")
+        return once("search_wiki", "База знаний: смысл и точные слова")
     if "search_computers" not in used and iteration >= 1:
         return once("search_computers", "Выборка ПК на всякий случай")
     if "get_risk_overview" not in used and iteration >= 2:

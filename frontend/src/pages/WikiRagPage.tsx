@@ -314,6 +314,19 @@ export function WikiRagPage() {
     if (rows.some((row) => row.id === id)) setModalDocId(id)
   }, [rows, searchParams])
 
+  function closeDocument() {
+    setModalDocId(null)
+    setSearchParams(
+      (prev) => {
+        if (!prev.get('doc')) return prev
+        const next = new URLSearchParams(prev)
+        next.delete('doc')
+        return next
+      },
+      { replace: true },
+    )
+  }
+
   useEffect(() => {
     let cancelled = false
     void (async () => {
@@ -1080,7 +1093,7 @@ export function WikiRagPage() {
 
       <AppModal
         open={Boolean(modalDoc)}
-        onClose={() => setModalDocId(null)}
+        onClose={closeDocument}
         title={modalDoc?.original_filename || t('wikirag.page.closeViewer')}
         size="xl"
         zIndexClass="z-[210]"
