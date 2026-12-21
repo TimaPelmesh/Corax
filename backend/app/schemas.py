@@ -1295,6 +1295,18 @@ class WikiRagDocumentContentOut(BaseModel):
     hint: str | None = None
 
 
+class WikiRagPassageOut(BaseModel):
+    chunk_index: int
+    section: str = ""
+    content: str
+
+
+class WikiRagPassagesOut(BaseModel):
+    document_id: int
+    truncated: bool = False
+    passages: list[WikiRagPassageOut] = Field(default_factory=list)
+
+
 class WikiRagDocumentContentUpdate(BaseModel):
     content: str = Field(max_length=2_000_000)
 

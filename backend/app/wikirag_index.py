@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import math
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from sqlalchemy import bindparam, delete, select, text
+from sqlalchemy import and_, bindparam, delete, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -83,6 +84,73 @@ def embed_model() -> str:
     from app.wikirag_options import get_embed_model
 
     return get_embed_model()
+
+
+# Bump when the splitter changes so unchanged files are embedded again.
+_CHUNKER_VERSION = "struct-v3"
+_EMBED_TOKEN_BUDGET = 6000
+_EMBED_MAX_ITEMS = 16
+_PASSAGE_CAP = 8000
+_CODE_RE = re.compile(r"\b[\w./-]*\d[\w./-]*\b", re.UNICODE)
+
+
+def source_digest(text: str) -> str:
+    return hashlib.sha256((text or "").encode("utf-8", errors="replace")).hexdigest()
+
+
+def embed_fingerprint(model: str | None) -> str:
+    return f"{(model or '').strip()}|{_CHUNKER_VERSION}"[:160]
+
+
+def estimate_tokens(text: str) -> int:
+    """Character budget close enough to refuse a 64-chunk wall of long passages."""
+    return max(1, (len(text or "") + 3) // 4)
+
+
+def pack_embed_batches(texts: list[str]) -> list[list[int]]:
+    """Group similar lengths under a token budget. Original order is restored by the caller."""
+    order = sorted(range(len(texts)), key=lambda i: (estimate_tokens(texts[i]), i))
+    batches: list[list[int]] = []
+    current: list[int] = []
+    tokens = 0
+    for index in order:
+        cost = estimate_tokens(texts[index])
+        if current and (tokens + cost > _EMBED_TOKEN_BUDGET or len(current) >= _EMBED_MAX_ITEMS):
+            batches.append(current)
+            current = []
+            tokens = 0
+        current.append(index)
+        tokens += cost
+    if current:
+        batches.append(current)
+    return batches
+
+
+def passage_excerpt(text: str, limit: int = _PASSAGE_CAP) -> str:
+    """Full stored passage for the reader. Cut only on a line, and only past the cap."""
+    raw = (text or "").strip()
+    if len(raw) <= limit:
+        return raw
+    cut = raw.rfind("\n", 0, limit)
+    if cut < limit // 2:
+        cut = limit
+    return raw[:cut].rstrip()
+
+
+def query_codes(question: str) -> list[str]:
+    """Order numbers, article ids and error codes that full-text stemming drops."""
+    found: list[str] = []
+    seen: set[str] = set()
+    for match in _CODE_RE.finditer(question or ""):
+        token = match.group(0).strip(".,;:()[]«»\"'")
+        key = token.lower()
+        if len(token) < 3 or key in seen:
+            continue
+        seen.add(key)
+        found.append(token)
+        if len(found) >= 6:
+            break
+    return found
 
 
 def chunk_size() -> int:
@@ -880,31 +948,87 @@ async def _embed_ollama_native(
     return out
 
 
-async def embed_texts(texts: list[str]) -> list[list[float]]:
-    """Embed texts via OpenAI-compatible /v1/embeddings, with Ollama native fallback.
+async def _embed_retry(call, part: list[str]) -> list[list[float]]:
+    """Three attempts, then split the batch. Order of `part` is preserved."""
+    import asyncio
 
-    Matches LangChain OllamaEmbeddings throughput: large batches + /api/embed when available.
+    last: Exception | None = None
+    for attempt in range(3):
+        try:
+            return await call(part)
+        except Exception as exc:
+            last = exc
+            if attempt < 2:
+                await asyncio.sleep(0.35 * (2**attempt))
+    if len(part) <= 1:
+        raise last or RuntimeError("embed failed")
+    mid = max(1, len(part) // 2)
+    left = await _embed_retry(call, part[:mid])
+    right = await _embed_retry(call, part[mid:])
+    return left + right
+
+
+async def embed_texts(texts: list[str]) -> list[list[float]]:
+    """Embed via /v1/embeddings, then Ollama /api/embed.
+
+    Batches are packed by estimated tokens and similar length so one long chunk
+    does not sit in a 64-item request and time out the rest.
     """
     if not texts:
         return []
     base = embed_base_url()
     model = embed_model()
-    # Script uses timeout=120; large bge-m3 batches need headroom.
     timeout = httpx.Timeout(connect=5.0, read=120.0, write=60.0, pool=10.0)
+    batches = pack_embed_batches(texts)
     last_err: Exception | None = None
-    batch = 64
+
+    def _place(slots: list[list[float] | None], ids: list[int], got: list[list[float]]) -> None:
+        if len(got) != len(ids):
+            raise RuntimeError("embeddings: batch size mismatch")
+        for idx, vec in zip(ids, got):
+            slots[idx] = vec
 
     async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-        vectors, err = await _embed_openai_batches(client, base, model, texts, batch=batch)
-        if vectors is not None and len(vectors) == len(texts):
-            return vectors
-        last_err = err
+
+        async def openai_part(part: list[str]) -> list[list[float]]:
+            got, err = await _embed_openai_batches(client, base, model, part, batch=max(1, len(part)))
+            if got is None:
+                raise err or RuntimeError("embeddings failed")
+            return got
+
+        slots: list[list[float] | None] = [None] * len(texts)
+        try:
+            for ids in batches:
+                part = [texts[i] for i in ids]
+                log.info(
+                    "wikirag_embed_batch",
+                    extra={"items": len(part), "tokens": sum(estimate_tokens(item) for item in part), "via": "openai"},
+                )
+                _place(slots, ids, await _embed_retry(openai_part, part))
+            if all(vec is not None for vec in slots):
+                return [vec for vec in slots if vec is not None]
+        except Exception as exc:
+            last_err = exc
 
         root = _ollama_root(base)
+
+        async def ollama_part(part: list[str]) -> list[list[float]]:
+            return await _embed_ollama_native(client, root, model, part, batch=max(1, len(part)))
+
         try:
-            return await _embed_ollama_native(client, root, model, texts, batch=batch)
-        except Exception as e:
-            last_err = e
+            slots = [None] * len(texts)
+            for ids in batches:
+                part = [texts[i] for i in ids]
+                log.info(
+                    "wikirag_embed_batch",
+                    extra={"items": len(part), "tokens": sum(estimate_tokens(item) for item in part), "via": "ollama"},
+                )
+                _place(slots, ids, await _embed_retry(ollama_part, part))
+            if any(vec is None for vec in slots):
+                raise RuntimeError("Ollama embeddings: incomplete batch")
+            return [vec for vec in slots if vec is not None]
+        except Exception as exc:
+            last_err = exc
 
     hint = (
         f"Нет связи с моделью эмбеддингов ({base}, model={model}). "
@@ -1163,10 +1287,6 @@ async def index_document(db: AsyncSession, doc_id: int) -> WikiRagDocument:
     if row is None:
         raise ValueError(f"document {doc_id} not found")
 
-    row.index_status = INDEX_PENDING
-    row.index_error = None
-    await db.commit()
-
     path = _doc_storage_path(row)
     try:
         if not path.is_file():
@@ -1179,11 +1299,28 @@ async def index_document(db: AsyncSession, doc_id: int) -> WikiRagDocument:
         else:
             pieces = prepare_document_chunks(row.original_filename, kind, text or "", path=path)
 
+        digest = source_digest(text or "")
+        finger = embed_fingerprint(embed_model())
+        if (
+            pieces
+            and row.content_hash == digest
+            and row.embed_fingerprint == finger
+            and row.index_status == INDEX_READY
+            and int(row.chunk_count or 0) > 0
+        ):
+            return row
+
+        row.index_status = INDEX_PENDING
+        row.index_error = None
+        await db.commit()
+
         await db.execute(delete(WikiRagChunk).where(WikiRagChunk.document_id == doc_id))
 
         if not pieces:
             row.chunk_count = 0
             row.outline_json = None
+            row.content_hash = digest
+            row.embed_fingerprint = embed_fingerprint("off")
             row.index_status = INDEX_READY
             row.index_error = None
             row.indexed_at = datetime.now(timezone.utc)
@@ -1224,6 +1361,8 @@ async def index_document(db: AsyncSession, doc_id: int) -> WikiRagDocument:
 
         row.chunk_count = len(pieces)
         _remember_outline(row, pieces)
+        row.content_hash = digest
+        row.embed_fingerprint = finger if vectors_ok else embed_fingerprint("off")
         row.index_status = INDEX_READY
         if embed_note:
             row.index_error = embed_note
@@ -1329,6 +1468,8 @@ async def index_document_keyword_only(db: AsyncSession, doc_id: int) -> WikiRagD
         await _refresh_search_vectors_for_document(db, doc_id)
         row.chunk_count = len(pieces)
         _remember_outline(row, pieces)
+        row.content_hash = source_digest(text or "")
+        row.embed_fingerprint = embed_fingerprint("off")
         row.index_status = INDEX_READY
         row.index_error = (
             f"embed:off — быстрая индексация без векторов ({embed_model()}). "
@@ -1471,16 +1612,145 @@ async def _retrieve_keyword_chunks(
     return candidates[:top_k]
 
 
+def _like_escape(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+async def _retrieve_exact_chunks(
+    db: AsyncSession,
+    question: str,
+    doc_ids: list[int],
+    doc_by_id: dict[int, WikiRagDocument],
+    *,
+    top_k: int,
+) -> list[RetrievedChunk]:
+    """Literal match for order numbers and error codes that FTS stems away."""
+    codes = query_codes(question)
+    if not codes or not doc_ids:
+        return []
+    clauses = []
+    params: dict[str, Any] = {"ids": doc_ids, "limit": top_k}
+    for index, code in enumerate(codes):
+        key = f"p{index}"
+        params[key] = f"%{_like_escape(code.lower())}%"
+        clauses.append(f"lower(c.content) LIKE :{key} ESCAPE '\\'")
+    try:
+        rows = (
+            await db.execute(
+                text(
+                    f"""
+                    SELECT c.document_id, c.chunk_index, c.content, c.source_kind, c.source_table,
+                           c.hostname, c.computer_id, d.original_filename AS filename,
+                           1.0 AS score
+                    FROM wiki_rag_chunks c
+                    JOIN wiki_rag_documents d ON d.id = c.document_id
+                    WHERE c.document_id IN :ids
+                      AND ({' OR '.join(clauses)})
+                    ORDER BY c.document_id, c.chunk_index
+                    LIMIT :limit
+                    """
+                ).bindparams(bindparam("ids", expanding=True)),
+                params,
+            )
+        ).mappings().all()
+    except Exception as exc:
+        log.info("wikirag_exact_search_failed", extra={"error": str(exc)[:300]})
+        return []
+    return [_retrieved_from_row(dict(row), set()) for row in rows]
+
+
+def _rerank_deterministic(question: str, chunks: list[RetrievedChunk]) -> list[RetrievedChunk]:
+    """Stable second pass: exact codes, then shared words, then fusion score."""
+    keywords = context_keywords(question)
+    codes = [code.lower() for code in query_codes(question)]
+
+    def sort_key(chunk: RetrievedChunk) -> tuple:
+        hay = f"{chunk.filename}\n{chunk.content}".lower()
+        code_hits = sum(1 for code in codes if code in hay)
+        overlap = sum(1 for word in keywords if word in hay)
+        return (-code_hits, -overlap, -float(chunk.score), chunk.document_id, chunk.chunk_index)
+
+    return sorted(chunks, key=sort_key)
+
+
+async def _attach_neighbors(
+    db: AsyncSession,
+    ranked: list[RetrievedChunk],
+    doc_by_id: dict[int, WikiRagDocument],
+    *,
+    limit: int,
+) -> list[RetrievedChunk]:
+    """Keep the sentence before and after a hit so the passage is not a mid-cut."""
+    if not ranked:
+        return []
+    wanted: list[tuple[int, int]] = []
+    have = {_chunk_key(chunk) for chunk in ranked}
+    for chunk in ranked:
+        for delta in (-1, 1):
+            key = (chunk.document_id, chunk.chunk_index + delta)
+            if key[1] < 0 or key in have:
+                continue
+            have.add(key)
+            wanted.append(key)
+    neighbors: dict[tuple[int, int], RetrievedChunk] = {}
+    if wanted:
+        try:
+            rows = (
+                await db.execute(
+                    select(WikiRagChunk)
+                    .where(
+                        or_(
+                            *[
+                                and_(
+                                    WikiRagChunk.document_id == doc_id,
+                                    WikiRagChunk.chunk_index == chunk_index,
+                                )
+                                for doc_id, chunk_index in wanted[:48]
+                            ]
+                        )
+                    )
+                    .options(selectinload(WikiRagChunk.document))
+                )
+            ).scalars().all()
+            for row in rows:
+                item = _retrieved_from_chunk(row, doc_by_id, 0.0)
+                neighbors[_chunk_key(item)] = item
+        except Exception as exc:
+            log.info("wikirag_neighbor_failed", extra={"error": str(exc)[:300]})
+    out: list[RetrievedChunk] = []
+    seen: set[tuple[int, int]] = set()
+    for chunk in ranked:
+        prev = neighbors.get((chunk.document_id, chunk.chunk_index - 1))
+        nxt = neighbors.get((chunk.document_id, chunk.chunk_index + 1))
+        for item in (prev, chunk, nxt):
+            if item is None:
+                continue
+            key = _chunk_key(item)
+            if key in seen:
+                continue
+            if item is not chunk:
+                item.score = chunk.score
+            seen.add(key)
+            out.append(item)
+            if len(out) >= limit:
+                return out
+    return out
+
+
 def _rrf_fuse(
     semantic: list[RetrievedChunk],
     lexical: list[RetrievedChunk],
     *,
     top_k: int,
+    extra: list[list[RetrievedChunk]] | None = None,
 ) -> list[RetrievedChunk]:
     """Fuse independent dense and lexical rankings without mixing score scales."""
     merged: dict[tuple[int, int], RetrievedChunk] = {}
     scores: dict[tuple[int, int], float] = {}
-    for ranking in (semantic, lexical):
+    rankings: list[list[RetrievedChunk]] = [semantic, lexical]
+    if extra:
+        rankings.extend(extra)
+    for ranking in rankings:
         for rank, item in enumerate(ranking, start=1):
             key = _chunk_key(item)
             merged.setdefault(key, item)
@@ -1507,13 +1777,15 @@ async def retrieve_relevant_chunks(
     k = top_k or retrieve_top_k()
 
     keywords = context_keywords(question)
+    pool = max(k * 3, k)
     lexical = await _retrieve_keyword_chunks(
-        db, question, doc_ids, doc_by_id, top_k=max(k * 3, k)
+        db, question, doc_ids, doc_by_id, top_k=pool
     )
+    exact = await _retrieve_exact_chunks(db, question, doc_ids, doc_by_id, top_k=pool)
     semantic: list[RetrievedChunk] = []
     try:
         q_vec = await embed_query(question)
-        vec_hits = await search_by_vector(db, q_vec, doc_ids, top_k=max(k * 3, k))
+        vec_hits = await search_by_vector(db, q_vec, doc_ids, top_k=pool)
         if vec_hits:
             semantic = [_retrieved_from_row(row, keywords) for row in vec_hits]
         else:
@@ -1530,10 +1802,12 @@ async def retrieve_relevant_chunks(
                 if item.score >= 0.34:
                     semantic.append(item)
             semantic.sort(key=lambda item: (-item.score, item.document_id, item.chunk_index))
-            semantic = semantic[: max(k * 3, k)]
+            semantic = semantic[:pool]
     except Exception as e:
         log.info("wikirag_embed_query_failed", extra={"error": str(e)[:300]})
-    return _rrf_fuse(semantic, lexical, top_k=k)
+    fused = _rrf_fuse(semantic, lexical, top_k=pool, extra=[exact] if exact else None)
+    ranked = _rerank_deterministic(question, fused)[:k]
+    return await _attach_neighbors(db, ranked, doc_by_id, limit=max(k * 3, k))
 
 
 def build_context_from_chunks(
@@ -1558,13 +1832,15 @@ def build_context_from_chunks(
             source_table=ch.source_table,
             hostname=ch.hostname,
         )
-        if used + len(block) > max_chars and blocks:
-            break
         if used + len(block) > max_chars:
-            remain = max_chars - used - 80
-            if remain < 120:
+            if blocks:
                 break
-            block = block[:remain] + "…"
+            cut = block.rfind("\n\n", 0, max_chars)
+            if cut < 400:
+                cut = block.rfind("\n", 0, max_chars)
+            if cut < 400:
+                break
+            block = block[:cut].rstrip()
         blocks.append(block)
         used += len(block)
         if ch.document_id not in seen_meta:

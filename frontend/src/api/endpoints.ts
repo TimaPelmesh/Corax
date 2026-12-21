@@ -142,6 +142,7 @@ import type {
   WikiRagDocContent,
   WikiRagDocumentRow,
   WikiRagMap,
+  WikiRagPassages,
   WikiRagIndexSettings,
   WikiRagIndexStatus,
   WikiRagLmStudioStatus,
@@ -1920,6 +1921,9 @@ export const api = {
 
   wikiRagDocumentContent: (id: number) =>
     request<WikiRagDocContent>(`${API_PREFIX}/wiki-rag/${id}/content`),
+
+  wikiRagDocumentPassages: (id: number) =>
+    request<WikiRagPassages>(`${API_PREFIX}/wiki-rag/${id}/passages`),
 
   saveWikiRagDocumentContent: (id: number, content: string) =>
     request<WikiRagDocContent>(`${API_PREFIX}/wiki-rag/${id}/content`, {

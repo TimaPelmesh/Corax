@@ -42,37 +42,54 @@ def _truncate(text: str, limit: int) -> tuple[str, bool]:
     return text[:limit] + "\n\n… [обрезано]", True
 
 
+def _docx_para_line(para: ET.Element) -> str:
+    style = ""
+    props = para.find(f"{_W_NS}pPr")
+    if props is not None:
+        p_style = props.find(f"{_W_NS}pStyle")
+        if p_style is not None:
+            style = (p_style.get(f"{_W_NS}val") or "").lower()
+    texts = [node.text for node in para.iter(f"{_W_NS}t") if node.text]
+    line = "".join(texts).strip()
+    if not line:
+        return ""
+    level = 0
+    if style.startswith("heading"):
+        digits = "".join(ch for ch in style if ch.isdigit())
+        level = int(digits) if digits else 1
+    elif style in {"title", "subtitle"}:
+        level = 1
+    if 1 <= level <= 6:
+        return f"{'#' * level} {line}"
+    return line
+
+
 def _extract_docx(path: Path) -> str:
-    """Paragraphs, with Word heading styles turned into markdown headings."""
+    """Paragraphs and tables. Headings become markdown; a table stays one row per line."""
     try:
         with zipfile.ZipFile(path) as zf:
             xml = zf.read("word/document.xml")
         root = ET.fromstring(xml)
     except (OSError, zipfile.BadZipFile, ET.ParseError, KeyError, ValueError):
         return ""
+    body = root.find(f"{_W_NS}body")
+    nodes = list(body) if body is not None else list(root)
     lines: list[str] = []
-    for para in root.iter(f"{_W_NS}p"):
-        style = ""
-        props = para.find(f"{_W_NS}pPr")
-        if props is not None:
-            p_style = props.find(f"{_W_NS}pStyle")
-            if p_style is not None:
-                style = (p_style.get(f"{_W_NS}val") or "").lower()
-        texts = [node.text for node in para.iter(f"{_W_NS}t") if node.text]
-        line = "".join(texts).strip()
-        if not line:
+    for node in nodes:
+        if node.tag == f"{_W_NS}tbl":
+            for row in node.findall(f"{_W_NS}tr"):
+                cells: list[str] = []
+                for cell in row.findall(f"{_W_NS}tc"):
+                    bits = [_docx_para_line(para) for para in cell.findall(f"{_W_NS}p")]
+                    cells.append(" ".join(bit for bit in bits if bit).strip())
+                if any(cells):
+                    lines.append("| " + " | ".join(cells) + " |")
             lines.append("")
             continue
-        level = 0
-        if style.startswith("heading"):
-            digits = "".join(ch for ch in style if ch.isdigit())
-            level = int(digits) if digits else 1
-        elif style in {"title", "subtitle"}:
-            level = 1
-        if 1 <= level <= 6:
-            lines.append(f"{'#' * level} {line}")
-        else:
-            lines.append(line)
+        if node.tag != f"{_W_NS}p":
+            continue
+        line = _docx_para_line(node)
+        lines.append(line if line else "")
     return "\n".join(lines)
 
 

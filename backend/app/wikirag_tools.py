@@ -42,7 +42,7 @@ from app.wikirag_corax import (
 )
 from app.network_classify import infer_network_role
 from app.printer_cleanup import is_noise_printer_name
-from app.wikirag_index import build_context_from_chunks, retrieve_relevant_chunks
+from app.wikirag_index import build_context_from_chunks, passage_excerpt, retrieve_relevant_chunks
 from app.wikirag_lm import QuestionFocus, classify_wikirag_question
 
 _LAST_TOOL_DATA: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
@@ -133,7 +133,7 @@ class ToolPack:
             item: dict[str, Any] = {
                 "kind": s.kind,
                 "label": s.label,
-                "excerpt": (s.excerpt or "")[:280],
+                "excerpt": passage_excerpt(s.excerpt or ""),
             }
             if s.document_id is not None:
                 item["document_id"] = s.document_id
@@ -210,7 +210,7 @@ async def tool_search_wiki(
             computer_id=getattr(ch, "computer_id", None),
             source_table=getattr(ch, "source_table", None),
             score=ch.score,
-            excerpt=(ch.content or "")[:220],
+            excerpt=passage_excerpt(ch.content or ""),
         )
         for ch in ranked
     ]
@@ -567,7 +567,7 @@ async def tool_search_printers(
                     kind="corax_tool",
                     label=card.split("| name=", 1)[-1].split(" |", 1)[0][:80],
                     source_table="printers",
-                    excerpt=card[:220],
+                    excerpt=passage_excerpt(card),
                 )
             )
         if len(cards) > show_n:
@@ -584,7 +584,7 @@ async def tool_search_printers(
                 label=f"Принтер {p.name}",
                 hostname=p.name,
                 source_table="printers",
-                excerpt=card[:220],
+                excerpt=passage_excerpt(card),
             )
         )
     if len(matched) > len(show):
@@ -751,7 +751,7 @@ async def tool_get_computer(db: AsyncSession, hostnames: list[str]) -> tuple[str
                 hostname=pc.hostname,
                 computer_id=pc.id,
                 source_table="computers",
-                excerpt=card[:220],
+                excerpt=passage_excerpt(card),
             )
         )
     return "\n".join(lines), sources
@@ -790,7 +790,7 @@ async def tool_search_computers(
                 kind="corax_tool",
                 label=f"Слабые ПК ({min(12, len(computers))} из {len(computers)})",
                 source_table="computers",
-                excerpt=table[:220],
+                excerpt=passage_excerpt(table),
             )
         ]
         return _clip_tool_text(f"### tool:search_computers\n{table}"), sources
@@ -839,7 +839,7 @@ async def tool_search_computers(
                 hostname=pc.hostname,
                 computer_id=pc.id,
                 source_table="computers",
-                excerpt=card[:220],
+                excerpt=passage_excerpt(card),
             )
         )
     if len(matched) > len(show):
@@ -962,7 +962,7 @@ async def tool_search_tickets(db: AsyncSession, question: str) -> tuple[str, lis
                 hostname=host or None,
                 computer_id=int(cid) if cid is not None else None,
                 source_table="tickets",
-                excerpt=line[:220],
+                excerpt=passage_excerpt(line),
             )
         )
     if len(matched) > len(show):
@@ -1022,7 +1022,7 @@ async def tool_get_ticket(db: AsyncSession, ticket_id: str) -> tuple[str, list[R
         kind="corax_tool",
         label=f"Заявка #{number}",
         source_table="tickets",
-        excerpt=line[:220],
+        excerpt=passage_excerpt(line),
     )
     return "\n".join(lines), [source]
 
@@ -1100,7 +1100,7 @@ async def tool_get_network_device(db: AsyncSession, needles: list[str]) -> tuple
                 label=f"Сеть {dev.hostname or dev.ip_address or dev.id}",
                 hostname=dev.hostname,
                 source_table="network",
-                excerpt=card[:220],
+                excerpt=passage_excerpt(card),
             )
         )
     return "\n".join(lines), sources

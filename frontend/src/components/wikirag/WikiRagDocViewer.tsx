@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { api, type WikiRagDocContent, type WikiRagDocumentRow } from '../../api'
+import { WikiRagMarkdown } from './WikiRagMarkdown'
 import { useT } from '../../i18n/LocaleContext'
 import { useToast } from '../../ToastContext'
 
@@ -245,11 +246,15 @@ export function WikiRagDocViewer({
 
         ) : (
 
-          <pre className="whitespace-pre-wrap break-words rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)] p-3 font-mono text-xs leading-relaxed text-[var(--color-fg)]">
+          <div className="km-sheet">
 
-            {content?.content?.trim() || '—'}
+            <div className="km-sheet-read whitespace-pre-wrap">
 
-          </pre>
+              {content?.content?.trim() ? <WikiRagMarkdown text={content.content} /> : '—'}
+
+            </div>
+
+          </div>
 
         )}
 

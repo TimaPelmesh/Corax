@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { WikiRagChatParsed } from '../../api'
 import { useT } from '../../i18n/LocaleContext'
-import { AppDrawer } from '../ui/AppDrawer'
 import {
   isWikiRagChatPending,
   loadWikiRagChats,
@@ -92,7 +91,7 @@ function WikiRagSources({
 
   return (
     <ol className="m-0 list-none space-y-2 p-0">
-      {sources.slice(0, 12).map((source, index) => {
+      {sources.slice(0, 24).map((source, index) => {
         const fullPath = (source.filename || source.label || '').replace(/\\/g, '/')
         const baseName =
           fullPath.split('/').filter(Boolean).pop() || t('wikirag.chat.sourceFallback')
@@ -108,7 +107,7 @@ function WikiRagSources({
               {index + 1}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] font-semibold text-[var(--color-fg)]">
+              <span className="block text-[13px] font-semibold text-[#1c1917]">
                 {baseName}
               </span>
               {meta ? (
@@ -117,7 +116,7 @@ function WikiRagSources({
                 </span>
               ) : null}
               {source.excerpt ? (
-                <span className="mt-1.5 line-clamp-3 block text-[11px] leading-relaxed text-[var(--color-fg-muted)]">
+                <span className="mt-2 block whitespace-pre-wrap text-[15px] leading-relaxed text-[#1c1917]">
                   {source.excerpt}
                 </span>
               ) : null}
@@ -129,13 +128,13 @@ function WikiRagSources({
             {source.document_id ? (
               <button
                 type="button"
-                className="flex w-full items-start gap-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-left transition hover:bg-[var(--color-bg-muted)]"
+                className="flex w-full items-start gap-2.5 rounded-xl border border-[#e7e5e4] bg-white px-3 py-3 text-left"
                 onClick={() => onOpenDocument?.(source.document_id)}
               >
                 {content}
               </button>
             ) : (
-              <div className="flex items-start gap-2.5 rounded-xl border border-[var(--color-border)] px-3 py-2.5">
+              <div className="flex items-start gap-2.5 rounded-xl border border-[#e7e5e4] bg-white px-3 py-3">
                 {content}
               </div>
             )}
@@ -170,7 +169,6 @@ export function WikiRagChat({
   const draftApplied = useRef(false)
   const [pendingTick, setPendingTick] = useState(0)
   const [sessionsOpen, setSessionsOpen] = useState(false)
-  const [sourcesFor, setSourcesFor] = useState<number | null>(null)
   const [promptOpen, setPromptOpen] = useState(false)
   const [chatMode, setChatMode] = useState<WikiRagChatMode>(loadChatMode)
   const [lmModel, setLmModel] = useState(() => loadWikiRagLmSettings().model)
@@ -214,15 +212,6 @@ export function WikiRagChat({
   }, [sessions, activeId])
 
   useEffect(() => subscribeWikiRagChats(hydrate), [hydrate])
-
-  useEffect(() => {
-    if (sourcesFor === null) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSourcesFor(null)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [sourcesFor])
 
   const [filePreview, setFilePreview] = useState<number | null>(null)
   const wasSending = useRef(false)
@@ -334,8 +323,6 @@ export function WikiRagChat({
     if (streamingThis) return true
     return Boolean(cleanAssistantText(assistantRawText(turn)).trim())
   })
-  const sourceTurn = sourcesFor === null ? null : turns[sourcesFor]
-
   return (
     <div className="relative flex h-full min-h-0 overflow-hidden text-[var(--color-fg)]">
       {sessionsOpen ? (
@@ -615,8 +602,10 @@ export function WikiRagChat({
                       ) : null}
 
                       {display || !streamingThis ? (
-                        <div className="wikirag-answer-body">
-                          <WikiRagStreamAnswer text={display} streaming={streamingThis} />
+                        <div className="km-sheet wikirag-answer-body">
+                          <div className="km-sheet-read">
+                            <WikiRagStreamAnswer text={display} streaming={streamingThis} />
+                          </div>
                         </div>
                       ) : null}
 
@@ -645,6 +634,18 @@ export function WikiRagChat({
                         </div>
                       ) : null}
 
+                      {!streamingThis && turn.parsed?.sources?.length ? (
+                        <div className="km-sheet">
+                          <p className="km-sheet-kicker">{t('wikirag.chat.sources')}</p>
+                          <div className="km-sheet-read !pt-3">
+                            <WikiRagSources
+                              sources={turn.parsed.sources}
+                              onOpenDocument={onOpenDocument}
+                            />
+                          </div>
+                        </div>
+                      ) : null}
+
                       <div className="flex flex-wrap items-center gap-2">
                         <WikiRagTokenRate
                           provider={turn.meta?.llm?.provider || turn.meta?.provider}
@@ -654,18 +655,6 @@ export function WikiRagChat({
                           streamStartedAt={turn.streamStartedAt}
                           tokensPerSecond={turn.tokensPerSecond}
                         />
-                        {turn.parsed?.sources?.length ? (
-                          <button
-                            type="button"
-                            onClick={() => setSourcesFor(turnIdx)}
-                            className="inline-flex items-center gap-2 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-fg-muted)] transition hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]"
-                          >
-                            {t('wikirag.chat.sources')}
-                            <span className="rounded-full bg-[var(--color-primary-muted)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--color-primary)]">
-                              {turn.parsed.sources.length}
-                            </span>
-                          </button>
-                        ) : null}
                       </div>
                     </div>
                   )}
@@ -731,23 +720,6 @@ export function WikiRagChat({
         </div>
       </div>
       </div>
-      <AppDrawer
-        open={Boolean(sourceTurn?.parsed?.sources?.length)}
-        onClose={() => setSourcesFor(null)}
-        title={t('wikirag.chat.sources')}
-        subtitle={sourceTurn?.parsed?.sources?.length ? String(sourceTurn.parsed.sources.length) : undefined}
-        width="md"
-      >
-        {sourceTurn?.parsed?.sources?.length ? (
-          <WikiRagSources
-            sources={sourceTurn.parsed.sources}
-            onOpenDocument={(id) => {
-              setSourcesFor(null)
-              onOpenDocument?.(id)
-            }}
-          />
-        ) : null}
-      </AppDrawer>
     </div>
   )
 }

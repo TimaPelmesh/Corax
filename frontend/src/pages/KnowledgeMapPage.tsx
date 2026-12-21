@@ -1,6 +1,7 @@
 import { type DragEvent as ReactDragEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, type WikiRagMapLink, type WikiRagMapNode } from '../api'
+import { api, type WikiRagMapLink, type WikiRagMapNode, type WikiRagPassage } from '../api'
+import { WikiRagMarkdown } from '../components/wikirag/WikiRagMarkdown'
 import { PageHeader } from '../components/PageHeader'
 import { StatusPill, type StatusPillTone } from '../components/ui/StatusPill'
 import { useT } from '../i18n/LocaleContext'
@@ -55,6 +56,11 @@ export function KnowledgeMapPage({
   const [creating, setCreating] = useState(false)
   const [body, setBody] = useState('')
   const [editable, setEditable] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [docKind, setDocKind] = useState('')
+  const [truncatedDoc, setTruncatedDoc] = useState(false)
+  const [passages, setPassages] = useState<WikiRagPassage[]>([])
+  const [passagesCut, setPassagesCut] = useState(false)
   const [contentState, setContentState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [saving, setSaving] = useState(false)
   const [savedMark, setSavedMark] = useState(false)
@@ -167,11 +173,17 @@ export function KnowledgeMapPage({
     if (!docId) {
       setBody('')
       setEditable(false)
+      setEditing(false)
+      setDocKind('')
+      setTruncatedDoc(false)
+      setPassages([])
+      setPassagesCut(false)
       setContentState('idle')
       return
     }
     let dead = false
     setContentState('loading')
+    setEditing(false)
     setSavedMark(false)
     void api
       .wikiRagDocumentContent(docId)
@@ -181,10 +193,25 @@ export function KnowledgeMapPage({
         baseline.current = text
         setBody(text)
         setEditable(Boolean(doc.editable))
+        setDocKind(doc.kind || '')
+        setTruncatedDoc(Boolean(doc.truncated))
         setContentState('ready')
       })
       .catch(() => {
         if (!dead) setContentState('error')
+      })
+    void api
+      .wikiRagDocumentPassages(docId)
+      .then((page) => {
+        if (dead) return
+        setPassages(page.passages || [])
+        setPassagesCut(Boolean(page.truncated))
+      })
+      .catch(() => {
+        if (!dead) {
+          setPassages([])
+          setPassagesCut(false)
+        }
       })
     return () => {
       dead = true
@@ -419,22 +446,63 @@ export function KnowledgeMapPage({
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-fg-subtle)]">
-          {t('knowledgeMap.editorLabel')}
-        </p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-fg-subtle)]">
+            {editing ? t('knowledgeMap.editorLabel') : t('knowledgeMap.reading')}
+          </p>
+          {editable && contentState === 'ready' ? (
+            <button
+              type="button"
+              className="text-[11px] font-semibold text-[var(--color-primary)]"
+              onClick={() => setEditing((value) => !value)}
+            >
+              {editing ? t('knowledgeMap.reading') : t('knowledgeMap.editNote')}
+            </button>
+          ) : null}
+        </div>
         {contentState === 'loading' ? <p className="text-xs text-[var(--color-fg-muted)]">{t('common.loading')}</p> : null}
         {contentState === 'error' ? <p className="text-xs text-[var(--color-error-fg)]">{t('knowledgeMap.contentError')}</p> : null}
         {contentState === 'ready' ? (
-          <textarea
-            className="app-input min-h-40 w-full flex-1 resize-none font-mono text-xs leading-relaxed"
-            value={body}
-            readOnly={!editable}
-            aria-label={t('knowledgeMap.editorLabel')}
-            onChange={(event) => {
-              setBody(event.target.value)
-              setSavedMark(false)
-            }}
-          />
+          <div className="km-sheet flex min-h-0 flex-1 flex-col overflow-y-auto">
+            {editing ? (
+              <textarea
+                className="km-sheet-edit min-h-48 flex-1"
+                value={body}
+                aria-label={t('knowledgeMap.editorLabel')}
+                onChange={(event) => {
+                  setBody(event.target.value)
+                  setSavedMark(false)
+                }}
+              />
+            ) : (
+              <div className="km-sheet-read">
+                {docKind === 'image' ? (
+                  <p>{t('knowledgeMap.readOnly')}</p>
+                ) : body.trim() ? (
+                  <WikiRagMarkdown text={body} />
+                ) : (
+                  <p>{t('knowledgeMap.readOnly')}</p>
+                )}
+                {truncatedDoc ? <p className="km-passage-title mt-4">{t('knowledgeMap.truncatedFile')}</p> : null}
+              </div>
+            )}
+            <p className="km-sheet-kicker">{t('knowledgeMap.passages')}</p>
+            {passages.length === 0 ? (
+              <p className="km-sheet-read !pt-2 text-[14px]">{t('knowledgeMap.passagesEmpty')}</p>
+            ) : (
+              passages.map((passage) => (
+                <article key={passage.chunk_index} className="km-passage">
+                  <h3 className="km-passage-title">
+                    {passage.section || t('knowledgeMap.passageN', { n: passage.chunk_index + 1 })}
+                  </h3>
+                  <div className="km-sheet-read !p-0">
+                    <WikiRagMarkdown text={passage.content} />
+                  </div>
+                </article>
+              ))
+            )}
+            {passagesCut ? <p className="km-sheet-read !pt-2 text-[14px]">{t('knowledgeMap.passagesCut')}</p> : null}
+          </div>
         ) : null}
         {contentState === 'ready' && !editable ? (
           <p className="text-[11px] text-[var(--color-fg-muted)]">{t('knowledgeMap.readOnly')}</p>
@@ -724,7 +792,7 @@ export function KnowledgeMapPage({
               </g>
             </svg>
           </div>
-          <aside className="hidden min-h-0 w-[min(26rem,40%)] shrink-0 flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-surface)] md:flex">
+          <aside className="hidden min-h-0 w-[min(36rem,46%)] shrink-0 flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-surface)] md:flex">
             <div className="flex min-h-0 flex-1 flex-col px-3 py-3">{inspector}</div>
           </aside>
         </div>

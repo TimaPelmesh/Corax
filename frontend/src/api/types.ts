@@ -1734,6 +1734,18 @@ export type WikiRagDocContent = {
   hint: string | null
 }
 
+export type WikiRagPassage = {
+  chunk_index: number
+  section: string
+  content: string
+}
+
+export type WikiRagPassages = {
+  document_id: number
+  truncated: boolean
+  passages: WikiRagPassage[]
+}
+
 export type WikiRagLmStudioStatus = {
   ok: boolean
   models: string[]

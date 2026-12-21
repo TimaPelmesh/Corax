@@ -2706,6 +2706,20 @@ def _migrate_wiki_rag_outline(sync_conn) -> None:
 _MIGRATIONS.append(("2026-12-21_wiki_rag_outline", _migrate_wiki_rag_outline))
 
 
+def _migrate_wiki_rag_index_fingerprint(sync_conn) -> None:
+    """Хэш текста и отпечаток модели: повторная индексация не пересчитывает те же файлы."""
+    if "wiki_rag_documents" not in _table_names(sync_conn):
+        return
+    cols = _column_names(sync_conn, "wiki_rag_documents")
+    if "content_hash" not in cols:
+        sync_conn.execute(text("ALTER TABLE wiki_rag_documents ADD COLUMN content_hash VARCHAR(64)"))
+    if "embed_fingerprint" not in cols:
+        sync_conn.execute(text("ALTER TABLE wiki_rag_documents ADD COLUMN embed_fingerprint VARCHAR(160)"))
+
+
+_MIGRATIONS.append(("2026-12-21_wiki_rag_index_fingerprint", _migrate_wiki_rag_index_fingerprint))
+
+
 def _fix_postgres_serial_sequences(sync_conn) -> None:
     """Синхронизирует SERIAL/IDENTITY после импорта строк с явным id (SQLite → PostgreSQL)."""
     if sync_conn.dialect.name != "postgresql":

@@ -40,6 +40,8 @@ from app.schemas import (
     WikiRagIndexStatusOut,
     WikiRagLmStudioStatus,
     WikiRagMapOut,
+    WikiRagPassageOut,
+    WikiRagPassagesOut,
     WikiRagReindexOut,
     WikiRagResearchRequest,
 )
@@ -86,6 +88,7 @@ from app.wikirag_index import (
     INDEX_PENDING,
     INDEX_READY,
     build_context_from_chunks,
+    passage_excerpt,
     render_knowledge_card,
     retrieve_relevant_chunks,
     retrieve_top_k,
@@ -872,7 +875,7 @@ async def _prepare_chat_messages(
                 "document_id": ch.document_id,
                 "filename": fname,
                 "label": base,
-                "excerpt": (ch.content or "")[:280],
+                "excerpt": passage_excerpt(ch.content or ""),
                 "score": ch.score,
                 "source_table": ch.source_table,
                 "hostname": ch.hostname,
@@ -978,7 +981,7 @@ def _attach_rag_sources(parsed: dict[str, Any], rag_sources: list[dict[str, Any]
         item: dict[str, Any] = {
             "document_id": int(s["document_id"]) if s.get("document_id") is not None else 0,
             "filename": str(s.get("filename") or s.get("label") or "источник"),
-            "excerpt": str(s.get("excerpt") or "")[:280],
+            "excerpt": passage_excerpt(str(s.get("excerpt") or "")),
         }
         for opt in ("kind", "label", "chunk_index", "hostname", "computer_id", "source_table", "score"):
             if s.get(opt) is not None:
@@ -1957,6 +1960,48 @@ async def upload_document(
     row.uploaded_by = current
     _queue_index_if_enabled(row.id)
     return _doc_to_out(row)
+
+
+def _passage_section(raw: str | None) -> str:
+    if not raw:
+        return ""
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    return str(data.get("section") or "").strip()[:160]
+
+
+@router.get("/{doc_id}/passages", response_model=WikiRagPassagesOut)
+async def get_document_passages(
+    doc_id: int,
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Full indexed passages for the reader. The chat excerpt is not a substitute."""
+    await _get_doc_row(doc_id, db, require_file=False)
+    result = await db.execute(
+        select(WikiRagChunk)
+        .where(WikiRagChunk.document_id == doc_id)
+        .order_by(WikiRagChunk.chunk_index.asc())
+    )
+    rows = list(result.scalars().all())
+    cap = 200
+    shown = rows[:cap]
+    return WikiRagPassagesOut(
+        document_id=doc_id,
+        truncated=len(rows) > cap,
+        passages=[
+            WikiRagPassageOut(
+                chunk_index=int(row.chunk_index or 0),
+                section=_passage_section(row.meta_json),
+                content=row.content or "",
+            )
+            for row in shown
+        ],
+    )
 
 
 @router.get("/{doc_id}/content", response_model=WikiRagDocumentContentOut)

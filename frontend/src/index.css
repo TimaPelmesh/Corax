@@ -667,6 +667,68 @@ body {
   overflow-anchor: none;
 }
 
+.km-sheet {
+  --color-fg: #1c1917;
+  --color-fg-muted: #44403c;
+  --color-fg-subtle: #57534e;
+  --color-primary: #1d4ed8;
+  --color-border: #e7e5e4;
+  --color-bg: #ffffff;
+  --color-bg-muted: #f5f5f4;
+  --color-surface: #ffffff;
+  background: #ffffff;
+  color: #1c1917;
+  border: 1px solid #e7e5e4;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.04);
+}
+
+.km-sheet-read {
+  padding: 1.15rem 1.25rem 1.35rem;
+  font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', Palatino, serif;
+  font-size: 15.5px;
+  line-height: 1.65;
+}
+
+.km-sheet-edit {
+  min-height: 16rem;
+  width: 100%;
+  resize: none;
+  border: 0;
+  background: #ffffff;
+  color: #1c1917;
+  padding: 1.15rem 1.25rem;
+  font-family: Georgia, 'Iowan Old Style', Palatino, serif;
+  font-size: 15.5px;
+  line-height: 1.65;
+  outline: none;
+}
+
+.km-sheet-kicker {
+  margin: 0;
+  padding: 0.85rem 1.15rem 0;
+  font-family: system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #78716c;
+}
+
+.km-passage {
+  margin: 0.85rem 1rem 0;
+  padding: 0.85rem 0.95rem 1rem;
+  border-top: 1px solid #e7e5e4;
+}
+
+.km-passage-title {
+  margin: 0 0 0.45rem;
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 650;
+  color: #44403c;
+}
+
 .wikirag-turn {
   overflow-anchor: none;
 }
@@ -3111,7 +3173,7 @@ body {
 
   [data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="hidden"]):not(.app-input-glass):not(.login-input):not(.pc-sw-find-input),
   [data-theme="dark"] select,
-  [data-theme="dark"] textarea:not(.app-input) {
+  [data-theme="dark"] textarea:not(.app-input):not(.km-sheet-edit) {
     background-color: var(--color-surface-muted) !important;
     border-color: var(--color-border) !important;
     color: var(--color-fg) !important;
