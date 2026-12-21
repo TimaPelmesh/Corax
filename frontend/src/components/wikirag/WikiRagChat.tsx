@@ -19,7 +19,6 @@ import { IconClose, IconFolder, IconMenu, IconSend } from '../icons'
 import { WikiRagAgentTrace } from './WikiRagAgentTrace'
 import { WikiRagMessageCopy } from './WikiRagMessageCopy'
 import { WikiRagStreamAnswer } from './WikiRagStreamAnswer'
-import { WikiRagTokenRate } from './WikiRagTokenRate'
 
 const EMPTY_ANSWER_MARKERS = new Set(['(пустой ответ)'])
 const CHAT_MODE_KEY = 'inventory-wikirag-chat-mode-v1'
@@ -183,7 +182,6 @@ export function WikiRagChat({
 
   useEffect(() => subscribeWikiRagChats(hydrate), [hydrate])
 
-  const [filePreview, setFilePreview] = useState<number | null>(null)
   const wasSending = useRef(false)
 
   useEffect(() => {
@@ -493,8 +491,6 @@ export function WikiRagChat({
                 : cleanAssistantText(raw)
             const askedAs = turns[turnIdx - 1]?.mode
             const job = askedAs === 'agent' || (!askedAs && chatMode === 'agent' && streamingThis)
-            const acceptance = turn.meta?.acceptance
-            const agentGap = Boolean(job && !streamingThis && acceptance && acceptance.passed === false)
             const attached = turn.meta?.file
             const offersFile =
               job && !streamingThis && (Boolean(attached?.base64) || /скачать/i.test(display))
@@ -504,119 +500,42 @@ export function WikiRagChat({
                 data-live-turn={turnIdx === liveUserIdx ? '' : undefined}
                 className={`wikirag-turn flex ${isUser ? 'justify-end' : 'justify-start'}`}
               >
-                <div
-                  className={`min-w-0 ${
-                    isUser
-                      ? 'max-w-[min(36rem,88%)]'
-                      : turn.error
-                        ? 'max-w-[min(42rem,94%)]'
-                        : 'w-full'
-                  }`}
-                >
+                <div className={`min-w-0 ${isUser ? 'max-w-[min(32rem,86%)]' : 'max-w-[min(38rem,94%)]'}`}>
                   {isUser ? (
-                    <div className="group/msg relative">
-                      {turn.mode === 'agent' ? (
-                        <div className="mb-1.5 flex justify-end">
-                          <span className="wikirag-request-badge">{t('wikirag.chat.requestBadge')}</span>
-                        </div>
-                      ) : null}
-                      <div className="wikirag-msg-in rounded-[1.35rem] rounded-br-md bg-[var(--color-primary)] px-4 py-2.5 text-[13.5px] leading-relaxed text-white shadow-sm">
+                    <div className="group/msg flex flex-col items-end gap-1">
+                      <div className="wikirag-bubble wikirag-bubble--user">
                         <p className="whitespace-pre-wrap">{display}</p>
                       </div>
-                      <div className="mt-1.5 flex justify-end">
-                        <WikiRagMessageCopy text={display} tone="muted" />
-                      </div>
-                    </div>
-                  ) : turn.error ? (
-                    <div className="group/msg relative">
-                      <div className="wikirag-msg-in rounded-2xl border border-red-500/25 bg-red-500/5 px-4 py-3 text-[13px] leading-relaxed text-[var(--color-fg-muted)]">
-                        <p className="whitespace-pre-wrap">{display}</p>
-                      </div>
-                      <div className="mt-1.5 flex justify-start">
-                        <WikiRagMessageCopy text={display} />
-                      </div>
+                      <WikiRagMessageCopy text={display} />
                     </div>
                   ) : (
-                    <div className={`wikirag-assistant-card group/msg space-y-3 ${agentGap ? 'wikirag-assistant-card--gap' : ''}`}>
-                      <div className="flex items-center gap-2">
-                        <p className="min-w-0 flex-1 text-[12px] text-[var(--color-fg-muted)]">
-                          <span className="font-semibold text-[var(--color-primary)]">CORAX</span>
-                          {' · '}
-                          {streamingThis
-                            ? job
-                              ? t('wikirag.chat.workingAgent')
-                              : t('wikirag.chat.workingAsk')
-                            : job
-                              ? agentGap
-                                ? t('wikirag.chat.agentGap')
-                                : t('wikirag.chat.doneAgent')
-                              : t('wikirag.chat.doneAsk')}
-                        </p>
-                        {!streamingThis && display.trim() ? <WikiRagMessageCopy text={display} /> : null}
-                      </div>
-
+                    <div className="group/msg flex flex-col items-start gap-1.5">
                       {turn.trace?.length ? (
-                        <WikiRagAgentTrace
-                          steps={turn.trace}
-                          streaming={streamingThis}
-                          defaultOpen={streamingThis}
-                          acceptance={streamingThis ? null : acceptance}
-                        />
+                        <WikiRagAgentTrace steps={turn.trace} streaming={streamingThis} defaultOpen={streamingThis} />
                       ) : null}
-
                       {streamingThis && !display && !turn.trace?.length && turn.progressLabel ? (
-                        <p className="wikirag-progress-live text-[12.5px] text-[var(--color-fg-subtle)]">
-                          {turn.progressLabel}
-                        </p>
+                        <p className="wikirag-progress-live text-[12.5px] text-[var(--color-fg-subtle)]">{turn.progressLabel}</p>
                       ) : null}
-
-                      {display || !streamingThis ? (
-                        <div className="km-sheet wikirag-answer-body">
-                          <div className="km-sheet-read">
+                      {display || streamingThis ? (
+                        <div className={`wikirag-bubble ${turn.error ? 'wikirag-bubble--error' : 'wikirag-bubble--assistant'}`}>
+                          {turn.error ? (
+                            <p className="whitespace-pre-wrap">{display}</p>
+                          ) : (
                             <WikiRagStreamAnswer text={display} streaming={streamingThis} />
-                          </div>
+                          )}
                         </div>
                       ) : null}
-
-                      {job && !streamingThis && turn.meta?.draft?.draft_hash ? (
-                        <p className="mt-2 text-[12px] text-[var(--color-fg-muted)]">
-                          {t('wikirag.chat.draftHash')}: {turn.meta.draft.draft_hash}
-                        </p>
-                      ) : null}
-
+                      {!streamingThis && display.trim() ? <WikiRagMessageCopy text={display} /> : null}
                       {offersFile ? (
                         <div className="wikirag-deliver">
-                          <p className="wikirag-deliver-name">{attached?.name || 'corax-zayavka.md'}</p>
-                          <p>{t('wikirag.chat.openRequest')}</p>
-                          <div className="flex gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setFilePreview((current) => (current === turnIdx ? null : turnIdx))}
-                            >
-                              {filePreview === turnIdx ? t('wikirag.chat.deliverHide') : t('wikirag.chat.deliverPreview')}
-                            </button>
-                            <button type="button" className="is-primary" onClick={() => downloadAgentFile(display, attached)}>
-                              {t('wikirag.chat.deliverFile')}
-                            </button>
-                          </div>
-                          {filePreview === turnIdx ? <pre className="wikirag-deliver-preview">{display}</pre> : null}
+                          <button type="button" className="is-primary" onClick={() => downloadAgentFile(display, attached)}>
+                            {t('wikirag.chat.deliverFile')}
+                          </button>
                         </div>
                       ) : null}
-
                       {!streamingThis && turn.parsed?.sources?.length ? (
                         <WikiRagSources sources={turn.parsed.sources} onOpenDocument={onOpenDocument} />
                       ) : null}
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <WikiRagTokenRate
-                          provider={turn.meta?.llm?.provider || turn.meta?.provider}
-                          streaming={streamingThis}
-                          streamTokens={turn.streamTokens}
-                          streamChars={turn.streamChars}
-                          streamStartedAt={turn.streamStartedAt}
-                          tokensPerSecond={turn.tokensPerSecond}
-                        />
-                      </div>
                     </div>
                   )}
                 </div>

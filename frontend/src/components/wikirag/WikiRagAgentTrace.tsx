@@ -28,7 +28,6 @@ function byIteration(steps: WikiRagAgentStep[], kind: string) {
 export function WikiRagAgentTrace({
   steps,
   streaming,
-  acceptance,
 }: {
   steps: WikiRagAgentStep[]
   streaming?: boolean
@@ -56,10 +55,11 @@ export function WikiRagAgentTrace({
 
   return (
     <div className={`wikirag-trace ${live ? 'wikirag-trace--live' : ''}`}>
-      <div className="wikirag-trace-head">
-        <p className="wikirag-trace-title">{live ? current?.title || t('wikirag.chat.traceLive') : t('wikirag.chat.traceDoneTitle')}</p>
-        {view.goal?.detail ? <p className="wikirag-trace-goal">{view.goal.detail}</p> : null}
-      </div>
+      {live ? (
+        <div className="wikirag-trace-head">
+          <p className="wikirag-trace-title">{current?.title || t('wikirag.chat.traceLive')}</p>
+        </div>
+      ) : null}
 
       {view.plans.length ? (
         <ol className="wikirag-trace-plan" aria-label={t('wikirag.chat.tracePlan')}>
@@ -142,30 +142,6 @@ export function WikiRagAgentTrace({
             </li>
           ))}
         </ol>
-      ) : null}
-
-      {!live && acceptance && typeof acceptance.passed === 'boolean' ? (
-        <div className={acceptance.passed ? 'wikirag-accept wikirag-accept--ok' : 'wikirag-accept wikirag-accept--gap'}>
-          <p>
-            {acceptance.passed
-              ? acceptance.evidence?.ticket_id
-                ? t('wikirag.chat.agentAcceptOk')
-                : t('wikirag.chat.agentAcceptPark')
-              : t('wikirag.chat.agentAcceptGap')}
-            {!acceptance.passed && acceptance.evidence?.blocked_reason ? (
-              <span className="wikirag-accept-missing"> {acceptance.evidence.blocked_reason}</span>
-            ) : null}
-            {!acceptance.passed && acceptance.evidence?.missing?.length ? (
-              <span className="wikirag-accept-missing">
-                {' '}
-                {acceptance.evidence.missing
-                  .slice(0, 4)
-                  .map((item) => item.tool)
-                  .join(', ')}
-              </span>
-            ) : null}
-          </p>
-        </div>
       ) : null}
     </div>
   )

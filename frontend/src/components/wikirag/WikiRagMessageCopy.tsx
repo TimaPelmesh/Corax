@@ -1,6 +1,26 @@
 import { useState } from 'react'
 import { useT } from '../../i18n/LocaleContext'
 
+function writeClipboard(value: string): boolean {
+  const area = document.createElement('textarea')
+  area.value = value
+  area.style.position = 'fixed'
+  area.style.top = '0'
+  area.style.left = '-9999px'
+  document.body.appendChild(area)
+  area.focus()
+  area.select()
+  area.setSelectionRange(0, area.value.length)
+  let ok = false
+  try {
+    ok = document.execCommand('copy')
+  } catch {
+    ok = false
+  }
+  document.body.removeChild(area)
+  return ok
+}
+
 export function WikiRagMessageCopy({
   text,
   tone = 'muted',
@@ -19,15 +39,17 @@ export function WikiRagMessageCopy({
     <button
       type="button"
       onClick={() => {
-        void (async () => {
-          try {
-            await navigator.clipboard.writeText(value)
-            setDone(true)
-            window.setTimeout(() => setDone(false), 1400)
-          } catch {
-            /* ignore */
-          }
-        })()
+        const mark = () => {
+          setDone(true)
+          window.setTimeout(() => setDone(false), 1400)
+        }
+        if (writeClipboard(value)) {
+          mark()
+          return
+        }
+        const clip = navigator.clipboard
+        if (!clip?.writeText) return
+        void clip.writeText(value).then(mark).catch(() => {})
       }}
       title={done ? t('wikirag.chat.copied') : t('wikirag.chat.copy')}
       aria-label={done ? t('wikirag.chat.copied') : t('wikirag.chat.copy')}

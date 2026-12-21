@@ -1883,7 +1883,7 @@ def _review_pack(ran: dict[str, _ToolRun]) -> str:
             continue
         head = f"[{name}]"
         if names:
-            head += " файлы: " + ", ".join(dict.fromkeys(names)[:4])
+            head += " файлы: " + ", ".join(list(dict.fromkeys(names))[:4])
         blocks.append(f"{head}\n{body[:800]}")
     return "\n\n".join(blocks)[:4500]
 
@@ -2211,20 +2211,29 @@ async def _run_playbook(
                 answer_title = "Не хватает данных"
     lm_base = (base_url or "").strip()
     if lm_base and failed is None and acceptance["passed"] and draft.strip():
-        async for kind, payload in _review_draft(
-            question=goal.question,
-            draft=draft,
-            ran=ran,
-            base_url=lm_base,
-            model=model,
-            steps=steps,
-        ):
-            if kind == "reviewed" and isinstance(payload, dict):
-                replacement = str(payload.get("text") or "").strip()
-                if replacement:
-                    draft = replacement
-            else:
-                yield (kind, payload)
+        try:
+            async for kind, payload in _review_draft(
+                question=goal.question,
+                draft=draft,
+                ran=ran,
+                base_url=lm_base,
+                model=model,
+                steps=steps,
+            ):
+                if kind == "reviewed" and isinstance(payload, dict):
+                    replacement = str(payload.get("text") or "").strip()
+                    if replacement:
+                        draft = replacement
+                else:
+                    yield (kind, payload)
+        except Exception:
+            row = steps.add(
+                "critique",
+                "Проверка не прошла, оставляю ответ по фактам",
+                status="failed",
+                iteration=100,
+            )
+            yield ("step", _snap(row))
     if resolution is not None:
         acceptance["evidence"]["steps"] = resolution["steps"]
         acceptance["evidence"]["proposed_transition"] = resolution["proposed_transition"]

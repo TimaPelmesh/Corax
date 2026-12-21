@@ -1957,8 +1957,7 @@ export const en: MessageTree = {
       closeChat: 'Close chat',
       newChat: 'New',
       clear: 'Clear',
-      emptyHint:
-        'Ask about the fleet, software, risks or docs — the agent runs tools, rechecks facts and shows its work live.',
+      emptyHint: 'Write a question.',
       promptPlaceholder: 'Question…',
       you: 'You',
       ai: 'AI',
@@ -1981,7 +1980,7 @@ export const en: MessageTree = {
       agentAcceptOk: 'Matched. The answer comes from the CORAX fleet, and the ticket status was left as it was.',
       agentAcceptPark: 'Matched. The answer comes from the CORAX fleet. No network was used.',
       agentAcceptGap: 'Did not match.',
-      agentEmptyHint: 'Describe a task inside the CORAX fleet. The agent writes a plan, walks computers, printers, warehouse and tickets, then checks itself.',
+      agentEmptyHint: 'Describe the task.',
       agentPlaceholder: 'A fleet task…',
       agentSample1: 'Which computers are offline, and what tags do they have',
       agentSample2: 'Check the warehouse and printers: low toner and what will not last two months',
