@@ -41,6 +41,20 @@ def safe_rel(raw: str) -> str | None:
     return "/".join(parts)
 
 
+def _sections(raw: object) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    titles: list[str] = []
+    for item in raw:
+        text = re.sub(r"\s+", " ", str(item or "")).strip()
+        if not text:
+            continue
+        titles.append(text[:80])
+        if len(titles) >= 6:
+            break
+    return titles
+
+
 def _status(raw: str | None) -> str:
     value = (raw or "pending").strip().lower()
     return value if value in _STATUSES else "pending"
@@ -148,7 +162,7 @@ def build_wiki_map(
 ) -> dict:
     """Flat parent/child list. `root` is the library the agent searches."""
     folder_paths: set[str] = set()
-    docs: list[tuple[int, str, str, int]] = []
+    docs: list[tuple[int, str, str, int, list[str]]] = []
     for item in documents:
         rel = safe_rel(str(item.get("original_filename") or ""))
         if rel is None:
@@ -169,7 +183,7 @@ def build_wiki_map(
             chunk_count = max(0, int(chunks))
         except (TypeError, ValueError):
             chunk_count = 0
-        docs.append((doc_id, rel, _status(item.get("index_status")), chunk_count))
+        docs.append((doc_id, rel, _status(item.get("index_status")), chunk_count, _sections(item.get("sections"))))
 
     for raw in folders or []:
         rel = safe_rel(str(raw))
@@ -182,7 +196,7 @@ def build_wiki_map(
 
     counts: dict[str, list[int]] = {path: [0, 0, 0, 0] for path in folder_paths}
     # docs, ready, pending, error — including nested files
-    for _doc_id, rel, status, _chunks in docs:
+    for _doc_id, rel, status, _chunks, _sections_row in docs:
         parent = rel.rsplit("/", 1)[0] if "/" in rel else ""
         cursor = parent
         while cursor:
@@ -206,6 +220,7 @@ def build_wiki_map(
             "document_id": None,
             "index_status": None,
             "chunk_count": 0,
+            "sections": [],
             "docs": len(docs),
             "ready": sum(1 for row in docs if row[2] == "ready"),
             "pending": sum(1 for row in docs if row[2] not in {"ready", "error"}),
@@ -229,6 +244,7 @@ def build_wiki_map(
                 "document_id": None,
                 "index_status": None,
                 "chunk_count": 0,
+                "sections": [],
                 "docs": stats[0],
                 "ready": stats[1],
                 "pending": stats[2],
@@ -236,7 +252,7 @@ def build_wiki_map(
             }
         )
     seen_ids: set[int] = set()
-    for doc_id, rel, status, chunk_count in sorted(docs, key=lambda row: (row[1].lower(), row[0])):
+    for doc_id, rel, status, chunk_count, sections in sorted(docs, key=lambda row: (row[1].lower(), row[0])):
         if doc_id in seen_ids:
             continue
         if len(nodes) >= MAX_NODES:
@@ -254,13 +270,14 @@ def build_wiki_map(
                 "document_id": doc_id,
                 "index_status": status,
                 "chunk_count": chunk_count,
+                "sections": sections,
                 "docs": 0,
                 "ready": 1 if status == "ready" else 0,
                 "pending": 0 if status in {"ready", "error"} else 1,
                 "error": 1 if status == "error" else 0,
             }
         )
-    linked_docs = [(doc_id, rel) for doc_id, rel, _status, _chunks in docs if doc_id in seen_ids]
+    linked_docs = [(doc_id, rel) for doc_id, rel, _status, _chunks, _sections_row in docs if doc_id in seen_ids]
     return {
         "truncated": truncated,
         "nodes": nodes,

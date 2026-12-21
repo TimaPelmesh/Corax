@@ -217,6 +217,120 @@ async def tool_search_wiki(
     return _clip_tool_text(f"### tool:search_wiki\n{block}"), sources
 
 
+_LIBRARY_QUESTION_RE = re.compile(
+    r"(баз\w*\s+знан\w*|документ\w*|регламент\w*|инструкц\w*|заметк\w*|вики|wiki|папк\w*|карт\w*\s+знан\w*)",
+    re.IGNORECASE,
+)
+
+
+def library_question(question: str) -> bool:
+    return bool(_LIBRARY_QUESTION_RE.search(question or ""))
+
+
+def _index_state_label(status: str) -> str:
+    if status == "ready":
+        return "в индексе"
+    if status == "error":
+        return "ошибка индекса"
+    return "ещё не в индексе"
+
+
+async def library_catalog(db: AsyncSession) -> list[Any]:
+    """Names, index state and section titles. No chunk text."""
+    result = await db.execute(
+        select(
+            WikiRagDocument.original_filename,
+            WikiRagDocument.index_status,
+            WikiRagDocument.chunk_count,
+            WikiRagDocument.outline_json,
+        )
+    )
+    rows: list[Any] = []
+    for filename, status, chunks, outline in result.all():
+        rows.append(
+            type(
+                "CatalogDoc",
+                (),
+                {
+                    "original_filename": filename,
+                    "index_status": status,
+                    "chunk_count": chunks,
+                    "outline_json": outline,
+                },
+            )()
+        )
+    return rows
+
+
+def tool_survey_wiki(documents: list[Any], *, query: str = "") -> tuple[str, list[RagSource]]:
+    """Poster of the library: names, folders, index state, section titles. No chunk text."""
+    from app.wikirag_index import outline_titles
+
+    rows: list[tuple[str, str, int, list[str]]] = []
+    ready = pending = failed = 0
+    for doc in documents or []:
+        path = str(getattr(doc, "original_filename", "") or "").replace("\\", "/").strip().strip("/")
+        if not path or ".." in path.split("/"):
+            continue
+        status = (getattr(doc, "index_status", None) or "pending").strip().lower()
+        if status == "ready":
+            ready += 1
+        elif status == "error":
+            failed += 1
+        else:
+            pending += 1
+        try:
+            chunks = max(0, int(getattr(doc, "chunk_count", 0) or 0))
+        except (TypeError, ValueError):
+            chunks = 0
+        sections = outline_titles(getattr(doc, "outline_json", None), limit=8)
+        rows.append((path[:180], status, chunks, sections))
+    if not rows:
+        text = "### tool:survey_wiki\nБиблиотека пуста. Документов нет."
+        return text, [RagSource(kind="wiki_catalog", label="Библиотека", excerpt="документов нет")]
+
+    tokens = re.findall(r"[a-zа-яё0-9_-]{4,}", (query or "").lower())
+
+    def rank(row: tuple[str, str, int, list[str]]) -> tuple[int, str]:
+        hay = f"{row[0]} {' '.join(row[3])}".lower()
+        hits = sum(1 for token in tokens if token in hay)
+        return (-hits, row[0].lower())
+
+    rows.sort(key=rank)
+    lines = [
+        "### tool:survey_wiki",
+        (
+            f"Библиотека: документов={len(rows)}, в индексе={ready}, "
+            f"ждут={pending}, ошибка={failed}. Ниже имена и разделы, не текст файлов."
+        ),
+    ]
+    shown = 0
+    current_folder = None
+    for path, status, chunks, sections in rows:
+        if shown >= 30:
+            break
+        folder = path.rsplit("/", 1)[0] if "/" in path else ""
+        if folder != current_folder:
+            current_folder = folder
+            lines.append(f"Папка: {folder or 'корень'}")
+        extra = ""
+        if sections:
+            preview = ", ".join(sections[:4])
+            more = len(sections) - 4
+            if more > 0:
+                preview = f"{preview} (+{more})"
+            extra = f" · разделы: {preview}"
+        lines.append(f"- {path} · {_index_state_label(status)} · чанков={chunks}{extra}")
+        shown += 1
+    hidden = len(rows) - shown
+    if hidden > 0:
+        lines.append(f"Ещё файлов: {hidden}. Уточни папку или имя.")
+    excerpt = f"документов={len(rows)}, в индексе={ready}"
+    return _clip_tool_text("\n".join(lines)), [
+        RagSource(kind="wiki_catalog", label="Библиотека", excerpt=excerpt)
+    ]
+
+
 def _pc_card(pc: Computer, *, software_n: int = 12, compact: bool = False) -> str:
     if compact:
         return (
@@ -1381,9 +1495,20 @@ async def run_wikirag_tools(
             pack.sources.extend(printer_sources)
 
     # Wiki chunks по индексу (эмбеддинги / hybrid) — не целые файлы.
-    skip_wiki = include_corax and focus in {"os_hardware", "tickets", "printers"} and (
-        _is_weakest_pc_question(q) or needs_live_inventory_tools(q, focus)
+    about_library = library_question(q)
+    skip_wiki = (
+        not about_library
+        and include_corax
+        and focus in {"os_hardware", "tickets", "printers"}
+        and (_is_weakest_pc_question(q) or needs_live_inventory_tools(q, focus))
     )
+    if about_library:
+        catalog = await library_catalog(db)
+        survey_block, survey_sources = tool_survey_wiki(catalog or wiki_documents, query=q)
+        if survey_block:
+            pack.tools_used.append("survey_wiki")
+            blocks.append(survey_block)
+            pack.sources.extend(survey_sources)
     if not skip_wiki:
         wiki_block, wiki_sources = await tool_search_wiki(db, q, wiki_documents)
         if wiki_block:

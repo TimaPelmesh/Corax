@@ -9,8 +9,10 @@ import pytest
 
 from app.wikirag_goal import (
     AgentObservation,
+    answer_is_fact_dump,
     build_goal,
     build_scratchpad_messages,
+    compose_checked_answer,
     critique_enough,
     decide_next_action,
     run_goal_agent_loop,
@@ -31,7 +33,7 @@ def test_build_goal_os_hardware():
     assert "hostname" in " ".join(goal.criteria).lower() or "ОС" in " ".join(goal.criteria)
 
 
-def test_critique_enough_true_for_search_printers():
+def test_critique_enough_asks_for_a_second_printer_source():
     goal = build_goal("принтеры с низким тонером", focus="printers")
     obs = [
         AgentObservation(
@@ -42,8 +44,19 @@ def test_critique_enough_true_for_search_printers():
         )
     ]
     ok, msg = critique_enough(goal, obs)
-    assert ok is True
-    assert "принтер" in msg.lower()
+    assert ok is False
+    assert "свер" in msg.lower()
+    obs.append(
+        AgentObservation(
+            tool="query_corax",
+            summary="снимок",
+            facts="### tool:query_corax\nПринтеров в снимке: 2",
+            useful=True,
+        )
+    )
+    ok2, msg2 = critique_enough(goal, obs)
+    assert ok2 is True
+    assert "свер" in msg2.lower()
 
 
 def test_critique_enough_false_when_empty():
@@ -76,7 +89,12 @@ def test_decide_next_action_printers_then_stop():
         )
     ]
     nxt = decide_next_action(goal, obs, ["search_printers"], iteration=2)
-    assert nxt is None
+    assert nxt is not None
+    assert nxt.tool == "query_corax"
+    obs.append(
+        AgentObservation(tool="query_corax", summary="снимок", facts="Принтеров в снимке: 1", useful=True)
+    )
+    assert decide_next_action(goal, obs, ["search_printers", "query_corax"], iteration=3) is None
 
 
 def test_decide_next_action_software_uses_catalog_first():
@@ -104,7 +122,17 @@ def test_critique_enough_for_software_catalog():
         )
     ]
     ok, _ = critique_enough(goal, obs)
-    assert ok is True
+    assert ok is False
+    obs.append(
+        AgentObservation(
+            tool="search_computers",
+            summary="ok",
+            facts="### tool:search_computers\n- PC-01 os=Windows 10",
+            useful=True,
+        )
+    )
+    ok2, _ = critique_enough(goal, obs)
+    assert ok2 is True
 
 
 def test_scratchpad_contains_goal_observe_facts():
@@ -135,7 +163,9 @@ async def test_goal_loop_emits_trace_and_retries_refusal():
         steps.append(payload)
 
     async def fake_exec(name, args, **kwargs):
-        assert name == "search_printers"
+        assert name in {"search_printers", "query_corax"}
+        if name == "query_corax":
+            return "### tool:query_corax\nПринтеров в снимке: 2.", []
         return (
             "### tool:search_printers\nПод фильтр: 2. Показано: 2.\n- P1 toner=2%\n- P2 toner=4%",
             [],
@@ -184,3 +214,34 @@ async def test_goal_loop_emits_trace_and_retries_refusal():
     assert len(steps) >= 3
     assert "P1" in result.content or "тонер" in result.content.lower()
     assert calls["n"] >= 2
+    assert "query_corax" in result.tools_used
+
+
+def test_fact_dump_is_replaced_by_a_conclusion():
+    raw = "\n".join(
+        [
+            "- printer_id=1 name=HP-1 toner=2% ip=10.0.0.1",
+            "- printer_id=2 name=HP-2 toner=4% ip=10.0.0.2",
+            "- printer_id=3 name=HP-3 toner=1% ip=10.0.0.3",
+        ]
+    )
+    assert answer_is_fact_dump(raw) is True
+    assert answer_is_fact_dump("Под вопрос попали HP-1 и HP-2, тонер почти на нуле.") is False
+    goal = build_goal("какие принтеры без тонера", focus="printers")
+    text = compose_checked_answer(
+        goal,
+        [
+            AgentObservation(tool="search_printers", summary="2", facts=raw, useful=True),
+            AgentObservation(
+                tool="query_corax",
+                summary="снимок",
+                facts="### tool:query_corax\n- name=OTHER toner=90%",
+                useful=True,
+            ),
+        ],
+    )
+    assert "printer_id=" not in text
+    assert "HP-1" in text
+    assert "OTHER" not in text
+    assert text.startswith("Под вопрос попало принтеров:")
+    assert "Проверено по:" in text

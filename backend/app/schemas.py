@@ -1207,6 +1207,7 @@ class WikiRagMapNode(BaseModel):
     ready: int = 0
     pending: int = 0
     error: int = 0
+    sections: list[str] = Field(default_factory=list)
 
 
 class WikiRagMapLink(BaseModel):

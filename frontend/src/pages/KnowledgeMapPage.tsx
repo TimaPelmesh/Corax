@@ -1,25 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type DragEvent as ReactDragEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, type WikiRagMapLink, type WikiRagMapNode } from '../api'
 import { PageHeader } from '../components/PageHeader'
 import { StatusPill, type StatusPillTone } from '../components/ui/StatusPill'
 import { useT } from '../i18n/LocaleContext'
 import { useToast } from '../ToastContext'
-import {
-  graphDocuments,
-  graphLinks,
-  linkedIds,
-  settleGraph,
-  type GraphDoc,
-  type GraphPoint,
-} from './knowledge-map/knowledgeGraph'
-
-const GROUP_COLORS = [
-  'var(--color-primary)',
-  'var(--color-info-fg)',
-  'var(--color-success-fg)',
-  'var(--color-warning-fg)',
-]
+import { filesFromDrop, isFileDrag, isWikiFile, mapLimit, WIKI_DROP_ACCEPT } from './knowledge-map/dropFiles'
+import { graphDocuments, graphLinks, linkedIds, type GraphDoc } from './knowledge-map/knowledgeGraph'
+import { connector, fitBoxes, layoutPoster, type PosterBlock, type PosterLane } from './knowledge-map/posterLayout'
 
 type Camera = { x: number; y: number; k: number }
 
@@ -27,20 +15,9 @@ type Drag =
   | { kind: 'pan'; px: number; py: number; cx: number; cy: number }
   | { kind: 'node'; id: string; px: number; py: number; ox: number; oy: number }
 
-function fitCamera(points: GraphPoint[], width: number, height: number): Camera {
-  if (points.length === 0 || width < 1 || height < 1) return { x: 0, y: 0, k: 1 }
-  const minX = Math.min(...points.map((point) => point.x))
-  const maxX = Math.max(...points.map((point) => point.x))
-  const minY = Math.min(...points.map((point) => point.y))
-  const maxY = Math.max(...points.map((point) => point.y))
-  const spanX = Math.max(48, maxX - minX)
-  const spanY = Math.max(48, maxY - minY)
-  const k = Math.min(1.7, Math.max(0.35, Math.min((width - 80) / spanX, (height - 80) / spanY)))
-  return {
-    k,
-    x: width / 2 - ((minX + maxX) / 2) * k,
-    y: height / 2 - ((minY + maxY) / 2) * k,
-  }
+function clip(text: string, limit: number) {
+  const clean = text.trim()
+  return clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean
 }
 
 function statusOf(status: string | null, t: ReturnType<typeof useT>) {
@@ -84,12 +61,17 @@ export function KnowledgeMapPage({
   const baseline = useRef('')
   const [hoverId, setHoverId] = useState<string | null>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
-  const [points, setPoints] = useState<GraphPoint[]>([])
+  const [blocks, setBlocks] = useState<PosterBlock[]>([])
+  const [lanes, setLanes] = useState<PosterLane[]>([])
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, k: 1 })
+  const [dropOver, setDropOver] = useState(false)
+  const [uploading, setUploading] = useState(0)
   const frameRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
   const dragRef = useRef<Drag | null>(null)
   const libraryWasOpen = useRef(false)
+  const polls = useRef(0)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -145,22 +127,38 @@ export function KnowledgeMapPage({
     return { rows, edges }
   }, [docs, folder, links, showOrphans])
 
-  const laidOut = useMemo(() => settleGraph(visible.rows, visible.edges, 1200, 800), [visible.edges, visible.rows])
-  const fittedLayout = useRef<GraphPoint[] | null>(null)
+  const laidOut = useMemo(() => layoutPoster(visible.rows), [visible.rows])
+  const fittedLayout = useRef<PosterBlock[] | null>(null)
 
   useEffect(() => {
-    setPoints(laidOut)
+    setBlocks(laidOut.blocks)
+    setLanes(laidOut.lanes)
     fittedLayout.current = null
   }, [laidOut])
 
   useEffect(() => {
-    if (size.w < 1 || size.h < 1 || fittedLayout.current === laidOut) return
-    setCamera(fitCamera(laidOut, size.w, size.h))
-    fittedLayout.current = laidOut
+    if (size.w < 1 || size.h < 1 || fittedLayout.current === laidOut.blocks) return
+    setCamera(fitBoxes([...laidOut.lanes, ...laidOut.blocks], size.w, size.h))
+    fittedLayout.current = laidOut.blocks
   }, [laidOut, size.h, size.w])
 
+  const pendingIndex = docs.some((doc) => doc.status === 'pending' || doc.status === 'indexing')
+  useEffect(() => {
+    if (!pendingIndex) {
+      polls.current = 0
+      return
+    }
+    const id = window.setInterval(() => {
+      polls.current += 1
+      if (polls.current > 30) return
+      setReloadKey((value) => value + 1)
+    }, 4000)
+    return () => window.clearInterval(id)
+  }, [pendingIndex])
+
   const byId = useMemo(() => new Map(docs.map((doc) => [doc.id, doc])), [docs])
-  const pointById = useMemo(() => new Map(points.map((point) => [point.id, point])), [points])
+  const blockById = useMemo(() => new Map(blocks.map((block) => [block.id, block])), [blocks])
+  const root = nodes.find((node) => node.kind === 'root')
   const selected = selectedId ? byId.get(selectedId) ?? null : null
   const dirty = editable && body !== baseline.current
 
@@ -223,11 +221,6 @@ export function KnowledgeMapPage({
     return () => svg.removeEventListener('wheel', onWheel)
   }, [])
 
-  function colorFor(group: string) {
-    const index = Math.max(0, groups.indexOf(group))
-    return GROUP_COLORS[index % GROUP_COLORS.length]
-  }
-
   function groupLabel(group: string) {
     return group || t('knowledgeMap.root')
   }
@@ -279,6 +272,61 @@ export function KnowledgeMapPage({
     setSearchParams(next)
   }
 
+  async function ingest(files: File[]) {
+    const allowed = files.filter(isWikiFile)
+    if (!allowed.length) {
+      if (files.length) toast.error(t('knowledgeMap.skippedType'))
+      return
+    }
+    setUploading(allowed.length)
+    let done = 0
+    try {
+      await mapLimit(allowed, 4, async (file) => {
+        const rel = ((file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name).replace(/\\/g, '/')
+        const path = folder ? `${folder}/${rel}` : rel
+        await api.uploadWikiRagDocument(file, null, path)
+        done += 1
+      })
+      toast.ok(t('knowledgeMap.uploadedQueued', { n: done }))
+      setReloadKey((value) => value + 1)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('knowledgeMap.uploadFailed'))
+      if (done) setReloadKey((value) => value + 1)
+    } finally {
+      setUploading(0)
+    }
+  }
+
+  function dragStaysInside(event: ReactDragEvent) {
+    const next = event.relatedTarget
+    return next instanceof Node && Boolean(frameRef.current?.contains(next))
+  }
+
+  function onCanvasDragEnter(event: ReactDragEvent) {
+    if (!isFileDrag(event) || dragStaysInside(event)) return
+    event.preventDefault()
+    setDropOver(true)
+  }
+
+  function onCanvasDragOver(event: ReactDragEvent) {
+    if (!isFileDrag(event)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  }
+
+  function onCanvasDragLeave(event: ReactDragEvent) {
+    if (!isFileDrag(event) || dragStaysInside(event)) return
+    setDropOver(false)
+  }
+
+  async function onCanvasDrop(event: ReactDragEvent) {
+    if (!isFileDrag(event)) return
+    event.preventDefault()
+    setDropOver(false)
+    const files = await filesFromDrop(event.dataTransfer)
+    await ingest(files)
+  }
+
   function zoomBy(factor: number) {
     setCamera((cam) => {
       const next = Math.min(3.2, Math.max(0.28, cam.k * factor))
@@ -301,9 +349,26 @@ export function KnowledgeMapPage({
           <span className="text-[var(--color-fg-subtle)]">{t('knowledgeMap.pathLabel')}: </span>
           {selected.path || selected.label}
         </p>
-        <div className="mt-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <StatusPill tone={statusOf(selected.status, t).tone}>{statusOf(selected.status, t).label}</StatusPill>
+          <span className="text-[11px] tabular-nums text-[var(--color-fg-subtle)]">
+            {t('knowledgeMap.chunksOnCard', { n: selected.chunkCount })}
+          </span>
         </div>
+        {selected.sections.length ? (
+          <div>
+            <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-fg-subtle)]">
+              {t('knowledgeMap.sectionsLabel')}
+            </h3>
+            <ul className="mt-1 space-y-0.5">
+              {selected.sections.map((section, index) => (
+                <li key={`${section}-${index}`} className="truncate text-xs text-[var(--color-fg)]">
+                  {section}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
       <div className="max-h-28 shrink-0 space-y-2 overflow-y-auto">
         <div>
@@ -439,7 +504,12 @@ export function KnowledgeMapPage({
             {t('knowledgeMap.orphans')}
           </label>
           <span className="text-[11px] tabular-nums text-[var(--color-fg-subtle)]">
-            {t('knowledgeMap.docsCount', { n: visible.rows.length })} · {t('knowledgeMap.linksCount', { n: visible.edges.length })}
+            {t('knowledgeMap.docsCount', { n: root?.docs ?? visible.rows.length })}
+            {' · '}
+            {t('knowledgeMap.posterReady', { n: root?.ready ?? 0 })}
+            {' · '}
+            {t('knowledgeMap.posterPending', { n: root?.pending ?? 0 })}
+            {root?.error ? ` · ${t('knowledgeMap.posterError', { n: root.error })}` : ''}
           </span>
           <button type="button" className="app-btn app-btn-secondary !min-h-8 !px-2 !py-1 text-[11px]" onClick={() => zoomBy(1 / 1.15)}>
             {t('knowledgeMap.zoomOut')}
@@ -447,7 +517,7 @@ export function KnowledgeMapPage({
           <button type="button" className="app-btn app-btn-secondary !min-h-8 !px-2 !py-1 text-[11px]" onClick={() => zoomBy(1.15)}>
             {t('knowledgeMap.zoomIn')}
           </button>
-          <button type="button" className="app-btn app-btn-secondary !min-h-8 !px-2 !py-1 text-[11px]" onClick={() => setCamera(fitCamera(points, size.w, size.h))}>
+          <button type="button" className="app-btn app-btn-secondary !min-h-8 !px-2 !py-1 text-[11px]" onClick={() => setCamera(fitBoxes([...lanes, ...blocks], size.w, size.h))}>
             {t('knowledgeMap.fit')}
           </button>
           <button type="button" className="app-btn app-btn-secondary !min-h-8 !px-2 !py-1 text-[11px]" onClick={() => setReloadKey((value) => value + 1)}>
@@ -471,6 +541,27 @@ export function KnowledgeMapPage({
               {t('knowledgeMap.createNote')}
             </button>
           </form>
+          <input
+            ref={fileRef}
+            type="file"
+            multiple
+            accept={WIKI_DROP_ACCEPT}
+            className="sr-only"
+            aria-label={t('knowledgeMap.dropPick')}
+            onChange={(event) => {
+              const list = Array.from(event.target.files || [])
+              event.target.value = ''
+              void ingest(list)
+            }}
+          />
+          <button
+            type="button"
+            className="app-btn app-btn-primary !min-h-8 !px-2.5 !py-1 text-[11px]"
+            disabled={uploading > 0}
+            onClick={() => fileRef.current?.click()}
+          >
+            {uploading > 0 ? t('knowledgeMap.uploading', { n: uploading }) : t('knowledgeMap.dropPick')}
+          </button>
           {onOpenLibrary ? (
             <button type="button" className="app-btn app-btn-secondary !min-h-8 !px-2.5 !py-1 text-[11px]" onClick={onOpenLibrary}>
               {t('knowledgeMap.addDocs')}
@@ -485,9 +576,13 @@ export function KnowledgeMapPage({
           <div
             ref={frameRef}
             className="relative min-w-0 flex-1 bg-[var(--color-bg)]"
+            onDragEnter={onCanvasDragEnter}
+            onDragOver={onCanvasDragOver}
+            onDragLeave={onCanvasDragLeave}
+            onDrop={(event) => void onCanvasDrop(event)}
             style={{
               backgroundImage:
-                'radial-gradient(circle, color-mix(in srgb, var(--color-border-strong) 75%, transparent) 1px, transparent 1px)',
+                'radial-gradient(circle, color-mix(in srgb, var(--color-border-strong) 55%, transparent) 1px, transparent 1px)',
               backgroundSize: '22px 22px',
             }}
           >
@@ -497,14 +592,15 @@ export function KnowledgeMapPage({
             {failed ? (
               <p className="absolute left-3 top-3 z-10 text-xs text-[var(--color-error-fg)]">{t('knowledgeMap.loadError')}</p>
             ) : null}
-            {!loading && !failed && docs.length === 0 ? (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-6 text-center">
+            {!loading && !failed && docs.length === 0 && !dropOver ? (
+              <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 px-6 text-center">
                 <p className="max-w-sm text-sm text-[var(--color-fg-muted)]">{t('knowledgeMap.emptyLibrary')}</p>
-                {onOpenLibrary ? (
-                  <button type="button" className="app-btn app-btn-primary" onClick={onOpenLibrary}>
-                    {t('knowledgeMap.addDocs')}
-                  </button>
-                ) : null}
+                <p className="max-w-sm text-xs text-[var(--color-fg-subtle)]">{t('knowledgeMap.dropHint')}</p>
+              </div>
+            ) : null}
+            {dropOver ? (
+              <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-2xl border border-[var(--color-primary)] bg-[var(--color-primary-muted)]">
+                <p className="text-sm font-semibold text-[var(--color-fg)]">{t('knowledgeMap.dropActive')}</p>
               </div>
             ) : null}
             {!loading && docs.length > 0 && needle && matches && matches.size === 0 ? (
@@ -519,9 +615,9 @@ export function KnowledgeMapPage({
                 const node = (event.target as Element).closest('[data-node]')
                 const id = node?.getAttribute('data-node')
                 if (id) {
-                  const point = pointById.get(id)
-                  if (!point) return
-                  dragRef.current = { kind: 'node', id, px: event.clientX, py: event.clientY, ox: point.x, oy: point.y }
+                  const block = blockById.get(id)
+                  if (!block) return
+                  dragRef.current = { kind: 'node', id, px: event.clientX, py: event.clientY, ox: block.x, oy: block.y }
                   setSelectedId(id)
                 } else {
                   dragRef.current = { kind: 'pan', px: event.clientX, py: event.clientY, cx: camera.x, cy: camera.y }
@@ -542,7 +638,7 @@ export function KnowledgeMapPage({
                 }
                 const dx = (event.clientX - drag.px) / camera.k
                 const dy = (event.clientY - drag.py) / camera.k
-                setPoints((prev) => prev.map((point) => (point.id === drag.id ? { ...point, x: drag.ox + dx, y: drag.oy + dy } : point)))
+                setBlocks((prev) => prev.map((block) => (block.id === drag.id ? { ...block, x: drag.ox + dx, y: drag.oy + dy } : block)))
               }}
               onPointerUp={() => {
                 dragRef.current = null
@@ -554,58 +650,73 @@ export function KnowledgeMapPage({
               }}
             >
               <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.k})`}>
+                {lanes.map((lane) => (
+                  <g key={lane.id}>
+                    <rect
+                      x={lane.x}
+                      y={lane.y}
+                      width={lane.w}
+                      height={lane.h}
+                      rx={16}
+                      fill="var(--color-surface-muted)"
+                      stroke="var(--color-border)"
+                    />
+                    <text x={lane.x + 16} y={lane.y + 22} fill="var(--color-fg)" fontSize={12} fontWeight={600}>
+                      {clip(groupLabel(lane.label), 22)}
+                    </text>
+                  </g>
+                ))}
                 {visible.edges.map((edge) => {
-                  const a = pointById.get(edge.source)
-                  const b = pointById.get(edge.target)
+                  const a = blockById.get(edge.source)
+                  const b = blockById.get(edge.target)
                   if (!a || !b) return null
                   const hot = highlight ? highlight.has(edge.source) && highlight.has(edge.target) : false
                   return (
-                    <line
+                    <path
                       key={`${edge.source}-${edge.target}`}
-                      x1={a.x}
-                      y1={a.y}
-                      x2={b.x}
-                      y2={b.y}
-                      stroke={hot ? 'var(--color-primary)' : 'var(--color-border)'}
+                      d={connector(a, b)}
+                      fill="none"
+                      stroke={hot ? 'var(--color-primary)' : 'var(--color-border-strong)'}
                       strokeWidth={hot ? 1.6 : 1}
-                      opacity={highlight && !hot ? 0.2 : 0.9}
+                      opacity={highlight && !hot ? 0.15 : 0.85}
                     />
                   )
                 })}
-                {points.map((point) => {
-                  const doc = byId.get(point.id)
+                {blocks.map((block) => {
+                  const doc = byId.get(block.id)
                   if (!doc) return null
-                  const on = selectedId === point.id
-                  const hot = !highlight || highlight.has(point.id)
-                  const showLabel = points.length <= 36 || camera.k >= 1.15 || on || hoverId === point.id || (matches?.has(point.id) ?? false)
+                  const on = selectedId === block.id
+                  const hot = !highlight || highlight.has(block.id)
+                  const tone = statusOf(doc.status, t)
                   return (
                     <g
-                      key={point.id}
-                      data-node={point.id}
-                      opacity={hot ? 1 : 0.16}
+                      key={block.id}
+                      data-node={block.id}
+                      opacity={hot ? 1 : 0.2}
                       style={{ cursor: 'pointer' }}
-                      onPointerEnter={() => setHoverId(point.id)}
-                      onPointerLeave={() => setHoverId((current) => (current === point.id ? null : current))}
+                      onPointerEnter={() => setHoverId(block.id)}
+                      onPointerLeave={() => setHoverId((current) => (current === block.id ? null : current))}
                     >
-                      <circle
-                        cx={point.x}
-                        cy={point.y}
-                        r={on ? point.r + 2 : point.r}
-                        fill={colorFor(doc.group)}
-                        stroke={on ? 'var(--color-fg)' : 'var(--color-surface)'}
+                      <rect
+                        x={block.x}
+                        y={block.y}
+                        width={block.w}
+                        height={block.h}
+                        rx={12}
+                        fill="var(--color-surface)"
+                        stroke={on ? 'var(--color-primary)' : 'var(--color-border-strong)'}
                         strokeWidth={on ? 1.6 : 1}
                       />
-                      {showLabel ? (
-                        <text
-                          x={point.x + point.r + 4}
-                          y={point.y + 3}
-                          fill="var(--color-fg)"
-                          fontSize={11}
-                          style={{ pointerEvents: 'none' }}
-                        >
-                          {doc.label.length > 28 ? `${doc.label.slice(0, 27)}…` : doc.label}
-                        </text>
-                      ) : null}
+                      <rect x={block.x} y={block.y + 10} width={3} height={block.h - 20} rx={1.5} fill="var(--color-primary)" />
+                      <text x={block.x + 14} y={block.y + 22} fill="var(--color-fg)" fontSize={12} fontWeight={600}>
+                        {clip(doc.label, 22)}
+                      </text>
+                      <text x={block.x + 14} y={block.y + 40} fill="var(--color-fg-muted)" fontSize={10}>
+                        {clip(`${tone.label} · ${t('knowledgeMap.chunksOnCard', { n: doc.chunkCount })}`, 30)}
+                      </text>
+                      <text x={block.x + 14} y={block.y + 56} fill="var(--color-fg-subtle)" fontSize={10}>
+                        {clip(doc.sections[0] || doc.path, 28)}
+                      </text>
                       <title>{doc.path || doc.label}</title>
                     </g>
                   )

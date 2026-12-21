@@ -34,6 +34,26 @@ def test_map_is_outline_without_file_bodies():
     assert by_id["d:4"]["chunk_count"] == 3
     assert by_id["root"]["docs"] == 1
     assert payload["links"] == []
+    assert by_id["d:4"]["sections"] == []
+
+
+def test_map_keeps_short_section_titles_and_drops_the_comment():
+    payload = build_wiki_map(
+        [
+            {
+                "id": 1,
+                "original_filename": "ops/vlan.md",
+                "index_status": "ready",
+                "chunk_count": 2,
+                "sections": ["VLAN", "x" * 200],
+                "comment": "нельзя показывать",
+            }
+        ]
+    )
+    node = next(item for item in payload["nodes"] if item["id"] == "d:1")
+    assert node["sections"][0] == "VLAN"
+    assert len(node["sections"][1]) == 80
+    assert "нельзя показывать" not in str(payload)
 
 
 def test_document_links_resolve_without_keeping_the_text():

@@ -34,6 +34,7 @@ describe('knowledge graph', () => {
         group: 'contour',
         status: 'ready',
         chunkCount: 2,
+        sections: [],
       },
     ])
   })

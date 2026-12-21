@@ -6,6 +6,7 @@ export type GraphDoc = {
   group: string
   status: string | null
   chunkCount: number
+  sections: string[]
 }
 
 export type GraphLink = {
@@ -28,6 +29,7 @@ type MapNode = {
   document_id: number | null
   index_status: string | null
   chunk_count: number
+  sections?: string[]
 }
 
 /** Top folder, so notes from one directory share a color the way Obsidian groups a vault. */
@@ -49,6 +51,9 @@ export function graphDocuments(nodes: MapNode[]): GraphDoc[] {
       group: documentGroup(node.path),
       status: node.index_status,
       chunkCount: node.chunk_count,
+      sections: Array.isArray(node.sections)
+        ? node.sections.map((item) => String(item).trim()).filter(Boolean).slice(0, 6)
+        : [],
     })
   }
   docs.sort((a, b) => a.path.localeCompare(b.path) || a.id.localeCompare(b.id))

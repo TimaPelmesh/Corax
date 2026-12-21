@@ -1610,12 +1610,15 @@ async def wiki_map(
     """Outline the library the way the assistant searches it. No file bodies."""
     from app.wikirag_map import build_wiki_map, link_targets
 
+    from app.wikirag_index import outline_titles
+
     r = await db.execute(
         select(
             WikiRagDocument.id,
             WikiRagDocument.original_filename,
             WikiRagDocument.index_status,
             WikiRagDocument.chunk_count,
+            WikiRagDocument.outline_json,
         )
     )
     documents = [
@@ -1624,6 +1627,7 @@ async def wiki_map(
             "original_filename": row[1],
             "index_status": row[2],
             "chunk_count": row[3],
+            "sections": outline_titles(row[4]),
         }
         for row in r.all()
     ]

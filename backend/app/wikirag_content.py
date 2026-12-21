@@ -43,19 +43,37 @@ def _truncate(text: str, limit: int) -> tuple[str, bool]:
 
 
 def _extract_docx(path: Path) -> str:
+    """Paragraphs, with Word heading styles turned into markdown headings."""
     try:
         with zipfile.ZipFile(path) as zf:
             xml = zf.read("word/document.xml")
         root = ET.fromstring(xml)
-        parts: list[str] = []
-        for node in root.iter(f"{_W_NS}t"):
-            if node.text:
-                parts.append(node.text)
-            if node.tail:
-                parts.append(node.tail)
-        return "\n".join("".join(parts).splitlines())
     except (OSError, zipfile.BadZipFile, ET.ParseError, KeyError, ValueError):
         return ""
+    lines: list[str] = []
+    for para in root.iter(f"{_W_NS}p"):
+        style = ""
+        props = para.find(f"{_W_NS}pPr")
+        if props is not None:
+            p_style = props.find(f"{_W_NS}pStyle")
+            if p_style is not None:
+                style = (p_style.get(f"{_W_NS}val") or "").lower()
+        texts = [node.text for node in para.iter(f"{_W_NS}t") if node.text]
+        line = "".join(texts).strip()
+        if not line:
+            lines.append("")
+            continue
+        level = 0
+        if style.startswith("heading"):
+            digits = "".join(ch for ch in style if ch.isdigit())
+            level = int(digits) if digits else 1
+        elif style in {"title", "subtitle"}:
+            level = 1
+        if 1 <= level <= 6:
+            lines.append(f"{'#' * level} {line}")
+        else:
+            lines.append(line)
+    return "\n".join(lines)
 
 
 def _extract_xlsx(path: Path) -> str:
@@ -68,32 +86,38 @@ def _extract_xlsx(path: Path) -> str:
                     texts = [t.text or "" for t in si.iter() if t.tag.endswith("}t") and t.text]
                     shared.append("".join(texts))
             sheet_names = sorted(n for n in zf.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
-            chunks: list[str] = []
-            for sheet in sheet_names[:3]:
+            blocks: list[str] = []
+            for index, sheet in enumerate(sheet_names[:8], start=1):
                 root = ET.fromstring(zf.read(sheet))
-                row_vals: list[str] = []
-                for c in root.iter():
-                    if not c.tag.endswith("}c"):
+                rows_out: list[str] = []
+                for row in root.iter():
+                    if not str(row.tag).endswith("}row"):
                         continue
-                    cell_type = c.get("t")
-                    val_node = next((ch for ch in c if ch.tag.endswith("}v")), None)
-                    if val_node is None or val_node.text is None:
-                        continue
-                    text = val_node.text
-                    if cell_type == "s":
-                        try:
-                            text = shared[int(text)]
-                        except (IndexError, ValueError):
-                            pass
-                    row_vals.append(text)
-                if row_vals:
-                    chunks.append(" | ".join(row_vals[:200]))
-            return "\n".join(chunks)
+                    vals: list[str] = []
+                    for cell in list(row):
+                        if not str(cell.tag).endswith("}c"):
+                            continue
+                        cell_type = cell.get("t")
+                        val_node = next((ch for ch in cell if str(ch.tag).endswith("}v")), None)
+                        if val_node is None or val_node.text is None:
+                            continue
+                        text = val_node.text
+                        if cell_type == "s":
+                            try:
+                                text = shared[int(text)]
+                            except (IndexError, ValueError):
+                                pass
+                        vals.append(text)
+                    if any(item.strip() for item in vals):
+                        rows_out.append(" | ".join(vals[:40]))
+                if rows_out:
+                    blocks.append(f"# Лист {index}\n" + "\n".join(rows_out[:800]))
+            return "\n\n".join(blocks)
     except (OSError, zipfile.BadZipFile, ET.ParseError, KeyError, ValueError):
         return ""
 
 
-def _extract_pdf(path: Path) -> str:
+def _extract_pdf(path: Path, *, mark_pages: bool = False) -> str:
     try:
         from pypdf import PdfReader  # type: ignore
     except ImportError:
@@ -101,8 +125,13 @@ def _extract_pdf(path: Path) -> str:
     try:
         reader = PdfReader(str(path))
         parts: list[str] = []
-        for page in reader.pages[:40]:
-            parts.append(page.extract_text() or "")
+        limit = 120 if mark_pages else 40
+        for index, page in enumerate(reader.pages[:limit], start=1):
+            body = page.extract_text() or ""
+            if mark_pages:
+                parts.append(f"[page {index}]\n{body}".strip())
+            elif body.strip():
+                parts.append(body)
         return "\n\n".join(parts)
     except Exception:
         return ""
@@ -139,7 +168,7 @@ def extract_plaintext(
     if ext == ".xls":
         return "binary", "[Формат .xls не поддерживается для просмотра. Сохраните как .xlsx.]", False
     if ext == ".pdf":
-        text, truncated = _truncate(_extract_pdf(path), extract_limit)
+        text, truncated = _truncate(_extract_pdf(path, mark_pages=for_index), extract_limit)
         return "text", text, truncated
     raw = path.read_bytes()
     if b"\x00" in raw[:4096]:

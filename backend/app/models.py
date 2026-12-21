@@ -468,6 +468,7 @@ class WikiRagDocument(Base):
     index_status: Mapped[str] = mapped_column(String(16), default="pending")
     index_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    outline_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     uploaded_by: Mapped["User"] = relationship("User", foreign_keys=[uploaded_by_id])
     chunks: Mapped[list["WikiRagChunk"]] = relationship(

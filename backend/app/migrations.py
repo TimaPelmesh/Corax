@@ -2694,6 +2694,18 @@ def _migrate_agent_collect_modules(sync_conn) -> None:
 _MIGRATIONS.append(("2026-12-21_agent_collect_modules", _migrate_agent_collect_modules))
 
 
+def _migrate_wiki_rag_outline(sync_conn) -> None:
+    if "wiki_rag_documents" not in _table_names(sync_conn):
+        return
+    cols = _column_names(sync_conn, "wiki_rag_documents")
+    if "outline_json" in cols:
+        return
+    sync_conn.execute(text("ALTER TABLE wiki_rag_documents ADD COLUMN outline_json TEXT"))
+
+
+_MIGRATIONS.append(("2026-12-21_wiki_rag_outline", _migrate_wiki_rag_outline))
+
+
 def _fix_postgres_serial_sequences(sync_conn) -> None:
     """Синхронизирует SERIAL/IDENTITY после импорта строк с явным id (SQLite → PostgreSQL)."""
     if sync_conn.dialect.name != "postgresql":

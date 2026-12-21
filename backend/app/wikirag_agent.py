@@ -40,11 +40,14 @@ from app.wikirag_tools import (
     tool_search_tickets,
     tool_search_warehouse,
     tool_search_wiki,
+    library_catalog,
+    tool_survey_wiki,
 )
 
 AGENT_READ_TOOLS = frozenset(
     {
         "search_wiki",
+        "survey_wiki",
         "search_computers",
         "search_software_catalog",
         "get_risk_overview",
@@ -89,6 +92,7 @@ WIKIRAG_AGENT_SYSTEM = """Ты агент-аналитик парка CORAX. О�
 - query_corax — краткая сводка снимка (ОС/ПО/заявки/принтеры/сеть).
 - search_tickets — заявки по статусу/тексту.
 - get_network_device — IP / hostname / sysName.
+- survey_wiki — постер библиотеки: папки, имена файлов, статус индекса, названия разделов. Без текста документов.
 - search_wiki — база знаний с карты: и смысл (эмбеддинги), и точные слова, имена файлов, пути. Регламенты, инструкции, заметки. Не подменяй им живой инвентарь.
 
 Правила:
@@ -97,7 +101,7 @@ WIKIRAG_AGENT_SYSTEM = """Ты агент-аналитик парка CORAX. О�
 3) ПО / каталог программ → search_software_catalog, затем при необходимости search_computers.
 4) Риски / уязвимости / AV / SMB1 → get_risk_overview.
 5) Фильтр железа/ОС → search_computers или query_corax; limit ≤ 15.
-6) Вопрос про документ, регламент, инструкцию или имя файла → search_wiki до ответа. Тул уже совмещает семантику и точное совпадение слов. top_k ≤ 8. Текст, сохранённый на карте знаний, ищется отсюда после индексации.
+6) Вопрос про документ, регламент, инструкцию, заметку или состав базы → сначала survey_wiki, затем search_wiki. survey_wiki говорит, что лежит в библиотеке и проиндексировано ли. search_wiki даёт фрагменты. В ответе только файлы, разделы и фразы из этих тулов. Файл «ещё не в индексе» не пересказывай. top_k ≤ 8.
 7) Не проси «весь парк» и не повторяй тул без новых аргументов.
 8) Факты (hostname, IP, версии, %, количества) — только из карточек тулов. Не выдумывай.
 9) «Записей нет» — только если тулы пустые. Если есть строки данных — отвечай по ним. Пустая база и недоступная модель — разные ответы.
@@ -122,6 +126,27 @@ def resolve_agent_system_prompt(custom: str | None = None) -> str:
 def wikirag_tool_schemas() -> list[dict[str, Any]]:
     """OpenAI-compatible tools list for chat/completions."""
     return [
+        {
+            "type": "function",
+            "function": {
+                "name": "survey_wiki",
+                "description": (
+                    "Постер базы знаний: папки, имена файлов, статус индекса и названия разделов. "
+                    "Без текста документов. Вызывай перед search_wiki, если вопрос про документ, "
+                    "регламент, инструкцию или состав библиотеки."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "description": "О чём библиотека: имя файла, папка или тема. Можно пустым.",
+                        },
+                    },
+                    "required": [],
+                },
+            },
+        },
         {
             "type": "function",
             "function": {
@@ -369,6 +394,10 @@ async def execute_wikirag_tool(
     if n in AGENT_WRITE_TOOLS and not allow_writes:
         return "### tool:append_ticket_note\nЗапись выключена. Статус не менялся. Заявка не создавалась.", []
 
+    if n == "survey_wiki":
+        catalog = await library_catalog(db)
+        return tool_survey_wiki(catalog or documents, query=q)
+
     if n == "search_wiki":
         return await tool_search_wiki(
             db,
@@ -378,7 +407,7 @@ async def execute_wikirag_tool(
             max_chars=int(args.get("max_chars") or 6000),
         )
 
-    if not include_corax and n != "search_wiki":
+    if not include_corax and n not in {"search_wiki", "survey_wiki"}:
         return "### tool:denied\nCORAX отключён в настройках чата.", []
 
     if n == "search_computers":

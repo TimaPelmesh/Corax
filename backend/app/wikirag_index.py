@@ -175,24 +175,153 @@ def recursive_character_split(
     return [c.strip() for c in _split(clean, separators) if c.strip()]
 
 
-def chunk_text(text: str, *, size: int | None = None, overlap: int | None = None) -> list[TextChunk]:
-    """Classic recursive split (script.py) with heading-aware fallback for markdown."""
-    raw = (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+_SECTION_RE = re.compile(
+    r"^(?P<md>#{1,6})[ \t]+(?P<title>\S.*?)\s*$|^\[page (?P<page>\d+)\]\s*$",
+    re.MULTILINE,
+)
+
+
+def _structural_line(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped:
+        return True
+    if stripped.startswith(("```", "#", "|", ">", "- ", "* ", "• ")):
+        return True
+    if " | " in stripped:
+        return True
+    if re.match(r"^(?:\d+[\.)]|[A-Za-zА-Яа-яЁё]\))\s+\S", stripped):
+        return True
+    if re.match(r"^\[page \d+\]$", stripped):
+        return True
+    return False
+
+
+def normalize_document_text(text: str) -> str:
+    """Join hard-wrapped prose. Headings, lists, tables and code fences stay intact."""
+    raw = (text or "").replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n")
+    raw = re.sub(r"([A-Za-zА-Яа-яЁё])-\n([A-Za-zА-Яа-яЁё])", r"\1\2", raw)
+    merged: list[str] = []
+    buf = ""
+    in_fence = False
+    for line in raw.split("\n"):
+        if line.strip().startswith("```"):
+            in_fence = not in_fence
+            if buf:
+                merged.append(buf)
+                buf = ""
+            merged.append(line.rstrip())
+            continue
+        if in_fence or _structural_line(line):
+            if buf:
+                merged.append(buf)
+                buf = ""
+            if line.strip() or not merged or merged[-1] != "":
+                merged.append(line.rstrip() if line.strip() else "")
+            continue
+        piece = line.strip()
+        if buf and len(buf) >= 48 and not re.search(r"[.!?:;…»\"']$", buf):
+            buf = f"{buf} {piece}"
+        else:
+            if buf:
+                merged.append(buf)
+            buf = piece
+    if buf:
+        merged.append(buf)
+    cleaned = re.sub(r"\n{3,}", "\n\n", "\n".join(merged)).strip()
+    return cleaned
+
+
+def _section_spans(raw: str) -> list[tuple[str, str, int]]:
+    matches = list(_SECTION_RE.finditer(raw))
+    if not matches:
+        return [("", raw, 0)]
+    sections: list[tuple[str, str, int]] = []
+    stack: list[tuple[int, str]] = []
+    if matches[0].start() > 0:
+        prologue = raw[: matches[0].start()].strip()
+        if prologue:
+            sections.append(("", prologue, 0))
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(raw)
+        body = raw[match.end() : end]
+        if match.group("page"):
+            title = f"стр. {match.group('page')}"
+            stack.clear()
+        else:
+            level = len(match.group("md") or "#")
+            bit = re.sub(r"\s+", " ", match.group("title") or "").strip()[:80]
+            while stack and stack[-1][0] >= level:
+                stack.pop()
+            stack.append((level, bit))
+            title = " / ".join(part for _, part in stack if part)[:160]
+        sections.append((title, body, match.start()))
+    return sections
+
+
+def _chunk_preface(filename: str, section: str) -> str:
+    lines: list[str] = []
+    name = Path(filename).name.strip() if filename else ""
+    if name:
+        lines.append(f"файл: {name}")
+    if section:
+        lines.append(f"раздел: {section}")
+    if not lines:
+        return ""
+    return "\n".join(lines) + "\n"
+
+
+def chunk_structured(
+    text: str,
+    *,
+    filename: str = "",
+    size: int | None = None,
+    overlap: int | None = None,
+) -> list[TextChunk]:
+    """Split any extracted document on headings and pages, then by size inside a section."""
+    raw = normalize_document_text(text)
     if not raw:
         return []
     size = size or chunk_size()
     overlap = overlap if overlap is not None else chunk_overlap()
-    # Prefer recursive splitter — same behaviour as working Desktop/RAG pipeline.
-    pieces = recursive_character_split(raw, size=size, overlap=overlap)
     chunks: list[TextChunk] = []
-    cursor = 0
-    for piece in pieces:
-        pos = raw.find(piece[: min(40, len(piece))], cursor)
-        if pos < 0:
-            pos = cursor
-        chunks.append(TextChunk(text=piece, char_start=pos, char_end=pos + len(piece)))
-        cursor = pos + max(1, len(piece) - overlap)
+    for title, body, start in _section_spans(raw):
+        prose = body.strip()
+        if not prose and not title:
+            continue
+        preface = _chunk_preface(filename, title)
+        budget = max(240, size - len(preface))
+        strategy = "section" if title else "plain"
+        meta = {"section": title, "strategy": strategy}
+        if filename:
+            meta["filename"] = Path(filename).name
+        pieces = [prose] if not prose or len(preface) + len(prose) <= size else recursive_character_split(
+            prose, size=budget, overlap=overlap
+        )
+        if not pieces and title:
+            pieces = [""]
+        cursor = start
+        for piece in pieces:
+            body_piece = piece.strip()
+            if not body_piece and not title:
+                continue
+            content = (preface + body_piece).strip()
+            if not content:
+                continue
+            chunks.append(
+                TextChunk(
+                    text=content,
+                    char_start=cursor,
+                    char_end=cursor + len(body_piece),
+                    meta=dict(meta),
+                )
+            )
+            cursor += max(1, len(body_piece))
     return chunks
+
+
+def chunk_text(text: str, *, size: int | None = None, overlap: int | None = None) -> list[TextChunk]:
+    """Structure-aware split: headings and pages first, recursive split inside a long section."""
+    return chunk_structured(text, size=size, overlap=overlap)
 
 
 def _parse_snapshot_from_readme(text: str) -> datetime | None:
@@ -574,6 +703,7 @@ def prepare_document_chunks(
                 source_kind="corax",
                 source_table="readme",
                 snapshot_at=snapshot_at,
+                meta=dict(p.meta or {}),
             )
             for p in chunk_text(text or "")
         ]
@@ -596,10 +726,7 @@ def prepare_document_chunks(
     if fn.lower().endswith(".csv"):
         return chunk_csv_rows(text, filename=fn)
 
-    return [
-        TextChunk(text=p.text, char_start=p.char_start, char_end=p.char_end)
-        for p in chunk_text(text or "")
-    ]
+    return chunk_structured(text or "", filename=fn)
 
 
 def _encode_embedding(vec: list[float]) -> str:
@@ -885,6 +1012,57 @@ def _doc_storage_path(row: WikiRagDocument) -> Path:
     return root / rel if rel else root
 
 
+def document_outline(pieces: list[TextChunk], *, limit: int = 48) -> str | None:
+    """Section titles saved on the document so the map and the agent can see the shape."""
+    rows: list[dict[str, Any]] = []
+    for piece in pieces:
+        section = ""
+        if piece.meta:
+            section = str(piece.meta.get("section") or "").strip()
+        if not section:
+            continue
+        if rows and rows[-1]["section"] == section:
+            rows[-1]["chunks"] = int(rows[-1]["chunks"]) + 1
+        else:
+            rows.append({"section": section[:80], "chunks": 1})
+        if len(rows) >= limit:
+            break
+    if not rows:
+        return None
+    return json.dumps(rows, ensure_ascii=False)
+
+
+def outline_titles(raw: str | list[Any] | None, *, limit: int = 6) -> list[str]:
+    """Short section names only. Chunk text never leaves this helper."""
+    items: list = []
+    if isinstance(raw, list):
+        items = raw
+    elif isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            return []
+        if isinstance(parsed, list):
+            items = parsed
+    titles: list[str] = []
+    for item in items:
+        if isinstance(item, dict):
+            text = str(item.get("section") or "")
+        else:
+            text = str(item or "")
+        text = re.sub(r"\s+", " ", text).strip()
+        if not text:
+            continue
+        titles.append(text[:80])
+        if len(titles) >= limit:
+            break
+    return titles
+
+
+def _remember_outline(row: WikiRagDocument, pieces: list[TextChunk]) -> None:
+    row.outline_json = document_outline(pieces)
+
+
 def _meta_json(piece: TextChunk) -> str | None:
     if not piece.meta:
         return None
@@ -1005,6 +1183,7 @@ async def index_document(db: AsyncSession, doc_id: int) -> WikiRagDocument:
 
         if not pieces:
             row.chunk_count = 0
+            row.outline_json = None
             row.index_status = INDEX_READY
             row.index_error = None
             row.indexed_at = datetime.now(timezone.utc)
@@ -1044,6 +1223,7 @@ async def index_document(db: AsyncSession, doc_id: int) -> WikiRagDocument:
         vectors_ok = await _persist_chunks(db, doc_id, pieces, embeddings, model)
 
         row.chunk_count = len(pieces)
+        _remember_outline(row, pieces)
         row.index_status = INDEX_READY
         if embed_note:
             row.index_error = embed_note
@@ -1069,6 +1249,7 @@ async def index_document(db: AsyncSession, doc_id: int) -> WikiRagDocument:
         row.index_status = INDEX_ERROR
         row.index_error = str(e)[:2000]
         row.chunk_count = 0
+        row.outline_json = None
         await db.commit()
         await db.refresh(row)
         return row
@@ -1147,6 +1328,7 @@ async def index_document_keyword_only(db: AsyncSession, doc_id: int) -> WikiRagD
         await db.flush()
         await _refresh_search_vectors_for_document(db, doc_id)
         row.chunk_count = len(pieces)
+        _remember_outline(row, pieces)
         row.index_status = INDEX_READY
         row.index_error = (
             f"embed:off — быстрая индексация без векторов ({embed_model()}). "
@@ -1168,6 +1350,7 @@ async def index_document_keyword_only(db: AsyncSession, doc_id: int) -> WikiRagD
         row.index_status = INDEX_ERROR
         row.index_error = str(e)[:2000]
         row.chunk_count = 0
+        row.outline_json = None
         await db.commit()
         await db.refresh(row)
         return row

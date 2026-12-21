@@ -1693,6 +1693,7 @@ export type WikiRagMapNode = {
   ready: number
   pending: number
   error: number
+  sections?: string[]
 }
 
 export type WikiRagMapLink = {

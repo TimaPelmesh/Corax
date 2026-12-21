@@ -21,7 +21,7 @@ from app.wikirag_lm import (
     lm_studio_chat_raw,
     retrieval_question,
 )
-from app.wikirag_tools import RagSource, needs_live_inventory_tools
+from app.wikirag_tools import RagSource, library_question, needs_live_inventory_tools
 
 StepKind = Literal["goal", "plan", "tool", "observe", "critique", "answer"]
 StepStatus = Literal["running", "done", "failed"]
@@ -150,7 +150,7 @@ def _obs_summary(tool: str, facts: str) -> tuple[str, bool]:
 
 
 def critique_enough(goal: AgentGoal, observations: list[AgentObservation]) -> tuple[bool, str]:
-    """Heuristic: enough useful tool facts to answer without another round."""
+    """Enough only after a second source has checked the first, when one exists."""
     if not observations:
         return False, "Ещё нет наблюдений — нужен тул."
     useful = [o for o in observations if o.useful]
@@ -158,24 +158,46 @@ def critique_enough(goal: AgentGoal, observations: list[AgentObservation]) -> tu
         return False, "Тулы пока пустые — уточню фильтр или другой источник."
     focus = goal.focus
     tools = {o.tool for o in useful}
+    called = {o.tool for o in observations}
+    if library_question(goal.question):
+        if "survey_wiki" in called and "search_wiki" in called:
+            return True, "Состав библиотеки и фрагменты сверены."
+        if "search_wiki" in tools and "survey_wiki" not in called:
+            return False, "Есть фрагменты — сверю, какие файлы вообще лежат в базе."
+        if "survey_wiki" in called and "search_wiki" not in called:
+            return False, "Список файлов есть — читаю фрагменты по вопросу."
     if focus == "printers" and "search_printers" in tools:
-        return True, "Есть выборка принтеров — можно отвечать."
+        if "query_corax" in called:
+            return True, "Выборка принтеров сверена со снимком."
+        return False, "Принтеры найдены — сверю число со снимком парка."
     if focus == "os_hardware" and ("search_computers" in tools or "query_corax" in tools):
-        return True, "Есть выборка/сводка по ПК — можно отвечать."
+        if "search_computers" in called and "query_corax" in called:
+            return True, "Сводка и выборка ПК сверены."
+        return False, "Есть первая выборка — сверю вторым запросом."
     if focus == "software" and (
         "search_software_catalog" in tools or "search_computers" in tools or "query_corax" in tools
     ):
-        return True, "Есть данные по ПО — можно отвечать."
+        if "search_software_catalog" in called and ("search_computers" in called or "query_corax" in called):
+            return True, "Каталог ПО сверен со вторым запросом."
+        return False, "Есть данные по ПО — сверю вторым запросом."
     if focus == "risks" and "get_risk_overview" in tools:
         return True, "Есть обзор рисков — можно отвечать."
     if focus == "tickets" and "search_tickets" in tools:
-        return True, "Есть заявки — можно отвечать."
-    if focus == "network" and ("get_network_device" in tools or "query_corax" in tools):
-        return True, "Есть сетевые факты — можно отвечать."
-    if "search_wiki" in tools and any(len(o.facts) > 200 for o in useful):
+        if "query_corax" in called:
+            return True, "Заявки сверены со снимком."
+        return False, "Заявки найдены — сверю итог со снимком."
+    if focus == "network" and ("get_network_device" in tools or "query_corax" in tools or "search_wiki" in tools):
+        if "query_corax" in called and ("search_wiki" in called or "get_network_device" in called):
+            return True, "Сеть сверена со вторым источником."
+        if "get_network_device" in called and "query_corax" in called:
+            return True, "Карточка устройства сверена со снимком."
+        return False, "Есть сетевой факт — сверю вторым запросом."
+    if "search_wiki" in tools and "survey_wiki" in called and any(len(o.facts) > 200 for o in useful):
+        return True, "Wiki сверено со списком библиотеки."
+    if "search_wiki" in tools and any(len(o.facts) > 200 for o in useful) and not library_question(goal.question):
         return True, "Wiki дал достаточно контекста."
     if len(useful) >= 2:
-        return True, "Несколько полезных наблюдений — закрываю цель."
+        return True, "Два источника сходятся — закрываю цель."
     return False, "Данных мало — ещё один узкий тул."
 
 
@@ -266,6 +288,8 @@ def decide_next_action(
     if focus == "network":
         if "query_corax" not in used:
             return once("query_corax", "Сетевой снимок")
+        if library_question(q) and "survey_wiki" not in used:
+            return once("survey_wiki", "Смотрю состав библиотеки")
         if "search_wiki" not in used:
             return once("search_wiki", "Wiki по сети")
         return None
@@ -273,6 +297,8 @@ def decide_next_action(
     # general — roam park then wiki
     if needs_live_inventory_tools(q, focus) and "query_corax" not in used:
         return once("query_corax", "Живой снимок CORAX")
+    if library_question(q) and "survey_wiki" not in used:
+        return once("survey_wiki", "Смотрю, что лежит в библиотеке")
     if "search_wiki" not in used:
         return once("search_wiki", "База знаний: смысл и точные слова")
     if "search_computers" not in used and iteration >= 1:
@@ -291,6 +317,7 @@ _TOOL_RU = {
     "get_network_device": "сеть",
     "search_tickets": "заявки",
     "search_wiki": "Wiki",
+    "survey_wiki": "состав библиотеки",
     "query_corax": "снимок CORAX",
 }
 
@@ -359,11 +386,10 @@ def build_scratchpad_messages(
         f"Уже сделано:\n" + "\n".join(done_lines) + "\n\n"
         f"Факты:\n{facts}\n\n"
         f"Вопрос: {goal.question}\n\n"
-        "Ответь строго по карточкам «Факты», по-человечески — как коллега в чате.\n"
-        "Сначала прямой ответ на вопрос в 1–2 предложениях. Дальше только факты, без которых ответ неполный.\n"
-        "Не пересказывай лишние поля карточек. Перед последней строкой сверь каждое число, hostname и IP с фактами "
-        "и убери фразу, если сверка не сходится.\n"
-        "Список с маркерами — только если сущностей больше пяти.\n"
+        "Собери конечный ответ на вопрос. Не копируй карточки и не пиши строки вида ключ=значение.\n"
+        "Первое предложение — вывод. Дальше только имена и числа, без которых вывод неполон, внутри обычных фраз.\n"
+        "Список с маркерами — только если сущностей больше пяти, и в пункте одно имя и одно число, не вся карточка.\n"
+        "Перед последней строкой выкинь всё, чего нет в «Факты».\n"
         "В самом конце одна строка: «Проверено по: …» (только использованные тулы).\n"
         "Если написано «(фактов нет)» или «Совпадений нет» — скажи, что записей нет, и остановись.\n"
         "Если в карточках есть строки данных — не пиши «в контексте нет» и не выдумывай сущности."
@@ -372,6 +398,122 @@ def build_scratchpad_messages(
         {"role": "system", "content": system},
         {"role": "user", "content": user},
     ]
+
+
+_PRIMARY_TOOL = {
+    "printers": "search_printers",
+    "os_hardware": "search_computers",
+    "software": "search_software_catalog",
+    "risks": "get_risk_overview",
+    "tickets": "search_tickets",
+    "network": "get_network_device",
+}
+
+_KV_RE = re.compile(r"([A-Za-zА-Яа-яЁё_][\w]*)\s*=\s*([^\s;,]+)")
+
+
+def answer_is_fact_dump(text: str) -> bool:
+    """True when the draft is tool rows rather than a written conclusion."""
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    if not lines:
+        return False
+    raw = 0
+    for line in lines:
+        if line.startswith("### tool") or line.startswith("[") and "Источник:" in line:
+            raw += 1
+        elif line.startswith("- ") and ("=" in line or line.count(";") >= 2):
+            raw += 1
+        elif line.count("=") >= 2:
+            raw += 1
+    prose = [
+        line
+        for line in lines
+        if not line.startswith(("-", "###", "Проверено"))
+        and len(line) > 24
+        and ("." in line or ":" in line)
+    ]
+    if raw >= 2 and not prose:
+        return True
+    return raw >= 3
+
+
+def _fact_rows(observations: list[AgentObservation], *, tool: str | None) -> list[str]:
+    chosen = [o for o in observations if o.useful and (tool is None or o.tool == tool)]
+    if tool and not chosen:
+        chosen = [o for o in observations if o.useful]
+    rows: list[str] = []
+    for obs in chosen:
+        for line in (obs.facts or "").splitlines():
+            stripped = line.strip()
+            if stripped.startswith("- "):
+                rows.append(stripped[2:].strip())
+    return rows
+
+
+def _row_phrase(row: str) -> str:
+    pairs = _KV_RE.findall(row)
+    if not pairs:
+        return row.strip().rstrip(".")
+    bag = {key.lower(): value.strip() for key, value in pairs}
+    head = row.split("=", 1)[0].strip(" -")
+    lead = re.sub(r"\s+\w+$", "", head).strip() or head
+    title = bag.get("name") or bag.get("hostname") or bag.get("sys_name") or lead or "запись"
+    bits: list[str] = []
+    if bag.get("toner"):
+        bits.append(f"тонер {bag['toner']}")
+    os_name = bag.get("os") or bag.get("os_name")
+    if os_name:
+        bits.append(os_name)
+    ram = bag.get("ram") or bag.get("ram_gb")
+    if ram:
+        bits.append(f"RAM {ram} ГБ")
+    if bag.get("ip"):
+        bits.append(f"IP {bag['ip']}")
+    if bag.get("status") or bag.get("poll_status"):
+        bits.append(bag.get("status") or bag.get("poll_status") or "")
+    bits = [bit for bit in bits if bit]
+    if bits:
+        return f"{title}, {', '.join(bits)}"
+    return title
+
+
+def compose_checked_answer(goal: AgentGoal, observations: list[AgentObservation]) -> str:
+    """Conclusion from tool rows when the model pasted the cards."""
+    primary = _PRIMARY_TOOL.get(goal.focus)
+    if library_question(goal.question):
+        primary = "search_wiki"
+    rows = _fact_rows(observations, tool=primary)
+    labels: list[str] = []
+    for obs in observations:
+        if obs.useful and obs.tool:
+            label = _tool_label(obs.tool)
+            if label not in labels:
+                labels.append(label)
+    checked = "Проверено по: " + ", ".join(labels or ["поиск"])
+    if not rows:
+        summaries = [obs.summary for obs in observations if obs.useful and obs.summary]
+        if not summaries:
+            return refusal_no_facts(observations)
+        return f"{summaries[0]}.\n\n{checked}"
+    phrases = [_row_phrase(row) for row in rows[:8]]
+    count = len(rows)
+    leads = {
+        "printers": f"Под вопрос попало принтеров: {count}.",
+        "software": f"По каталогу нашлось позиций: {count}.",
+        "os_hardware": f"В выборке компьютеров: {count}.",
+        "tickets": f"По заявкам нашлось записей: {count}.",
+        "network": f"По сети нашлось записей: {count}.",
+        "risks": f"В обзоре рисков строк: {count}.",
+    }
+    lead = leads.get(goal.focus, f"По вопросу нашлось записей: {count}.")
+    if library_question(goal.question):
+        lead = f"В базе по вопросу нашлось фрагментов: {count}."
+    if count <= 5:
+        sentences = " ".join(phrase if phrase.endswith(".") else f"{phrase}." for phrase in phrases)
+        return f"{lead} {sentences}\n\n{checked}"
+    listing = "\n".join(f"- {phrase}" for phrase in phrases)
+    more = f"\nЕщё {count - len(phrases)}." if count > len(phrases) else ""
+    return f"{lead}\n\n{listing}{more}\n\n{checked}"
 
 
 def _answer_misses_fact_anchors(answer: str, observations: list[AgentObservation]) -> bool:
@@ -447,56 +589,59 @@ async def _generate_and_improve_answer(
         )
         content = final.content or ""
         last_model = final.model
-    except Exception as e:
-        return refusal_model_down(e), last_model
+    except Exception:
+        return compose_checked_answer(goal, observations), last_model
 
     needs_improve = useful_any and (
         _looks_like_refusal(content)
         or is_weak_or_truncated_answer(content, question=goal.question)
         or _answer_misses_fact_anchors(content, observations)
+        or answer_is_fact_dump(content)
     )
-    if not needs_improve:
-        return content, last_model
-
-    reason = (
-        "отказ при наличии фактов"
-        if _looks_like_refusal(content)
-        else "слабый/обрывок"
-        if is_weak_or_truncated_answer(content, question=goal.question)
-        else "ответ не опирается на факты"
-    )
-    await emit_step(
-        "critique",
-        f"Улучшаю ответ ({reason})",
-        detail="Повторная генерация с жёсткой сверкой по scratchpad",
-        iteration=len(observations),
-    )
-    messages.append({"role": "assistant", "content": content[:4000]})
-    messages.append(
-        {
-            "role": "user",
-            "content": (
-                "Перепиши ответ лучше: коротко, разговорчиво, без вида конспекта.\n"
-                "Запрещено писать «в контексте нет».\n"
-                "Вплети hostname/цифры/% из «Факты» в обычные предложения.\n"
-                "В конце одна строка «Проверено по: …»."
-            ),
-        }
-    )
-    try:
-        improved = await lm_studio_chat_raw(
-            messages,
-            base_url=base_url,
-            model=model,
-            mode="rag",
-            response_mode=response_mode,
-            tools=None,
+    if needs_improve:
+        reason = (
+            "отказ при наличии фактов"
+            if _looks_like_refusal(content)
+            else "выгрузка карточек"
+            if answer_is_fact_dump(content)
+            else "слабый/обрывок"
+            if is_weak_or_truncated_answer(content, question=goal.question)
+            else "ответ не опирается на факты"
         )
-        if (improved.content or "").strip():
-            content = improved.content
-            last_model = improved.model or last_model
-    except Exception:
-        pass
+        await emit_step(
+            "critique",
+            f"Перепроверяю ответ ({reason})",
+            detail="Вторая генерация: вывод по вопросу, без строк инструментов",
+            iteration=len(observations),
+        )
+        messages.append({"role": "assistant", "content": content[:4000]})
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    "Это черновик, не ответ. Перепиши его как вывод.\n"
+                    "Запрещено писать «в контексте нет» и копировать строки ключ=значение.\n"
+                    "Первое предложение отвечает на вопрос. Имена и числа — только из «Факты», внутри фраз.\n"
+                    "В конце одна строка «Проверено по: …»."
+                ),
+            }
+        )
+        try:
+            improved = await lm_studio_chat_raw(
+                messages,
+                base_url=base_url,
+                model=model,
+                mode="rag",
+                response_mode=response_mode,
+                tools=None,
+            )
+            if (improved.content or "").strip():
+                content = improved.content
+                last_model = improved.model or last_model
+        except Exception:
+            content = ""
+    if not (content or "").strip() or answer_is_fact_dump(content) or _looks_like_refusal(content):
+        content = compose_checked_answer(goal, observations)
     return content, last_model
 
 
