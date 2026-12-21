@@ -46,7 +46,8 @@ export function WikiRagAgentTrace({
     const notes = byIteration(steps, 'observe')
     const checks = byIteration(steps, 'critique')
     const goal = steps.find((s) => s.kind === 'goal')
-    return { goal, plans, tools, notes, checks }
+    const thoughts = steps.filter((s) => s.kind === 'critique' && (s.iteration || 0) >= 100)
+    return { goal, plans, tools, notes, checks, thoughts }
   }, [steps])
 
   if (!steps.length) return null
@@ -103,7 +104,7 @@ export function WikiRagAgentTrace({
       ) : (
         <ol className="wikirag-trace-plan">
           {steps
-            .filter((step) => step.kind !== 'goal')
+            .filter((step) => step.kind !== 'goal' && !((step.kind === 'critique') && (step.iteration || 0) >= 100))
             .map((step, index) => {
               const status =
                 step.status === 'failed' ? 'fail' : step.status === 'skipped' ? 'skip' : step.status === 'pending' ? 'wait' : step.status === 'running' ? 'run' : 'done'
@@ -131,6 +132,17 @@ export function WikiRagAgentTrace({
             })}
         </ol>
       )}
+
+      {view.thoughts.length ? (
+        <ol className="wikirag-thoughts" aria-label={t('wikirag.chat.traceCheck')}>
+          {view.thoughts.map((step) => (
+            <li key={step.id} className={step.status === 'running' ? 'is-run' : step.status === 'failed' ? 'is-fail' : 'is-done'}>
+              <span className="wikirag-thought-dot" />
+              <p>{step.title}</p>
+            </li>
+          ))}
+        </ol>
+      ) : null}
 
       {!live && acceptance && typeof acceptance.passed === 'boolean' ? (
         <div className={acceptance.passed ? 'wikirag-accept wikirag-accept--ok' : 'wikirag-accept wikirag-accept--gap'}>

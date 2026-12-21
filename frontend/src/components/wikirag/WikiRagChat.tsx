@@ -68,6 +68,17 @@ function assistantRawText(t: WikiRagChatTurn): string {
   return t.content
 }
 
+function sourceLinkName(
+  source: NonNullable<WikiRagChatParsed['sources']>[number],
+  fallback: string,
+): string {
+  const fullPath = (source.filename || source.label || '').replace(/\\/g, '/')
+  const baseName = fullPath.split('/').filter(Boolean).pop() || fallback
+  if (source.chunk_index != null && source.document_id) return `${baseName} · ${source.chunk_index + 1}`
+  if (source.hostname) return source.hostname
+  return baseName
+}
+
 function WikiRagSources({
   sources,
   onOpenDocument,
@@ -76,72 +87,31 @@ function WikiRagSources({
   onOpenDocument?: (id: number) => void
 }) {
   const t = useT()
-  const tableLabels: Record<string, string> = {
-    computers: 'ПК',
-    hardware: 'Железо',
-    software: 'ПО',
-    software_stats: 'Статистика ПО',
-    users: 'Пользователи',
-    printers: 'Принтеры',
-    network: 'Сеть',
-    tickets: 'Заявки',
-    tags: 'Теги',
-    readme: 'Индекс',
-  }
 
   return (
-    <ol className="m-0 list-none space-y-2 p-0">
-      {sources.slice(0, 24).map((source, index) => {
-        const fullPath = (source.filename || source.label || '').replace(/\\/g, '/')
-        const baseName =
-          fullPath.split('/').filter(Boolean).pop() || t('wikirag.chat.sourceFallback')
-        const table = source.source_table
-          ? tableLabels[source.source_table] || source.source_table
-          : ''
-        const meta = [fullPath.includes('/') ? fullPath : '', source.hostname, table]
-          .filter(Boolean)
-          .join(' · ')
-        const content = (
-          <>
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[var(--color-primary-muted)] text-[10px] font-bold tabular-nums text-[var(--color-primary)]">
-              {index + 1}
+    <div className="wikirag-source-links">
+      {sources.slice(0, 8).map((source, index) => {
+        const name = sourceLinkName(source, t('wikirag.chat.sourceFallback'))
+        const docId = source.document_id || 0
+        if (!docId) {
+          return (
+            <span key={`${source.label || 'source'}-${index}`} className="wikirag-source-link">
+              {name}
             </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[13px] font-semibold text-[#1c1917]">
-                {baseName}
-              </span>
-              {meta ? (
-                <span className="mt-0.5 block truncate text-[10px] text-[var(--color-fg-subtle)]">
-                  {meta}
-                </span>
-              ) : null}
-              {source.excerpt ? (
-                <span className="mt-2 block whitespace-pre-wrap text-[15px] leading-relaxed text-[#1c1917]">
-                  {source.excerpt}
-                </span>
-              ) : null}
-            </span>
-          </>
-        )
+          )
+        }
         return (
-          <li key={`${source.document_id || 'source'}-${index}`}>
-            {source.document_id ? (
-              <button
-                type="button"
-                className="flex w-full items-start gap-2.5 rounded-xl border border-[#e7e5e4] bg-white px-3 py-3 text-left"
-                onClick={() => onOpenDocument?.(source.document_id)}
-              >
-                {content}
-              </button>
-            ) : (
-              <div className="flex items-start gap-2.5 rounded-xl border border-[#e7e5e4] bg-white px-3 py-3">
-                {content}
-              </div>
-            )}
-          </li>
+          <button
+            key={`${docId}-${index}`}
+            type="button"
+            className="wikirag-source-link"
+            onClick={() => onOpenDocument?.(docId)}
+          >
+            {name}
+          </button>
         )
       })}
-    </ol>
+    </div>
   )
 }
 
@@ -634,15 +604,7 @@ export function WikiRagChat({
                       ) : null}
 
                       {!streamingThis && turn.parsed?.sources?.length ? (
-                        <div className="km-sheet">
-                          <p className="km-sheet-kicker">{t('wikirag.chat.sources')}</p>
-                          <div className="km-sheet-read !pt-3">
-                            <WikiRagSources
-                              sources={turn.parsed.sources}
-                              onOpenDocument={onOpenDocument}
-                            />
-                          </div>
-                        </div>
+                        <WikiRagSources sources={turn.parsed.sources} onOpenDocument={onOpenDocument} />
                       ) : null}
 
                       <div className="flex flex-wrap items-center gap-2">

@@ -685,9 +685,9 @@ body {
 
 .km-sheet-read {
   padding: 1.15rem 1.25rem 1.35rem;
-  font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', Palatino, serif;
-  font-size: 15.5px;
-  line-height: 1.65;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
 }
 
 .km-sheet-edit {
@@ -698,9 +698,9 @@ body {
   background: #ffffff;
   color: #1c1917;
   padding: 1.15rem 1.25rem;
-  font-family: Georgia, 'Iowan Old Style', Palatino, serif;
-  font-size: 15.5px;
-  line-height: 1.65;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
   outline: none;
 }
 
@@ -819,6 +819,67 @@ body {
 .wikirag-trace-plan > li {
   border-radius: 0.65rem;
   padding: 0.28rem 0.2rem;
+  animation: wikirag-thought-in 420ms ease both;
+}
+.wikirag-thoughts {
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+.wikirag-thoughts > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--color-fg-muted);
+  animation: wikirag-thought-in 460ms ease both;
+}
+.wikirag-thoughts > li.is-run {
+  color: var(--color-fg);
+}
+.wikirag-thought-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-top: 0.4rem;
+  flex: 0 0 0.45rem;
+  border-radius: 999px;
+  background: var(--color-primary);
+}
+.wikirag-thoughts > li.is-run .wikirag-thought-dot {
+  animation: wikirag-progress-pulse 1.1s ease-in-out infinite;
+}
+.wikirag-answer-body {
+  animation: wikirag-thought-in 520ms ease both;
+}
+.wikirag-source-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+  margin-top: 0.65rem;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+}
+.wikirag-source-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #1d4ed8;
+  font-size: 13px;
+  line-height: 1.35;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.wikirag-source-link:hover {
+  color: #1e3a8a;
+}
+span.wikirag-source-link {
+  color: var(--color-fg-muted);
+  text-decoration: none;
+  cursor: default;
 }
 .wikirag-trace-plan > li.is-run {
   background: color-mix(in srgb, var(--color-primary) 8%, transparent);
@@ -3415,6 +3476,17 @@ body {
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes wikirag-thought-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 

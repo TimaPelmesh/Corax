@@ -1463,12 +1463,23 @@ def _place_name(fields: dict[str, str]) -> str:
     return place
 
 
-def plan_for(goal: ExecuteGoal, today: date, *, allow_writes: bool = False) -> list[Action]:
+def _wiki_lookup(question: str) -> Action:
+    query = (question or "").strip()[:500]
+    return Action(
+        "Сверяю базу знаний",
+        "search_wiki",
+        tool="search_wiki",
+        args={"query": query, "top_k": 4},
+        question=query,
+    )
+
+
+def plan_for(goal: ExecuteGoal, today: date, *, allow_writes: bool = False, wiki: bool = False) -> list[Action]:
     q = goal.question
     if goal.playbook == "consumables":
         label, months, anchor = horizon_for(q, today)
         q_start, q_end, quarter_label = previous_quarter(anchor)
-        return [
+        actions = [
             Action(
                 "Делю принтеры на цветные и чёрно-белые",
                 "search_printers",
@@ -1490,11 +1501,16 @@ def plan_for(goal: ExecuteGoal, today: date, *, allow_writes: bool = False) -> l
             ),
             Action(f"Считаю потребность на {label}", "расчёт"),
         ]
+        if wiki:
+            actions.insert(-1, _wiki_lookup(q))
+        return actions
     if goal.playbook == "park":
         actions = [
             Action(title, name, tool=name, args=dict(args), question=q)
             for title, name, args in park_steps(q)
         ]
+        if wiki:
+            actions.append(_wiki_lookup(q))
         actions.append(Action("Перепроверяю себя по фактам парка", "перепроверка"))
         return actions
     fields = parse_delegate(q)
@@ -1849,6 +1865,129 @@ async def _record_run(
             pass
 
 
+def _review_pack(ran: dict[str, _ToolRun]) -> str:
+    blocks: list[str] = []
+    for name, run in ran.items():
+        if run is None or not run.ok:
+            continue
+        names: list[str] = []
+        for src in run.sources or []:
+            if isinstance(src, dict):
+                filename = str(src.get("filename") or src.get("label") or "")
+            else:
+                filename = str(getattr(src, "filename", "") or getattr(src, "label", "") or "")
+            if filename:
+                names.append(filename)
+        body, _note = _facts_answer(run.facts or "", limit=6)
+        if not body or "записей нет" in body:
+            continue
+        head = f"[{name}]"
+        if names:
+            head += " файлы: " + ", ".join(dict.fromkeys(names)[:4])
+        blocks.append(f"{head}\n{body[:800]}")
+    return "\n\n".join(blocks)[:4500]
+
+
+def _review_acceptable(original: str, rewritten: str, ran: dict[str, _ToolRun]) -> bool:
+    from app.wikirag_goal import answer_is_fact_dump
+
+    text = (rewritten or "").strip()
+    if len(text) < 40 or len(text) > 3600:
+        return False
+    if text.startswith("{") or text.startswith("```") or text.startswith("##"):
+        return False
+    if "\n## " in text or answer_is_fact_dump(text):
+        return False
+    if "не языковая модель" in text:
+        return False
+    if verify_draft_anchors(text, ran):
+        return False
+    for fig in re.findall(r"к заказу\s+\d+", original or ""):
+        if fig not in text:
+            return False
+    if "не закрываю" in (original or "") and "не закрыв" not in text:
+        return False
+    return True
+
+
+async def _review_draft(
+    *,
+    question: str,
+    draft: str,
+    ran: dict[str, _ToolRun],
+    base_url: str,
+    model: str | None,
+    steps: _Steps,
+) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
+    """Up to three local-model passes. A pass replaces the draft only when it stays on the facts."""
+    from app.wikirag_lm import lm_studio_chat_raw
+
+    pack = _review_pack(ran)
+    if not pack.strip():
+        return
+    accepted = ""
+    for n in range(1, 4):
+        row = steps.add(
+            "critique",
+            f"Проверка {n}: сверяю ответ с фактами",
+            status="running",
+            iteration=100 + n,
+        )
+        yield ("step", _snap(row))
+        seed = accepted or draft
+        try:
+            result = await lm_studio_chat_raw(
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "Ты проверяешь черновик ответа службы. "
+                            "Пиши коротким обычным текстом без заголовков ## и без карточек ключ=значение. "
+                            "Каждое утверждение бери только из блока Факты. Чего в фактах нет — не пиши. "
+                            "Если в фактах есть имя файла, назови его. "
+                            "Если черновик говорит, что заявку не закрывают, сохрани это. "
+                            "Цифры «к заказу N» сохрани дословно. Не пиши, что ты не языковая модель."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Вопрос:\n{question.strip()[:800]}\n\n"
+                            f"Факты:\n{pack}\n\n"
+                            f"Черновик:\n{seed[:3500]}\n\n"
+                            "Перепиши ответ короче и оставь только то, что есть в фактах."
+                        ),
+                    },
+                ],
+                base_url=base_url,
+                model=model,
+                mode="rag",
+                response_mode="fast",
+                max_tokens_override=900,
+            )
+        except Exception:
+            row["status"] = "failed"
+            row["detail"] = "проверка не прошла, оставляю предыдущий текст"
+            yield ("step", _snap(row))
+            break
+        text = re.sub(r"^(ответ|проверено)\s*:\s*", "", (result.content or "").strip(), flags=re.I).strip()
+        if "не закрываю" in draft and "не закрыв" not in text:
+            text = text.rstrip() + "\n\nЗаявку не закрываю. Статус не меняю."
+        if _review_acceptable(draft, text, ran):
+            accepted = text
+            row["status"] = "done"
+            row["detail"] = "этот проход держится фактов"
+        else:
+            row["status"] = "done"
+            row["detail"] = "этот проход разошёлся с фактами, беру предыдущий"
+        yield ("step", _snap(row))
+        if accepted and n >= 2:
+            break
+        await _beat()
+    if accepted and accepted.strip() != draft.strip():
+        yield ("reviewed", {"text": accepted})
+
+
 async def _run_playbook(
     book: Playbook,
     goal: ExecuteGoal,
@@ -1860,8 +1999,9 @@ async def _run_playbook(
     today: date,
     allow_writes: bool = False,
     actor: str = "operator",
+    base_url: str | None = None,
 ) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
-    actions = plan_for(goal, today, allow_writes=allow_writes)
+    actions = plan_for(goal, today, allow_writes=allow_writes, wiki=bool(documents))
     steps = _Steps()
     if goal.playbook == "consumables":
         label, _months, _anchor = horizon_for(goal.question, today)
@@ -2069,6 +2209,22 @@ async def _run_playbook(
                 draft = render_tool_error(acceptance, step_title=failed[0], tool=failed[1], error_type=failed[2])
                 resolution = None
                 answer_title = "Не хватает данных"
+    lm_base = (base_url or "").strip()
+    if lm_base and failed is None and acceptance["passed"] and draft.strip():
+        async for kind, payload in _review_draft(
+            question=goal.question,
+            draft=draft,
+            ran=ran,
+            base_url=lm_base,
+            model=model,
+            steps=steps,
+        ):
+            if kind == "reviewed" and isinstance(payload, dict):
+                replacement = str(payload.get("text") or "").strip()
+                if replacement:
+                    draft = replacement
+            else:
+                yield (kind, payload)
     if resolution is not None:
         acceptance["evidence"]["steps"] = resolution["steps"]
         acceptance["evidence"]["proposed_transition"] = resolution["proposed_transition"]
@@ -2129,8 +2285,8 @@ async def iter_execute_agent(
     actor: str = "operator",
     agent_state: dict[str, Any] | None = None,
 ) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
-    """Agent mode: one runner, the playbook registry picks the plan. No web and no model."""
-    del base_url, response_mode, system_prompt
+    """Agent mode: the playbook reads the park and, when the library has files, the wiki. A local model rechecks the draft only if a base URL was passed."""
+    del response_mode, system_prompt
     q = resolve_execute_question((question or "").strip(), history, agent_state)
     aim = build_execute_goal(q)
     book = PLAYBOOKS[aim.playbook]
@@ -2144,6 +2300,7 @@ async def iter_execute_agent(
         today=today or datetime.now().date(),
         allow_writes=bool(allow_writes),
         actor=actor,
+        base_url=base_url,
     ):
         yield ev
 
