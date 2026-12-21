@@ -83,6 +83,54 @@ def test_ssd_wear_is_a_reading_not_a_disk_action():
     )
     assert [item.rule for item in worn] == ["disk-wear"]
     assert worn[0].severity == "high"
+    caution = evaluate_computer(
+        _computer(
+            raw_payload=json.dumps(
+                {
+                    "extended": {
+                        "antivirus": [{"display_name": "Microsoft Defender"}],
+                        "bitlocker": [{"mount_point": "C:", "protected": True}],
+                        "tpm": {"present": True, "enabled": True},
+                        "physical_disks": [
+                            {"friendly_name": "Samsung SSD", "health_status": "caution", "wear_percent": 4}
+                        ],
+                        "modules_result": {
+                            "antivirus": {"status": "ok"},
+                            "bitlocker": {"status": "ok"},
+                        },
+                    }
+                }
+            )
+        ),
+        volumes=[DiskVolume(id=1, computer_id=7, mount="C:", used_percent=45)],
+        overdue_tickets=0,
+        now=datetime.now(timezone.utc),
+    )
+    assert [item.rule for item in caution] == ["physical-disk-caution"]
+    good = evaluate_computer(
+        _computer(
+            raw_payload=json.dumps(
+                {
+                    "extended": {
+                        "antivirus": [{"display_name": "Microsoft Defender"}],
+                        "bitlocker": [{"mount_point": "C:", "protected": True}],
+                        "tpm": {"present": True, "enabled": True},
+                        "physical_disks": [
+                            {"friendly_name": "Samsung SSD", "health_status": "good", "health_percent": 98}
+                        ],
+                        "modules_result": {
+                            "antivirus": {"status": "ok"},
+                            "bitlocker": {"status": "ok"},
+                        },
+                    }
+                }
+            )
+        ),
+        volumes=[DiskVolume(id=1, computer_id=7, mount="C:", used_percent=45)],
+        overdue_tickets=0,
+        now=datetime.now(timezone.utc),
+    )
+    assert good == []
 
 
 def test_healthy_computer_has_no_findings():

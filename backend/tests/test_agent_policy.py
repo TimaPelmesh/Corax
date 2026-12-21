@@ -2,7 +2,14 @@ from datetime import datetime, timedelta, timezone
 
 from starlette.testclient import TestClient
 
-from app.agent_policy import apply_schedule_bump, directive_for, hold_key, hostnames_match, schedule_slot
+from app.agent_policy import (
+    apply_schedule_bump,
+    directive_for,
+    hold_key,
+    hostnames_match,
+    parse_collect_modules,
+    schedule_slot,
+)
 from app.models import AgentCollectPolicy
 
 
@@ -80,6 +87,47 @@ def test_directive_idle_until_generation_or_pending():
     one = directive_for(policy, seen_generation=4, pending=True)
     assert one.collect is True
     assert one.reason == "now"
+
+
+def test_collect_modules_keep_only_listed_flags():
+    assert parse_collect_modules(None) is None
+    assert parse_collect_modules('{"storage_health": false, "nope": true}') == {"storage_health": False}
+    policy = _policy(modules_json='{"storage_health": false, "patches": true}')
+    directive = directive_for(policy, seen_generation=4, pending=False)
+    assert directive.collect is False
+    assert directive.modules == {"storage_health": False, "patches": True}
+
+
+def test_saved_modules_reach_the_agent_directive(client: TestClient, auth_headers: dict[str, str], agent_headers: dict[str, str]):
+    saved = client.put(
+        "/api/v1/settings/agent-policy",
+        json={
+            "mode": "daily",
+            "time_hhmm": "07:30",
+            "weekday": 0,
+            "timezone": "Europe/Moscow",
+            "poll_minutes": 5,
+            "modules": {"storage_health": True, "patches": False},
+        },
+        headers=auth_headers,
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["modules"]["storage_health"] is True
+    assert saved.json()["modules"]["patches"] is False
+    assert saved.json()["time_hhmm"] == "07:30"
+
+    directive = client.get(
+        "/api/v1/agent/directive",
+        params={"hostname": "fleet-pc", "seen_generation": saved.json()["generation"]},
+        headers=agent_headers,
+    )
+    assert directive.status_code == 200, directive.text
+    body = directive.json()
+    assert body["collect"] is False
+    assert body["mode"] == "daily"
+    assert body["time"] == "07:30"
+    assert body["modules"]["storage_health"] is True
+    assert body["modules"]["patches"] is False
 
 
 def test_directive_requires_agent_token(client: TestClient):

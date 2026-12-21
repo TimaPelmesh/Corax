@@ -357,6 +357,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     ack_generation = json_int_field(directive.body, "generation", seen);
+    apply_directive_modules(cfg.modules, directive.body);
     say("poll: сбор, причина в ответе сервера", console_out);
   }
 

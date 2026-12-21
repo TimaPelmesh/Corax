@@ -272,10 +272,18 @@ def scrub_disk_life(data: dict[str, Any]) -> None:
             continue
         for name in [key for key in row if isinstance(key, str) and _secret_field(key)]:
             row.pop(name, None)
+        status = row.get("health_status")
+        if isinstance(status, str) and len(status) > 32:
+            row.pop("health_status", None)
         for key, lo, hi in (
             ("temperature_c", 1, 99),
             ("wear_percent", 0, 100),
             ("power_on_hours", 1, 150_000),
+            ("health_percent", 0, 100),
+            ("power_cycle_count", 0, 1_000_000),
+            ("reallocated_sectors", 0, 1_000_000),
+            ("pending_sectors", 0, 1_000_000),
+            ("available_spare", 0, 100),
         ):
             if key not in row:
                 continue

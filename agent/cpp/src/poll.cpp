@@ -1,6 +1,7 @@
 #include "poll.hpp"
 
 #include "collect.hpp"
+#include "config.hpp"
 #include "desktop_shortcut.hpp"
 #include "http.hpp"
 #include "install.hpp"
@@ -74,9 +75,11 @@ int poll_and_maybe_collect(const AgentConfig& cfg) {
   if (!json_bool_field(directive.body, "collect")) return minutes;
 
   OsInfo os = detect_os();
+  AgentConfig run_cfg = cfg;
+  apply_directive_modules(run_cfg.modules, directive.body);
   std::string payload;
   try {
-    payload = build_inventory_payload(cfg, os);
+    payload = build_inventory_payload(run_cfg, os);
   } catch (...) {
     payload = build_minimal_inventory_payload(cfg, os, "tray collect failed");
   }

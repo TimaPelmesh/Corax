@@ -374,6 +374,7 @@ class AgentCollectPolicy(Base):
     last_reason: Mapped[str] = mapped_column(String(32), default="idle")
     poll_minutes: Mapped[int] = mapped_column(Integer, default=5)
     helpdesk_shortcut: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    modules_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class AgentCollectRequest(Base):

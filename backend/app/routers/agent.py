@@ -566,6 +566,7 @@ async def agent_directive(
         "helpdesk_shortcut": directive.helpdesk_shortcut,
         "release_version": release["version"],
         "release_sha256": release["sha256"],
+        **({"modules": directive.modules} if directive.modules else {}),
     }
 
 

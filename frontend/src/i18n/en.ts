@@ -2657,6 +2657,14 @@ export const en: MessageTree = {
     firewall: 'Firewall',
     defender: 'Defender',
     diskWear: 'wear {n}%',
+    diskLife: 'life {n}%',
+    diskReallocated: 'reallocated {n}',
+    diskHealth: {
+      good: 'Good',
+      caution: 'Caution',
+      bad: 'Bad',
+      unknown: 'No data',
+    },
     diskPowerOnHours: '{n} h powered',
     fullAudit: 'Extended audit',
     monitors: 'Monitors',
@@ -3713,6 +3721,9 @@ export const en: MessageTree = {
     fleetTitle: 'Server-driven collection',
     fleetHint:
       'The first report goes out as soon as you run the EXE. After that the tray agent reports on Collect now, or at the time set here.',
+    fleetModulesTitle: 'What to collect',
+    fleetModulesHint:
+      'These boxes apply to the next report. An installed agent reads them from the panel, so you do not download a new EXE. Disk health is read-only: temperature, life and counters, with nothing written to the drive.',
     fleetMode: 'When to collect',
     fleetOnDemand: 'On demand only',
     fleetDaily: 'Every day',

@@ -649,6 +649,23 @@ class AgentBundleModules(BaseModel):
     server_audit: bool = True
 
 
+class AgentCollectModules(BaseModel):
+    patches: bool = True
+    network: bool = True
+    domain_sessions: bool = True
+    bitlocker: bool = True
+    tpm_secureboot: bool = True
+    antivirus: bool = True
+    startup: bool = True
+    services: bool = True
+    storage_health: bool = True
+    battery: bool = True
+    windows_features: bool = False
+    office: bool = True
+    usb_history: bool = True
+    docker_wsl: bool = True
+
+
 class AgentCollectPolicyOut(BaseModel):
     mode: str
     time_hhmm: str
@@ -658,6 +675,7 @@ class AgentCollectPolicyOut(BaseModel):
     last_reason: str
     poll_minutes: int
     helpdesk_shortcut: bool = False
+    modules: dict[str, bool] | None = None
 
 
 class AgentCollectPolicyUpdate(BaseModel):
@@ -667,6 +685,7 @@ class AgentCollectPolicyUpdate(BaseModel):
     timezone: str = Field(default="Europe/Moscow", max_length=64)
     poll_minutes: int = Field(default=5, ge=1, le=60)
     helpdesk_shortcut: bool = False
+    modules: AgentCollectModules | None = None
 
 
 class AgentCollectNowIn(BaseModel):

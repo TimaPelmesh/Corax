@@ -9,7 +9,14 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_policy import apply_holds, fleet_paused, get_or_create_policy, list_holds, collection_paused
+from app.agent_policy import (
+    apply_holds,
+    collection_paused,
+    fleet_paused,
+    get_or_create_policy,
+    list_holds,
+    parse_collect_modules,
+)
 from app.auth import get_current_editor_or_superuser, get_current_superuser
 from app.database import get_db
 from app.glpi_assets import export_glpi_assets, import_glpi_assets, list_local_computers
@@ -138,6 +145,7 @@ def _policy_out(row) -> AgentCollectPolicyOut:
         last_reason=(row.last_reason or "idle").strip() or "idle",
         poll_minutes=int(row.poll_minutes or 5),
         helpdesk_shortcut=bool(getattr(row, "helpdesk_shortcut", False)),
+        modules=parse_collect_modules(getattr(row, "modules_json", None)),
     )
 
 
@@ -162,6 +170,8 @@ async def put_agent_policy(
     row.timezone = body.timezone.strip() or "Europe/Moscow"
     row.poll_minutes = int(body.poll_minutes)
     row.helpdesk_shortcut = bool(body.helpdesk_shortcut)
+    if body.modules is not None:
+        row.modules_json = json.dumps(body.modules.model_dump(), separators=(",", ":"), sort_keys=True)
     await db.commit()
     await db.refresh(row)
     return _policy_out(row)

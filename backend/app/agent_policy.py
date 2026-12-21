@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -12,6 +13,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import AgentCollectHold, AgentCollectPolicy, AgentCollectRequest
 
 MODES = frozenset({"on_demand", "daily", "weekly"})
+
+COLLECT_MODULES = (
+    "patches",
+    "network",
+    "domain_sessions",
+    "bitlocker",
+    "tpm_secureboot",
+    "antivirus",
+    "startup",
+    "services",
+    "storage_health",
+    "battery",
+    "windows_features",
+    "office",
+    "usb_history",
+    "docker_wsl",
+)
 
 
 @dataclass
@@ -25,6 +43,7 @@ class Directive:
     timezone: str
     poll_minutes: int
     helpdesk_shortcut: bool = False
+    modules: dict[str, bool] | None = None
 
 
 def _zone(name: str) -> tzinfo:
@@ -36,6 +55,20 @@ def _zone(name: str) -> tzinfo:
         if key in {"Europe/Moscow", "MSK"}:
             return timezone(timedelta(hours=3), name="MSK")
         return timezone.utc
+
+
+def parse_collect_modules(raw: str | None) -> dict[str, bool] | None:
+    """Keys the panel actually stored. Absent JSON means the agent keeps its baked flags."""
+    if not raw or not str(raw).strip():
+        return None
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    out = {key: bool(data[key]) for key in COLLECT_MODULES if key in data and isinstance(data[key], bool)}
+    return out or None
 
 
 def schedule_slot(policy: AgentCollectPolicy, now: datetime) -> str | None:
@@ -85,6 +118,7 @@ def directive_for(
             timezone=(policy.timezone or "Europe/Moscow").strip() or "Europe/Moscow",
             poll_minutes=max(1, min(int(policy.poll_minutes or 5), 60)),
             helpdesk_shortcut=shortcut,
+            modules=parse_collect_modules(getattr(policy, "modules_json", None)),
         )
     if pending:
         collect, reason = True, "now"
@@ -105,6 +139,7 @@ def directive_for(
         timezone=(policy.timezone or "Europe/Moscow").strip() or "Europe/Moscow",
         poll_minutes=max(1, min(int(policy.poll_minutes or 5), 60)),
         helpdesk_shortcut=shortcut,
+        modules=parse_collect_modules(getattr(policy, "modules_json", None)),
     )
 
 

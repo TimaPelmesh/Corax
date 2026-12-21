@@ -914,17 +914,42 @@ export function ComputerDetailModal({
                     <div className="pc-disk-life-title">{t('computerDetail.media')}</div>
                     <div className="pc-disk-list">
                       {agentExtras.physicalDisks.map((pd, i) => {
+                        const life =
+                          pd.healthPercent != null && Number.isFinite(pd.healthPercent)
+                            ? Math.max(0, Math.min(100, Math.round(pd.healthPercent)))
+                            : null
                         const wear =
                           pd.wearPercent != null && Number.isFinite(pd.wearPercent)
                             ? Math.max(0, Math.min(100, Math.round(pd.wearPercent)))
                             : null
-                        const tone = wear == null ? 'muted' : wear >= 95 ? 'bad' : wear >= 80 ? 'warn' : 'ok'
+                        const bar = life ?? (wear != null ? 100 - wear : null)
+                        const tone =
+                          pd.health === 'bad' || (bar != null && bar <= 5)
+                            ? 'bad'
+                            : pd.health === 'caution' || (bar != null && bar <= 20)
+                              ? 'warn'
+                              : bar == null && pd.health == null
+                                ? 'muted'
+                                : 'ok'
+                        const healthLabel = {
+                          good: t('computerDetail.diskHealth.good'),
+                          caution: t('computerDetail.diskHealth.caution'),
+                          bad: t('computerDetail.diskHealth.bad'),
+                          unknown: t('computerDetail.diskHealth.unknown'),
+                        } as const
+                        const headline = [
+                          pd.health ? healthLabel[pd.health] : '',
+                          life != null ? t('computerDetail.diskLife', { n: life }) : '',
+                          life == null && wear != null ? t('computerDetail.diskWear', { n: wear }) : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
                         const bits = [
                           pd.media,
                           pd.sizeGb != null ? t('computerDetail.gb', { n: pd.sizeGb }) : '',
-                          pd.health ?? '',
                           pd.temperatureC != null ? `${pd.temperatureC}°C` : '',
                           pd.powerOnHours != null ? t('computerDetail.diskPowerOnHours', { n: pd.powerOnHours }) : '',
+                          pd.reallocated != null ? t('computerDetail.diskReallocated', { n: pd.reallocated }) : '',
                         ].filter(Boolean)
                         return (
                           <div key={`${pd.name}-${i}`} className="pc-disk-row">
@@ -932,21 +957,19 @@ export function ComputerDetailModal({
                               <span className="pc-disk-mount" title={pd.name}>
                                 {pd.name}
                               </span>
-                              <span className="pc-disk-stats">
-                                {wear != null ? t('computerDetail.diskWear', { n: wear }) : pd.health || '—'}
-                              </span>
+                              <span className="pc-disk-stats">{headline || '—'}</span>
                             </div>
                             {bits.length ? <div className="pc-disk-sub">{bits.join(' · ')}</div> : null}
-                            {wear != null ? (
+                            {bar != null ? (
                               <div
                                 className={`pc-disk-bar pc-disk-bar-${tone}`}
                                 role="progressbar"
                                 aria-valuemin={0}
                                 aria-valuemax={100}
-                                aria-valuenow={wear}
+                                aria-valuenow={bar}
                                 aria-label={pd.name}
                               >
-                                <div className="pc-disk-bar-fill" style={{ width: `${wear}%` }} />
+                                <div className="pc-disk-bar-fill" style={{ width: `${bar}%` }} />
                               </div>
                             ) : null}
                           </div>

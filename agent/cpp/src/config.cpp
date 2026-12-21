@@ -187,3 +187,57 @@ std::string modules_enabled_csv(const AgentModules& m) {
   add("docker_wsl", m.docker_wsl);
   return out;
 }
+
+namespace {
+
+std::string modules_object(const std::string& body) {
+  const std::string key = "\"modules\"";
+  const auto at = body.find(key);
+  if (at == std::string::npos) return {};
+  const auto brace = body.find('{', at + key.size());
+  if (brace == std::string::npos || brace > at + key.size() + 16) return {};
+  const auto end = body.find('}', brace);
+  if (end == std::string::npos || end - brace > 2000) return {};
+  return body.substr(brace, end - brace + 1);
+}
+
+bool json_bool_at(const std::string& body, const char* name, bool& out) {
+  const std::string needle = std::string("\"") + name + "\"";
+  const auto pos = body.find(needle);
+  if (pos == std::string::npos) return false;
+  const auto colon = body.find(':', pos + needle.size());
+  if (colon == std::string::npos || colon > pos + needle.size() + 4) return false;
+  const auto tru = body.find("true", colon);
+  const auto fal = body.find("false", colon);
+  if (tru != std::string::npos && tru < colon + 8) {
+    out = true;
+    return true;
+  }
+  if (fal != std::string::npos && fal < colon + 8) {
+    out = false;
+    return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+void apply_directive_modules(AgentModules& modules, const std::string& directive_body) {
+  const std::string slice = modules_object(directive_body);
+  if (slice.empty()) return;
+  bool value = false;
+  if (json_bool_at(slice, "patches", value)) modules.patches = value;
+  if (json_bool_at(slice, "network", value)) modules.network = value;
+  if (json_bool_at(slice, "domain_sessions", value)) modules.domain_sessions = value;
+  if (json_bool_at(slice, "bitlocker", value)) modules.bitlocker = value;
+  if (json_bool_at(slice, "tpm_secureboot", value)) modules.tpm_secureboot = value;
+  if (json_bool_at(slice, "antivirus", value)) modules.antivirus = value;
+  if (json_bool_at(slice, "startup", value)) modules.startup = value;
+  if (json_bool_at(slice, "services", value)) modules.services = value;
+  if (json_bool_at(slice, "storage_health", value)) modules.storage_health = value;
+  if (json_bool_at(slice, "battery", value)) modules.battery = value;
+  if (json_bool_at(slice, "windows_features", value)) modules.windows_features = value;
+  if (json_bool_at(slice, "office", value)) modules.office = value;
+  if (json_bool_at(slice, "usb_history", value)) modules.usb_history = value;
+  if (json_bool_at(slice, "docker_wsl", value)) modules.docker_wsl = value;
+}

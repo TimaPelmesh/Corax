@@ -117,6 +117,9 @@ export function AgentBundlePage() {
   const [modules, setModules] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(MODULE_KEYS.map((k) => [k, true])),
   )
+  const [fleetModules, setFleetModules] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(MODULE_KEYS.map((k) => [k, k !== 'windows_features'])),
+  )
   const [busy, setBusy] = useState(false)
   const [urlScheme, setUrlScheme] = useState<AgentUrlScheme>(() =>
     typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'https' : 'http',
@@ -173,6 +176,9 @@ export function AgentBundlePage() {
       setFleetTime(policy.time_hhmm || '09:00')
       setFleetWeekday(policy.weekday ?? 0)
       setHelpdeskShortcut(Boolean(policy.helpdesk_shortcut))
+      if (policy.modules) {
+        setFleetModules((prev) => ({ ...prev, ...policy.modules }))
+      }
     }).catch(() => {
       /* policy appears after the API migration; the form keeps defaults */
     })
@@ -1016,6 +1022,23 @@ export function AgentBundlePage() {
               </div>
             ) : null}
           </div>
+          <div>
+            <div className="app-label">{t('agentBundle.fleetModulesTitle')}</div>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--color-fg-muted)]">{t('agentBundle.fleetModulesHint')}</p>
+            <div className="mt-3 grid gap-x-4 gap-y-2 sm:grid-cols-2">
+              {moduleList.map((key) => (
+                <label key={key} className="flex cursor-pointer items-start gap-2 text-sm text-[var(--color-fg)]">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={Boolean(fleetModules[key])}
+                    onChange={() => setFleetModules((prev) => ({ ...prev, [key]: !prev[key] }))}
+                  />
+                  <span>{t(`agentBundle.modules.${key}` as const)}</span>
+                </label>
+              ))}
+            </div>
+          </div>
           <label className="flex cursor-pointer items-start gap-2 text-sm text-[var(--color-fg)]">
             <input
               type="checkbox"
@@ -1045,6 +1068,7 @@ export function AgentBundlePage() {
                     timezone: 'Europe/Moscow',
                     poll_minutes: 5,
                     helpdesk_shortcut: helpdeskShortcut,
+                    modules: fleetModules,
                   })
                   .then(() => toast.ok(t('agentBundle.fleetSaved')))
                   .catch((ex) => toast.error(ex instanceof Error ? ex.message : String(ex)))

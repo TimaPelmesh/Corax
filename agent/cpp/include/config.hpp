@@ -26,7 +26,7 @@ struct AgentModules {
 struct AgentConfig {
   std::string server_url;
   std::string agent_token;
-  std::string agent_version = "5.4.10";
+  std::string agent_version = "5.4.11";
   std::string profile = "full";
   AgentModules modules;
   int software_max = 12000;
@@ -38,3 +38,5 @@ struct AgentConfig {
 
 AgentConfig load_agent_config();
 std::string modules_enabled_csv(const AgentModules& m);
+// Panel directive wins for keys it lists. Missing object keeps the baked config.
+void apply_directive_modules(AgentModules& modules, const std::string& directive_body);

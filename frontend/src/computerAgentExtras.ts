@@ -1,13 +1,17 @@
 /** Parse agent v3 `extended` block for inline display in computer summary. */
 
+export type DiskHealth = 'good' | 'caution' | 'bad' | 'unknown'
+
 export type PhysicalDiskRow = {
   name: string
   media: string | null
-  health: string | null
+  health: DiskHealth | null
   sizeGb: number | null
   temperatureC: number | null
   wearPercent: number | null
+  healthPercent: number | null
   powerOnHours: number | null
+  reallocated: number | null
 }
 
 export type ExpiringCert = {
@@ -79,6 +83,20 @@ function notAProductKey(v: string | null): string | null {
   return v
 }
 
+function diskHealth(raw: string | null): DiskHealth | null {
+  if (!raw) return null
+  const value = raw.trim().toLowerCase()
+  if (value === 'good' || value === 'healthy' || value === 'ok' || value === '0') return 'good'
+  if (value === 'caution' || value === 'warning' || value === '1') return 'caution'
+  if (value === 'bad' || value === 'unhealthy' || value === '2') return 'bad'
+  if (value === 'unknown' || value === '5') return 'unknown'
+  return null
+}
+
+function band(value: unknown, lo: number, hi: number): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= lo && value <= hi ? value : null
+}
+
 function isUsefulDns(addr: string) {
   const a = addr.trim().toLowerCase()
   if (!a || a.startsWith('127.') || a.startsWith('fe80:') || a.startsWith('fec0:') || a === '::1') return false
@@ -140,14 +158,13 @@ export function parseAgentExtras(ext: Record<string, unknown> | null | undefined
     return {
       name: s(r.friendly_name) ?? 'Диск',
       media: s(r.media_type),
-      health: s(r.health_status),
+      health: diskHealth(s(r.health_status)),
       sizeGb: typeof r.size_gb === 'number' ? r.size_gb : null,
       temperatureC: typeof r.temperature_c === 'number' && r.temperature_c > 0 ? r.temperature_c : null,
-      wearPercent:
-        typeof r.wear_percent === 'number' && r.wear_percent >= 0 && r.wear_percent <= 100
-          ? r.wear_percent
-          : null,
+      wearPercent: band(r.wear_percent, 0, 100),
+      healthPercent: band(r.health_percent, 0, 100),
       powerOnHours: typeof r.power_on_hours === 'number' && r.power_on_hours > 0 ? r.power_on_hours : null,
+      reallocated: band(r.reallocated_sectors, 1, 1_000_000),
     }
   }).filter((x): x is PhysicalDiskRow => x != null)
 

@@ -31,6 +31,7 @@ add_executable(CORAX-Agent
   src/json_writer.cpp
   src/util.cpp
   src/collect.cpp
+  src/disk_health.cpp
   src/collect_extra.cpp
   src/ui_splash.cpp
   src/crash_handler.cpp

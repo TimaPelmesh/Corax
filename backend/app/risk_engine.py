@@ -504,11 +504,18 @@ def evaluate_computer(
             )
 
     physical_disks = [_dict(item) for item in _list(extended.get("physical_disks"))]
+    disk_ok = {"0", "5", "healthy", "ok", "unknown", "good"}
+    disk_caution = {"1", "caution", "warning"}
+    disk_bad = {"2", "bad", "unhealthy"}
     unhealthy: list[str] = []
+    cautioned: list[str] = []
     for disk in physical_disks:
         health = str(disk.get("health_status") or "").strip().lower()
-        if health and health not in {"0", "5", "healthy", "ok", "unknown"}:
-            unhealthy.append(str(disk.get("friendly_name") or "Физический диск"))
+        name = str(disk.get("friendly_name") or "Физический диск")
+        if health in disk_bad or (health and health not in disk_ok and health not in disk_caution):
+            unhealthy.append(name)
+        elif health in disk_caution:
+            cautioned.append(name)
     if unhealthy:
         add(
             rule="physical-disk-health",
@@ -519,6 +526,17 @@ def evaluate_computer(
             description="Windows Storage API вернул состояние, отличное от Healthy.",
             recommendation="Сделайте резервную копию и проведите диагностику накопителя.",
             evidence=", ".join(unhealthy[:3]),
+        )
+    if cautioned:
+        add(
+            rule="physical-disk-caution",
+            category="reliability",
+            severity="medium",
+            score=12,
+            title="Накопитель просит внимания",
+            description="Сводка диска — осторожно: износ, температура или переназначенные секторы.",
+            recommendation="Сделайте резервную копию и запланируйте замену накопителя.",
+            evidence=", ".join(cautioned[:3]),
         )
 
     worn: list[tuple[str, int]] = []

@@ -60,9 +60,28 @@ describe('parseAgentExtras', () => {
     expect(extras?.wifiSsid).toBe('Office')
     expect(extras?.physicalDisks[0]).toMatchObject({
       name: 'Samsung SSD',
+      health: 'good',
       temperatureC: 38,
       wearPercent: 4,
       powerOnHours: 12000,
+    })
+    const summary = parseAgentExtras({
+      physical_disks: [
+        {
+          friendly_name: 'NVMe',
+          media_type: 'SSD',
+          health_status: 'caution',
+          health_percent: 72,
+          temperature_c: 61,
+          reallocated_sectors: 3,
+        },
+      ],
+    })
+    expect(summary?.physicalDisks[0]).toMatchObject({
+      health: 'caution',
+      healthPercent: 72,
+      temperatureC: 61,
+      reallocated: 3,
     })
     const fresh = parseAgentExtras({
       physical_disks: [{ friendly_name: 'New SSD', media_type: 'SSD', wear_percent: 0, temperature_c: 0 }],

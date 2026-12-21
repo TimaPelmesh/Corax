@@ -66,6 +66,9 @@ def test_scrub_disk_life_keeps_a_reading_and_drops_secrets():
                     "wear_percent": 0,
                     "temperature_c": 38.2,
                     "power_on_hours": "12000",
+                    "health_percent": 96,
+                    "health_status": "good",
+                    "reallocated_sectors": 2,
                     "recovery_password": "do-not-keep",
                 },
                 {"wear_percent": 140, "temperature_c": 0, "power_on_hours": -1},
@@ -78,6 +81,9 @@ def test_scrub_disk_life_keeps_a_reading_and_drops_secrets():
     assert first["wear_percent"] == 0
     assert first["temperature_c"] == 38
     assert first["power_on_hours"] == 12000
+    assert first["health_percent"] == 96
+    assert first["health_status"] == "good"
+    assert first["reallocated_sectors"] == 2
     assert "recovery_password" not in first
     second = data["extended"]["physical_disks"][1]
     assert "wear_percent" not in second

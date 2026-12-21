@@ -1,5 +1,6 @@
 #include "collect.hpp"
 #include "collect_extra.hpp"
+#include "disk_health.hpp"
 #include "json_writer.hpp"
 #include "util.hpp"
 #include "wmi.hpp"
@@ -697,6 +698,45 @@ std::string build_inventory_payload_full(const AgentConfig& cfg, const OsInfo& o
     j.begin_array();
     bool got = false;
     std::string detail;
+    reset_disk_summary_budget();
+    std::map<int, DiskSummary> probed;
+    auto probe_index = [&](const std::string& id) -> DiskSummary {
+      int index = -1;
+      try {
+        index = std::stoi(util::trim(id));
+      } catch (...) {
+        return {};
+      }
+      if (index < 0 || index > 32) return {};
+      auto found = probed.find(index);
+      if (found != probed.end()) return found->second;
+      DiskSummary row;
+      try {
+        row = read_disk_summary(index);
+      } catch (...) {
+        row = {};
+      }
+      probed.emplace(index, row);
+      return row;
+    };
+    auto write_health = [&](const std::string& wmi_health, const std::string& device_id, const DiskLife* life) {
+      DiskSummary sum = probe_index(device_id);
+      std::string health = wmi_health;
+      if (disk_summary_verdict(sum)) health = sum.health;
+      put_str(j, "health_status", health);
+      if (sum.opened) {
+        write_disk_summary(j, sum);
+        if (life) {
+          DiskLife rest = *life;
+          if (sum.temp_ok) rest.temp = false;
+          if (sum.wear_ok) rest.wear = false;
+          if (sum.hours_ok) rest.hours = false;
+          put_life(j, rest);
+        }
+      } else if (life) {
+        put_life(j, *life);
+      }
+    };
     if (os.supports_storage_api && wmi.ok()) {
       // SELECT only. Reliability counters are a second read of the same provider.
       // This block does not call a WMI method and does not touch BitLocker.
@@ -742,12 +782,12 @@ std::string build_inventory_payload_full(const AgentConfig& cfg, const OsInfo& o
         j.begin_object();
         put_str(j, "friendly_name", name);
         put_str(j, "media_type", media);
-        put_str(j, "health_status", util::clean_wmi(d.get("HealthStatus")));
         j.key("size_gb");
         j.value(size > 0 ? std::round(size / (1024.0 * 1024.0 * 1024.0) * 100.0) / 100.0 : 0.0);
         put_str(j, "serial_number", util::clean_wmi(d.get("SerialNumber")));
         auto found = life.find(util::trim(d.get("DeviceId")));
-        if (found != life.end()) put_life(j, found->second);
+        write_health(util::clean_wmi(d.get("HealthStatus")), d.get("DeviceId"),
+                     found == life.end() ? nullptr : &found->second);
         j.end_object();
         got = true;
       }
@@ -755,7 +795,7 @@ std::string build_inventory_payload_full(const AgentConfig& cfg, const OsInfo& o
     }
     if (!got && wmi.ok()) {
       auto disks = wmi.query_cimv2(
-          L"SELECT Model,Size,SerialNumber,InterfaceType,MediaType FROM Win32_DiskDrive");
+          L"SELECT Index,Model,Size,SerialNumber,InterfaceType,MediaType FROM Win32_DiskDrive");
       for (auto& d : disks) {
         auto name = util::clean_wmi(d.get("Model"), 256);
         if (name.empty()) continue;
@@ -770,11 +810,10 @@ std::string build_inventory_payload_full(const AgentConfig& cfg, const OsInfo& o
         j.begin_object();
         put_str(j, "friendly_name", name);
         put_str(j, "media_type", media);
-        j.key("health_status");
-        j.null_value();
         j.key("size_gb");
         j.value(size > 0 ? std::round(size / (1024.0 * 1024.0 * 1024.0) * 100.0) / 100.0 : 0.0);
         put_str(j, "serial_number", util::clean_wmi(d.get("SerialNumber")));
+        write_health("", d.get("Index"), nullptr);
         j.end_object();
         got = true;
       }
