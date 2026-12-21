@@ -649,8 +649,10 @@ export function KnowledgeMapPage({
           </>
           )}
         </header>
-        {sketch ? <KnowledgeSketch /> : null}
-        {sketch ? null : (
+        {sketch ? (
+          <KnowledgeSketch />
+        ) : (
+        <>
         <p className="shrink-0 border-b border-[var(--color-border)] px-3 py-1.5 text-[11px] leading-snug text-[var(--color-fg-muted)]">
           {t('knowledgeMap.hint')}
           {truncated ? ` ${t('knowledgeMap.truncatedWiki')}` : ''}
@@ -812,6 +814,7 @@ export function KnowledgeMapPage({
           </aside>
         </div>
         {selected ? <div className="shrink-0 border-t border-[var(--color-border)] px-3 py-3 md:hidden">{inspector}</div> : null}
+        </>
         )}
       </section>
     </div>
