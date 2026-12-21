@@ -142,6 +142,7 @@ import type {
   WikiRagDocContent,
   WikiRagDocumentRow,
   WikiRagMap,
+  WikiRagSketch,
   WikiRagPassages,
   WikiRagIndexSettings,
   WikiRagIndexStatus,
@@ -1762,6 +1763,15 @@ export const api = {
   wikiRagDocuments: () => request<WikiRagDocumentRow[]>(`${API_PREFIX}/wiki-rag`),
 
   wikiRagMap: () => request<WikiRagMap>(`${API_PREFIX}/wiki-rag/map`),
+
+  wikiRagSketch: () => request<WikiRagSketch>(`${API_PREFIX}/wiki-rag/sketch`),
+
+  wikiRagSketchBuild: (body: { lm_base_url?: string | null; lm_model?: string | null }) =>
+    request<WikiRagSketch>(`${API_PREFIX}/wiki-rag/sketch/build`, {
+      method: 'POST',
+      json: body,
+      timeout_ms: WIKIRAG_LM_TIMEOUT_MS,
+    }),
 
   wikiRagFolders: () => request<{ folders: string[] }>(`${API_PREFIX}/wiki-rag/folders`),
 

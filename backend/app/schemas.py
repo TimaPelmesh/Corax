@@ -1221,6 +1221,35 @@ class WikiRagMapOut(BaseModel):
     links: list[WikiRagMapLink] = Field(default_factory=list)
 
 
+class WikiRagSketchBlock(BaseModel):
+    id: str
+    title: str
+    kind: str = "service"
+    lane: str = "services"
+    detail: str = ""
+
+
+class WikiRagSketchLink(BaseModel):
+    source: str
+    target: str
+    label: str = ""
+
+
+class WikiRagSketchOut(BaseModel):
+    title: str = "Инфраструктура"
+    note: str = ""
+    blocks: list[WikiRagSketchBlock] = Field(default_factory=list)
+    links: list[WikiRagSketchLink] = Field(default_factory=list)
+    updated_at: str | None = None
+    checked_at: str | None = None
+    warning: str = ""
+
+
+class WikiRagSketchBuild(BaseModel):
+    lm_base_url: str | None = None
+    lm_model: str | None = None
+
+
 class WikiRagReindexOut(BaseModel):
     ok: bool = True
     document_id: int | None = None

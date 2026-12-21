@@ -8,6 +8,7 @@ import { useT } from '../i18n/LocaleContext'
 import { useToast } from '../ToastContext'
 import { filesFromDrop, isFileDrag, isWikiFile, mapLimit, WIKI_DROP_ACCEPT } from './knowledge-map/dropFiles'
 import { graphDocuments, graphLinks, linkedIds, type GraphDoc } from './knowledge-map/knowledgeGraph'
+import { KnowledgeSketch } from './knowledge-map/KnowledgeSketch'
 import { connector, fitBoxes, layoutPoster, type PosterBlock, type PosterLane } from './knowledge-map/posterLayout'
 
 type Camera = { x: number; y: number; k: number }
@@ -70,6 +71,7 @@ export function KnowledgeMapPage({
   const [blocks, setBlocks] = useState<PosterBlock[]>([])
   const [lanes, setLanes] = useState<PosterLane[]>([])
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, k: 1 })
+  const [sketch, setSketch] = useState(false)
   const [dropOver, setDropOver] = useState(false)
   const [uploading, setUploading] = useState(0)
   const frameRef = useRef<HTMLDivElement>(null)
@@ -540,6 +542,15 @@ export function KnowledgeMapPage({
       {embedded ? <h1 className="sr-only">{t('knowledgeMap.title')}</h1> : <PageHeader title={t('knowledgeMap.title')} />}
       <section className="flex min-h-0 flex-1 flex-col" aria-label={t('knowledgeMap.title')}>
         <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)] px-3 py-1.5">
+          <button
+            type="button"
+            className={`app-btn !min-h-8 !px-2.5 !py-1 text-[11px] ${sketch ? 'app-btn-primary' : 'app-btn-secondary'}`}
+            onClick={() => setSketch((value) => !value)}
+          >
+            {sketch ? t('knowledgeMap.libraryMode') : t('knowledgeMap.sketchMode')}
+          </button>
+          {sketch ? null : (
+          <>
           <input
             className="app-input min-w-[10rem] flex-1 !min-h-8 text-xs"
             value={query}
@@ -635,7 +646,11 @@ export function KnowledgeMapPage({
               {t('knowledgeMap.addDocs')}
             </button>
           ) : null}
+          </>
+          )}
         </header>
+        {sketch ? <KnowledgeSketch /> : null}
+        {sketch ? null : (
         <p className="shrink-0 border-b border-[var(--color-border)] px-3 py-1.5 text-[11px] leading-snug text-[var(--color-fg-muted)]">
           {t('knowledgeMap.hint')}
           {truncated ? ` ${t('knowledgeMap.truncatedWiki')}` : ''}
@@ -797,6 +812,7 @@ export function KnowledgeMapPage({
           </aside>
         </div>
         {selected ? <div className="shrink-0 border-t border-[var(--color-border)] px-3 py-3 md:hidden">{inspector}</div> : null}
+        )}
       </section>
     </div>
   )

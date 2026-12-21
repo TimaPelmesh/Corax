@@ -507,6 +507,22 @@ class WikiRagChunk(Base):
     document: Mapped["WikiRagDocument"] = relationship("WikiRagDocument", back_populates="chunks")
 
 
+class WikiRagSketch(Base):
+    """One block diagram the assistant keeps on the knowledge map."""
+
+    __tablename__ = "wiki_rag_sketch"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(160), default="Инфраструктура")
+    note: Mapped[str] = mapped_column(Text, default="")
+    blocks_json: Mapped[str] = mapped_column(Text, default="[]")
+    links_json: Mapped[str] = mapped_column(Text, default="[]")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class PrinterPollConfig(Base):
     __tablename__ = "printer_poll_config"
 

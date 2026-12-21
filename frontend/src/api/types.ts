@@ -1707,6 +1707,30 @@ export type WikiRagMap = {
   links?: WikiRagMapLink[]
 }
 
+export type WikiRagSketchBlock = {
+  id: string
+  title: string
+  kind: string
+  lane: string
+  detail: string
+}
+
+export type WikiRagSketchLink = {
+  source: string
+  target: string
+  label: string
+}
+
+export type WikiRagSketch = {
+  title: string
+  note: string
+  blocks: WikiRagSketchBlock[]
+  links: WikiRagSketchLink[]
+  updated_at?: string | null
+  checked_at?: string | null
+  warning?: string
+}
+
 export type WikiRagDocumentRow = {
   id: number
   original_filename: string

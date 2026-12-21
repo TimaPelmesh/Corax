@@ -25,18 +25,27 @@ const GAP_Y = 12
 const LANE_GAP = 28
 
 /** One column per folder. Cards stack in path order so the poster stays a flowchart. */
-export function layoutPoster(docs: Array<{ id: string; group: string }>): {
+export function layoutPoster(
+  docs: Array<{ id: string; group: string }>,
+  order?: string[],
+): {
   lanes: PosterLane[]
   blocks: PosterBlock[]
   width: number
   height: number
 } {
-  const groups = [...new Set(docs.map((doc) => doc.group))].sort((a, b) => {
-    if (a === b) return 0
-    if (a === '') return -1
-    if (b === '') return 1
-    return a.localeCompare(b)
-  })
+  const groups = [...new Set(docs.map((doc) => doc.group))]
+  if (order && order.length) {
+    const rank = new Map(order.map((name, index) => [name, index]))
+    groups.sort((a, b) => (rank.get(a) ?? 99) - (rank.get(b) ?? 99) || a.localeCompare(b))
+  } else {
+    groups.sort((a, b) => {
+      if (a === b) return 0
+      if (a === '') return -1
+      if (b === '') return 1
+      return a.localeCompare(b)
+    })
+  }
   const lanes: PosterLane[] = []
   const blocks: PosterBlock[] = []
   let x = 28

@@ -44,6 +44,8 @@ from app.schemas import (
     WikiRagPassagesOut,
     WikiRagReindexOut,
     WikiRagResearchRequest,
+    WikiRagSketchBuild,
+    WikiRagSketchOut,
 )
 from app.wikirag_corax import (
     CORAX_BUNDLE_FILENAMES,
@@ -1603,6 +1605,31 @@ async def reindex_pending_documents(
             else "Нет файлов в статусе ожидания"
         ),
     )
+
+
+@router.get("/sketch", response_model=WikiRagSketchOut)
+async def wiki_sketch(
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.wikirag_sketch import board_from_row, load_sketch
+
+    row = await load_sketch(db)
+    return board_from_row(row)
+
+
+@router.post("/sketch/build", response_model=WikiRagSketchOut)
+async def wiki_sketch_build(
+    body: WikiRagSketchBuild,
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Draw or recheck the infrastructure diagram. The model gets park and wiki tools."""
+    from app.wikirag_sketch import assemble_sketch
+
+    lm_base, lm_model = await _resolve_chat_lm(body.lm_base_url, body.lm_model)
+    docs = await _load_chat_documents(db, None, include_corax=True, question="серверы принтеры сеть")
+    return await assemble_sketch(db, base_url=lm_base, model=lm_model, documents=docs)
 
 
 @router.get("/map", response_model=WikiRagMapOut)
