@@ -2658,6 +2658,8 @@ export const en: MessageTree = {
     defender: 'Defender',
     diskWear: 'wear {n}%',
     diskLife: 'life {n}%',
+    diskLifeCaption: 'Life',
+    diskState: 'State',
     diskReallocated: 'reallocated {n}',
     diskHealth: {
       good: 'Good',

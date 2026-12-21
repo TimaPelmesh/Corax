@@ -623,7 +623,7 @@ export function ComputerDetailModal({
             <div
               role="tablist"
               aria-label={t('computerDetail.tabsLabel')}
-              className="mt-3 flex shrink-0 gap-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)]/80 p-1"
+              className="pc-card-tabs"
             >
               {(
                 [
@@ -638,33 +638,27 @@ export function ComputerDetailModal({
                     key={id}
                     type="button"
                     role="tab"
+                    id={`pc-card-tab-${id}`}
                     aria-selected={active}
-                    className={`flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium transition ${
-                      active
-                        ? 'bg-[var(--color-surface)] text-[var(--color-fg)] shadow-sm ring-1 ring-[var(--color-border)]'
-                        : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-surface)]/60 hover:text-[var(--color-fg)]'
-                    }`}
+                    aria-controls={`pc-card-pane-${id}`}
+                    className={`pc-card-tab${active ? ' is-active' : ''}`}
                     onClick={() => setCardTab(id)}
                   >
-                    {label}
-                    {count != null ? (
-                      <span
-                        className={`rounded-full px-1.5 text-xs font-medium tabular-nums ${
-                          active
-                            ? 'bg-[var(--color-primary-muted)] text-[var(--color-primary)]'
-                            : 'bg-[var(--color-surface)] text-[var(--color-fg-subtle)]'
-                        }`}
-                      >
-                        {count}
-                      </span>
-                    ) : null}
+                    <span className="pc-card-tab-label">{label}</span>
+                    {count != null ? <span className="pc-card-tab-count">{count}</span> : null}
                   </button>
                 )
               })}
             </div>
 
             {cardTab === 'hardware' ? (
-            <div className="app-scroll mt-2 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+            <div
+              key="hardware"
+              id="pc-card-pane-hardware"
+              role="tabpanel"
+              aria-labelledby="pc-card-tab-hardware"
+              className="pc-card-pane app-scroll mt-2 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1"
+            >
               <div className="pc-hardware-layout">
               <section className="pc-hardware">
                 <div className="pc-hardware-lead">
@@ -912,7 +906,7 @@ export function ComputerDetailModal({
                 {agentExtras && agentExtras.physicalDisks.length > 0 ? (
                   <div className="pc-disk-life">
                     <div className="pc-disk-life-title">{t('computerDetail.media')}</div>
-                    <div className="pc-disk-list">
+                    <div className="pc-media-list">
                       {agentExtras.physicalDisks.map((pd, i) => {
                         const life =
                           pd.healthPercent != null && Number.isFinite(pd.healthPercent)
@@ -922,57 +916,74 @@ export function ComputerDetailModal({
                           pd.wearPercent != null && Number.isFinite(pd.wearPercent)
                             ? Math.max(0, Math.min(100, Math.round(pd.wearPercent)))
                             : null
-                        const bar = life ?? (wear != null ? 100 - wear : null)
-                        const tone =
-                          pd.health === 'bad' || (bar != null && bar <= 5)
-                            ? 'bad'
-                            : pd.health === 'caution' || (bar != null && bar <= 20)
-                              ? 'warn'
-                              : bar == null && pd.health == null
-                                ? 'muted'
-                                : 'ok'
+                        const remaining = life ?? (wear != null ? Math.max(0, 100 - wear) : null)
+                        const tone: 'good' | 'caution' | 'bad' | 'unknown' =
+                          pd.health === 'good' ||
+                          pd.health === 'caution' ||
+                          pd.health === 'bad' ||
+                          pd.health === 'unknown'
+                            ? pd.health
+                            : remaining == null
+                              ? 'unknown'
+                              : remaining <= 5
+                                ? 'bad'
+                                : remaining <= 20
+                                  ? 'caution'
+                                  : 'good'
+                        const meterTone =
+                          remaining == null
+                            ? null
+                            : remaining <= 5
+                              ? 'bad'
+                              : remaining <= 20
+                                ? 'caution'
+                                : 'good'
                         const healthLabel = {
                           good: t('computerDetail.diskHealth.good'),
                           caution: t('computerDetail.diskHealth.caution'),
                           bad: t('computerDetail.diskHealth.bad'),
                           unknown: t('computerDetail.diskHealth.unknown'),
                         } as const
-                        const headline = [
-                          pd.health ? healthLabel[pd.health] : '',
-                          life != null ? t('computerDetail.diskLife', { n: life }) : '',
-                          life == null && wear != null ? t('computerDetail.diskWear', { n: wear }) : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')
                         const bits = [
-                          pd.media,
                           pd.sizeGb != null ? t('computerDetail.gb', { n: pd.sizeGb }) : '',
                           pd.temperatureC != null ? `${pd.temperatureC}°C` : '',
                           pd.powerOnHours != null ? t('computerDetail.diskPowerOnHours', { n: pd.powerOnHours }) : '',
                           pd.reallocated != null ? t('computerDetail.diskReallocated', { n: pd.reallocated }) : '',
                         ].filter(Boolean)
                         return (
-                          <div key={`${pd.name}-${i}`} className="pc-disk-row">
-                            <div className="pc-disk-meta">
-                              <span className="pc-disk-mount" title={pd.name}>
-                                {pd.name}
-                              </span>
-                              <span className="pc-disk-stats">{headline || '—'}</span>
+                          <article key={`${pd.name}-${i}`} className={`pc-media-card pc-media-card-${tone}`}>
+                            <div className="pc-media-head">
+                              <div className="pc-media-id">
+                                <span className="pc-media-name" title={pd.name}>
+                                  {pd.name}
+                                </span>
+                                {pd.media ? <span className="pc-media-type">{pd.media}</span> : null}
+                              </div>
+                              <div className="pc-media-state">
+                                <span className="pc-media-kicker">{t('computerDetail.diskState')}</span>
+                                <span className={`pc-media-pill pc-media-pill-${tone}`}>{healthLabel[tone]}</span>
+                              </div>
                             </div>
-                            {bits.length ? <div className="pc-disk-sub">{bits.join(' · ')}</div> : null}
-                            {bar != null ? (
-                              <div
-                                className={`pc-disk-bar pc-disk-bar-${tone}`}
-                                role="progressbar"
-                                aria-valuemin={0}
-                                aria-valuemax={100}
-                                aria-valuenow={bar}
-                                aria-label={pd.name}
-                              >
-                                <div className="pc-disk-bar-fill" style={{ width: `${bar}%` }} />
+                            {remaining != null ? (
+                              <div className="pc-media-meter">
+                                <div className="pc-media-meter-meta">
+                                  <span>{t('computerDetail.diskLifeCaption')}</span>
+                                  <span>{remaining}%</span>
+                                </div>
+                                <div
+                                  className={`pc-disk-bar pc-disk-bar-${meterTone}`}
+                                  role="progressbar"
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  aria-valuenow={remaining}
+                                  aria-label={`${pd.name}: ${t('computerDetail.diskLifeCaption')} ${remaining}%`}
+                                >
+                                  <div className="pc-disk-bar-fill" style={{ width: `${remaining}%` }} />
+                                </div>
                               </div>
                             ) : null}
-                          </div>
+                            {bits.length ? <div className="pc-media-bits">{bits.join(' · ')}</div> : null}
+                          </article>
                         )
                       })}
                     </div>
@@ -1074,17 +1085,17 @@ export function ComputerDetailModal({
                 </div>
               ) : null}
             </div>
-            ) : null}
-
+            ) : (
             <div
-              className={`mt-2 h-0 min-h-0 flex-1 basis-0 overflow-hidden ${cardTab === 'hardware' ? 'hidden' : 'flex'}`}
+              key={cardTab}
+              id={`pc-card-pane-${cardTab}`}
+              role="tabpanel"
+              aria-labelledby={`pc-card-tab-${cardTab}`}
+              className="pc-card-pane mt-2 flex h-0 min-h-0 flex-1 basis-0 overflow-hidden"
             >
               <section
                 className={`min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${cardTab === 'software' ? 'flex' : 'hidden'}`}
               >
-                <h3 className="shrink-0 text-sm font-medium text-[var(--color-fg)]">
-                  {t('computerDetail.installedSoftware')}
-                </h3>
                 <label className="pc-sw-find">
                   <IconSearch className="pc-sw-find-icon" />
                   <input
@@ -1127,32 +1138,33 @@ export function ComputerDetailModal({
               <section
                 className={`min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${cardTab === 'peripherals' ? 'flex' : 'hidden'}`}
               >
-                <h3 className="shrink-0 text-sm font-medium text-[var(--color-fg)]">
-                  {t('computerDetail.peripherals')}
-                </h3>
-                <ul className="pc-inv-list">
-                  {!peripheralGroups.length ? (
-                    <li className="px-3 py-4 text-sm text-[var(--color-fg-muted)]">
-                      {t('computerDetail.noPeripheralData')}
-                    </li>
-                  ) : (
-                    peripheralGroups.flatMap((g) =>
-                      g.items.map((p, i) => {
-                        const kindLabel = peripheralKindLabel(g.kind, t)
-                        return (
-                          <li key={`${p.kind}-${p.name}-${i}`} title={`${kindLabel}: ${p.name}`}>
-                            <div className="pc-inv-row">
-                              <span className="pc-inv-kind">{kindLabel}</span>
-                              <span className="pc-inv-name">{p.name}</span>
-                            </div>
-                          </li>
-                        )
-                      }),
-                    )
-                  )}
-                </ul>
+                {!peripheralGroups.length ? (
+                  <p className="pc-kind-empty">{t('computerDetail.noPeripheralData')}</p>
+                ) : (
+                  <div className="pc-kind-scroll">
+                    {peripheralGroups.map((g) => {
+                      const kindLabel = peripheralKindLabel(g.kind, t)
+                      return (
+                        <section key={g.kind} className="pc-kind-group" aria-label={kindLabel}>
+                          <header className="pc-kind-head">
+                            <span>{kindLabel}</span>
+                            <span className="pc-kind-count">{g.items.length}</span>
+                          </header>
+                          <ul>
+                            {g.items.map((p, i) => (
+                              <li key={`${p.kind}-${p.name}-${i}`} title={p.name}>
+                                {p.name}
+                              </li>
+                            ))}
+                          </ul>
+                        </section>
+                      )
+                    })}
+                  </div>
+                )}
               </section>
             </div>
+            )}
 
             <div className="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">

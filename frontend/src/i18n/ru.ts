@@ -2657,6 +2657,8 @@ export const ru = {
     defender: 'Defender',
     diskWear: 'износ {n}%',
     diskLife: 'ресурс {n}%',
+    diskLifeCaption: 'Ресурс',
+    diskState: 'Состояние',
     diskReallocated: 'переназначено {n}',
     diskHealth: {
       good: 'Хорошо',
