@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ServiceRequestCategory
@@ -68,17 +69,20 @@ def collect_category_paths(nodes: list[CategoryTreeNode]) -> list[str]:
     return out
 
 
-async def insert_paths_into_session(db: AsyncSession, paths: list[str]) -> None:
-    """Создаёт узлы дерева из списка полных путей (legacy «A > B»)."""
-    id_by_full: dict[str, int] = {}
-    order = 0
+async def insert_missing_paths(db: AsyncSession, paths: list[str]) -> int:
+    """Добавляет недостающие ветки каталога. Уже заведённые имена не трогает."""
+    rows = list((await db.execute(select(ServiceRequestCategory))).scalars().all())
+    by_id = {row.id: row for row in rows}
+    id_by_full = {category_path(row, by_id): row.id for row in rows}
+    order = max((row.sort_order for row in rows), default=-1) + 1
+    added = 0
     for raw in sorted(paths, key=lambda s: len(s)):
-        parts = [p.strip() for p in raw.split(">") if p.strip()]
+        parts = [part.strip() for part in raw.split(">") if part.strip()]
         if not parts:
             continue
         parent_full: str | None = None
-        for i, part in enumerate(parts):
-            full = " > ".join(parts[: i + 1])
+        for index, part in enumerate(parts):
+            full = " > ".join(parts[: index + 1])
             if full in id_by_full:
                 parent_full = full
                 continue
@@ -88,7 +92,14 @@ async def insert_paths_into_session(db: AsyncSession, paths: list[str]) -> None:
             await db.flush()
             id_by_full[full] = row.id
             order += 1
+            added += 1
             parent_full = full
+    return added
+
+
+async def insert_paths_into_session(db: AsyncSession, paths: list[str]) -> None:
+    """Создаёт узлы дерева из списка полных путей (legacy «A > B»)."""
+    await insert_missing_paths(db, paths)
 
 
 def tree_node_to_schema(node: CategoryTreeNode) -> dict:

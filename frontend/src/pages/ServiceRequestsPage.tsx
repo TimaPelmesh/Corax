@@ -40,6 +40,8 @@ import {
   sortArrow,
   scheduleListScrollRestore,
   readRecentTitles,
+  readRecentAssigneeIds,
+  rememberAssigneeIds,
   pushRecentTitle,
   removeRecentTitle,
   clearRecentTitles,
@@ -187,6 +189,9 @@ export function ServiceRequestsPage() {
   const [recentTitles, setRecentTitles] = useState<string[]>(() =>
     typeof localStorage !== 'undefined' ? readRecentTitles() : [],
   )
+  const [recentAssigneeIds, setRecentAssigneeIds] = useState<number[]>(() =>
+    typeof localStorage !== 'undefined' ? readRecentAssigneeIds() : [],
+  )
   const [title, setTitle] = useState('')
   const [aiTitleSuggestion, setAiTitleSuggestion] = useState('')
   const [aiCategorySuggestion, setAiCategorySuggestion] = useState('')
@@ -282,6 +287,25 @@ export function ServiceRequestsPage() {
   const [execIncludeChart, setExecIncludeChart] = useState(true)
   const [execIncludeDistributions, setExecIncludeDistributions] = useState(true)
   const [execIncludeAssigneeLoad, setExecIncludeAssigneeLoad] = useState(true)
+
+  const suggestedAssignees = useMemo(() => {
+    const ids: number[] = []
+    const known = new Set(userDir.map((user) => user.id))
+    const push = (id: number) => {
+      if (!known.has(id) || ids.includes(id)) return
+      ids.push(id)
+    }
+    for (const id of recentAssigneeIds) push(id)
+    const newest = [...rows].sort((a, b) => b.id - a.id)
+    for (const row of newest) {
+      for (const id of row.assignee_ids ?? []) push(id)
+      if (ids.length >= 3) break
+    }
+    return ids
+      .slice(0, 3)
+      .map((id) => userDir.find((user) => user.id === id))
+      .filter((user): user is UserDirectoryItem => Boolean(user))
+  }, [recentAssigneeIds, rows, userDir])
 
   const createFormAssignees = useMemo(
     () =>
@@ -1018,6 +1042,8 @@ export function ServiceRequestsPage() {
             )
           }
         }
+        rememberAssigneeIds(assigneeIds)
+        setRecentAssigneeIds(readRecentAssigneeIds())
         setTitle('')
         setDescription('')
         resetCreateFormAfterSubmit()
@@ -1027,6 +1053,8 @@ export function ServiceRequestsPage() {
         await api.createServiceRequest(body)
         pushRecentTitle(title.trim())
         setRecentTitles(readRecentTitles())
+        rememberAssigneeIds(assigneeIds)
+        setRecentAssigneeIds(readRecentAssigneeIds())
         setTitle('')
         setDescription('')
         resetCreateFormAfterSubmit()
@@ -1996,16 +2024,47 @@ export function ServiceRequestsPage() {
                     </div>
 
                     <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
-                      <DirectoryAssigneesPicker
-                        users={userDir}
-                        selectedIds={assigneeIds}
-                        onChange={setAssigneeIds}
-                        className="mb-0 min-w-0"
-                        labelClassName={CREATE_FORM_LABEL_CLS}
-                        inputClassName={CREATE_FORM_INPUT_CLS}
-                        hint={null}
-                        showSelectedChips={false}
-                      />
+                      <div className="min-w-0">
+                        {suggestedAssignees.length > 0 ? (
+                          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-medium text-[var(--color-fg-muted)]">
+                              {t('requests.assigneesPicker.recent')}
+                            </span>
+                            {suggestedAssignees.map((user) => {
+                              const on = assigneeIds.includes(user.id)
+                              return (
+                                <button
+                                  key={user.id}
+                                  type="button"
+                                  className={`max-w-[12rem] truncate rounded-full px-2.5 py-1 text-xs font-medium ${
+                                    on
+                                      ? 'bg-[var(--color-primary)] text-white'
+                                      : 'bg-[var(--color-bg-muted)] text-[var(--color-fg)] hover:bg-[var(--color-surface-muted)]'
+                                  }`}
+                                  aria-pressed={on}
+                                  onClick={() =>
+                                    setAssigneeIds((ids) =>
+                                      ids.includes(user.id) ? ids.filter((id) => id !== user.id) : [...ids, user.id],
+                                    )
+                                  }
+                                >
+                                  {userDirectoryLabel(user)}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        ) : null}
+                        <DirectoryAssigneesPicker
+                          users={userDir}
+                          selectedIds={assigneeIds}
+                          onChange={setAssigneeIds}
+                          className="mb-0 min-w-0"
+                          labelClassName={CREATE_FORM_LABEL_CLS}
+                          inputClassName={CREATE_FORM_INPUT_CLS}
+                          hint={null}
+                          showSelectedChips={false}
+                        />
+                      </div>
                       <ComputerPicker
                         computers={pcList}
                         valueId={computerId}

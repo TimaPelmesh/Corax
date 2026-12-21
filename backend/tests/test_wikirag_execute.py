@@ -1303,6 +1303,10 @@ def test_monitor_replacement_is_not_a_cartridge_category():
     assert keyboard == "Оборудование > Проблемы с периферийными устройствами"
     assert cartridge == "Принтеры и Сканеры > Замена картриджей"
     assert printer == "Принтеры и Сканеры > Прочее"
+    software = classify_category_fast("Установить 1С", "нужна установка на ПК", paths)
+    password = classify_category_fast("Сброс пароля", "учётка заблокирована", paths)
+    assert software == "Програмное обеспечение > Установка и обновление программ"
+    assert password == "Доступ > Пароль и блокировка"
 
 
 @pytest.mark.asyncio

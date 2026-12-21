@@ -118,6 +118,31 @@ export function scheduleListScrollRestore(expectedPath: string) {
   }
 }
 
+const RECENT_ASSIGNEE_KEY = 'corax-recent-assignees-v1'
+const RECENT_ASSIGNEES_MAX = 12
+
+export function readRecentAssigneeIds(): number[] {
+  try {
+    const raw = localStorage.getItem(RECENT_ASSIGNEE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .map((value) => Number(value))
+      .filter((value) => Number.isInteger(value) && value > 0)
+      .slice(0, RECENT_ASSIGNEES_MAX)
+  } catch {
+    return []
+  }
+}
+
+export function rememberAssigneeIds(ids: number[]) {
+  const picked = ids.filter((id) => Number.isInteger(id) && id > 0)
+  if (!picked.length) return
+  const prev = readRecentAssigneeIds().filter((id) => !picked.includes(id))
+  localStorage.setItem(RECENT_ASSIGNEE_KEY, JSON.stringify([...picked, ...prev].slice(0, RECENT_ASSIGNEES_MAX)))
+}
+
 export function readRecentTitles(): string[] {
   try {
     const raw = localStorage.getItem(RECENT_TITLE_KEY)

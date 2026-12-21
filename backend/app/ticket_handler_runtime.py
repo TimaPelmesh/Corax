@@ -444,12 +444,13 @@ async def list_public_tickets(
 async def _load_category_paths(db: AsyncSession) -> list[str]:
     from app.models import ServiceRequestCategory
     from app.request_categories_defaults import DEFAULT_REQUEST_CATEGORIES
-    from app.request_category_tree import build_category_tree, collect_category_paths, insert_paths_into_session
+    from app.request_category_tree import (
+        build_category_tree,
+        collect_category_paths,
+        insert_missing_paths,
+    )
 
-    cnt = int(await db.scalar(select(func.count()).select_from(ServiceRequestCategory)) or 0)
-    if cnt <= 0:
-        await insert_paths_into_session(db, DEFAULT_REQUEST_CATEGORIES)
-        await db.flush()
+    await insert_missing_paths(db, DEFAULT_REQUEST_CATEGORIES)
     rows = list(
         (
             await db.execute(

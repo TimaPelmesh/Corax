@@ -12,7 +12,7 @@ from app.request_category_tree import (
     build_category_tree,
     category_path,
     collect_category_paths,
-    insert_paths_into_session,
+    insert_missing_paths,
     tree_node_to_schema,
 )
 from app.schemas import RequestCategoryCreate, RequestCategoryTreeNodeOut, RequestCategoryUpdate
@@ -31,11 +31,9 @@ async def _load_all(db: AsyncSession) -> list[ServiceRequestCategory]:
 
 
 async def _ensure_seeded(db: AsyncSession) -> None:
-    cnt = int(await db.scalar(select(func.count()).select_from(ServiceRequestCategory)) or 0)
-    if cnt > 0:
-        return
-    await insert_paths_into_session(db, DEFAULT_REQUEST_CATEGORIES)
-    await db.commit()
+    added = await insert_missing_paths(db, DEFAULT_REQUEST_CATEGORIES)
+    if added:
+        await db.commit()
 
 
 async def _sibling_name_taken(

@@ -268,7 +268,7 @@ export const en: MessageTree = {
   settingsPurpose: {
     llm: 'AI agents: different servers and models for chat, embeddings, tickets, and Bitrix.',
     tags: 'Labels for filtering and grouping the fleet.',
-    categories: 'Topic tree used to sort tickets.',
+    categories: 'The service catalog is already there. Remove branches you do not need, or add your own.',
     users: 'Who can sign in, and with which role.',
     ldap: 'Sign-in and people from the company directory.',
     bitrix24: 'Bitrix24 bots: portal list, create via webhook, and dialog builder.',
@@ -2109,6 +2109,7 @@ export const en: MessageTree = {
       remove: 'Remove {name}',
       placeholder: 'Start typing and choose from the list',
       clearAll: '— clear all —',
+      recent: 'Recent',
       noUsers: 'No users in directory',
       noMatches: 'No matches in directory',
     },
