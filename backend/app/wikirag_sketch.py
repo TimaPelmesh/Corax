@@ -1,7 +1,7 @@
 """Block diagram the assistant keeps on the knowledge map.
 
-The model reads the park and the vector library, draws blocks and arrows, saves them,
-then immediately checks the picture against the same facts and redraws what does not hold.
+Park and wiki tools fill the blocks first. The model may add a short note and arrows
+when it actually returns text. An empty completion leaves the factual picture in place.
 """
 
 from __future__ import annotations
@@ -246,51 +246,170 @@ async def _run_tool(
     return (text or "").strip()[:1500] or "Пусто."
 
 
-async def _rounds(
-    messages: list[dict[str, Any]],
+_SERVER_RE = re.compile(r"сервер|server|proliant|poweredge|hyper-?v|esxi|\bdl\d{2,4}\b", re.IGNORECASE)
+
+
+def _field(line: str, name: str) -> str:
+    match = re.search(rf"(?:^|[|\s]){re.escape(name)}=", line)
+    if not match:
+        return ""
+    rest = line[match.end() :]
+    cut = re.split(r"\s+\|\s+|\s+[A-Za-z_][A-Za-z0-9_]*=", rest, maxsplit=1)[0]
+    return cut.strip().strip("-").strip()
+
+
+def _blocks_from_facts(facts: str) -> list[dict[str, Any]]:
+    """Cards the tools already returned. The picture does not wait on the model."""
+    blocks: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    counts = {"server": 0, "computer": 0, "printer": 0, "network": 0}
+    limits = {"server": 8, "computer": 8, "printer": 10, "network": 8}
+
+    def add(kind: str, title: str, detail: str) -> None:
+        title = title.strip()
+        if not title or title in {"—", "-"}:
+            return
+        if counts.get(kind, 0) >= limits.get(kind, 8):
+            return
+        block_id = _slug(title)
+        if block_id in seen:
+            return
+        seen.add(block_id)
+        counts[kind] = counts.get(kind, 0) + 1
+        blocks.append(
+            {
+                "id": block_id,
+                "title": title[:80],
+                "kind": kind,
+                "lane": KINDS[kind],
+                "detail": detail[:240],
+            }
+        )
+
+    for raw in (facts or "").splitlines():
+        line = raw.strip()
+        if not line.startswith("-"):
+            continue
+        if "printer_id=" in line or ("name=" in line and ("toner=" in line or "chroma=" in line)):
+            name = _field(line, "name")
+            ip = _field(line, "ip")
+            toner = _field(line, "toner")
+            detail = " · ".join(part for part in (f"IP {ip}" if ip and ip != "—" else "", f"тонер {toner}" if toner else "") if part)
+            add("printer", name, detail)
+            continue
+        if "network_id=" in line:
+            host = _field(line, "hostname") or _field(line, "sysName") or _field(line, "ip")
+            ip = _field(line, "ip")
+            role = _field(line, "role") or _field(line, "type")
+            detail = " · ".join(part for part in (role if role and role != "—" else "", f"IP {ip}" if ip and ip != "—" else "") if part)
+            add("network", host, detail)
+            continue
+        host = _field(line, "hostname")
+        if not host and re.match(r"^-\s+\S+", line) and " os=" in line:
+            host = line.split()[1]
+        if not host or host in {"—", "-"}:
+            continue
+        ip = _field(line, "ip")
+        os_name = _field(line, "os")
+        detail = " · ".join(part for part in (os_name if os_name and os_name != "—" else "", f"IP {ip}" if ip and ip != "—" else "") if part)
+        kind = "server" if _SERVER_RE.search(line) or _SERVER_RE.search(host) else "computer"
+        add(kind, host, detail)
+    return blocks
+
+
+def _apply_model_json(board: dict[str, Any], text: str, facts: str) -> None:
+    match = re.search(r"\{[\s\S]*\}", text or "")
+    if not match:
+        return
+    try:
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return
+    if not isinstance(data, dict):
+        return
+    note = _clip(data.get("note"), 800)
+    if note:
+        tokens = re.findall(r"[A-Za-z][A-Za-z0-9._-]{2,}", note)
+        if all(token.lower() in facts.lower() for token in tokens):
+            board["note"] = note
+    ids = {item.get("id") for item in board["blocks"]}
+    links: list[dict[str, Any]] = []
+    for item in data.get("links") or []:
+        if not isinstance(item, dict) or len(links) >= _MAX_LINKS:
+            continue
+        source = _slug(str(item.get("source") or ""))
+        target = _slug(str(item.get("target") or ""))
+        if source in ids and target in ids and source != target:
+            links.append({"source": source, "target": target, "label": _clip(item.get("label"), 80)})
+    if links:
+        board["links"] = links
+
+
+async def _read_facts(db: AsyncSession, documents: list[WikiRagDocument]) -> str:
+    from app.wikirag_agent import execute_wikirag_tool
+
+    calls = [
+        ("search_printers", {"query": "все принтеры парка", "list_all": True, "limit": 12}),
+        ("search_computers", {"query": "компьютеры парка", "limit": 16}),
+        ("query_corax", {"query": "сетевые устройства коммутаторы"}),
+        ("query_corax", {"query": "серверы принтеры сеть", "scope": "park"}),
+    ]
+    if documents:
+        calls.append(("search_wiki", {"query": "серверы принтеры сеть", "top_k": 4}))
+    parts: list[str] = []
+    for name, args in calls:
+        try:
+            text, _sources = await execute_wikirag_tool(
+                name,
+                args,
+                db=db,
+                documents=documents,
+                question=str(args.get("query") or "инфраструктура"),
+                include_corax=True,
+            )
+        except Exception:
+            continue
+        chunk = (text or "").strip()
+        if chunk:
+            parts.append(chunk)
+    return "\n\n".join(parts)
+
+
+async def _model_note(
     board: dict[str, Any],
+    facts: str,
     *,
-    rounds: int,
     base_url: str,
     model: str | None,
-    db: AsyncSession,
-    documents: list[WikiRagDocument],
 ) -> None:
     from app.wikirag_lm import lm_studio_chat_raw
 
-    tools = _tool_schema()
-    for _ in range(rounds):
+    ids = ", ".join(str(item.get("id")) for item in board["blocks"][:24])
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "Ответь одним JSON без пояснений: "
+                '{"note":"два предложения по фактам","links":[{"source":"id","target":"id","label":"кратко"}]}. '
+                "Связи только между перечисленными id и только если факт это прямо говорит. Иначе links оставь пустым."
+            ),
+        },
+        {
+            "role": "user",
+            "content": f"Блоки: {ids}\n\nФакты:\n{facts[:3500]}",
+        },
+    ]
+    try:
         result = await lm_studio_chat_raw(
             messages,
             base_url=base_url,
             model=model,
             mode="rag",
-            tools=tools,
-            max_tokens_override=900,
+            max_tokens_override=500,
         )
-        if not result.tool_calls:
-            note = (result.content or "").strip()
-            if note:
-                board["note"] = note[:800]
-            return
-        messages.append(result.raw_message or {"role": "assistant", "content": result.content or ""})
-        for call in result.tool_calls[:4]:
-            call_args = call.get("arguments") if isinstance(call.get("arguments"), dict) else {}
-            text = await _run_tool(
-                str(call.get("name") or ""),
-                call_args,
-                db=db,
-                documents=documents,
-                board=board,
-            )
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": call.get("id") or "call",
-                    "name": call.get("name") or "",
-                    "content": text,
-                }
-            )
+    except Exception:
+        return
+    _apply_model_json(board, result.content or "", facts)
 
 
 async def assemble_sketch(
@@ -302,46 +421,29 @@ async def assemble_sketch(
 ) -> dict[str, Any]:
     row = await load_sketch(db)
     board = _working(row)
+    facts = await _read_facts(db, documents)
+    seeded = _blocks_from_facts(facts)
+    if seeded:
+        board["blocks"] = seeded
+        board["links"] = []
+        counts: dict[str, int] = {}
+        for item in seeded:
+            counts[item["lane"]] = counts.get(item["lane"], 0) + 1
+        lane_ru = {
+            "servers": "серверы",
+            "network": "сеть",
+            "printers": "принтеры",
+            "computers": "компьютеры",
+            "services": "сервисы",
+        }
+        bits = [f"{lane_ru.get(lane, lane)} {count}" for lane, count in counts.items()]
+        board["note"] = "Схема по снимку парка: " + ", ".join(bits) + "."
+        board["title"] = "Инфраструктура"
     lm = (base_url or "").strip()
-    if not lm:
-        return board_from_row(row, "Модель не подключена, схема не менялась.")
-    picture = json.dumps({"blocks": board["blocks"], "links": board["links"], "note": board["note"]}, ensure_ascii=False)[:4000]
-    system = (
-        "Ты ведёшь одну блок-схему инфраструктуры на карте знаний. "
-        "Сначала прочитай парк и базу инструментов. "
-        "Потом поставь блоки: серверы, сеть, принтеры, компьютеры, сервисы. "
-        "Стрелку рисуй только если связь есть в фактах. "
-        "Имя, адрес и модель бери дословно из инструментов. Чего нет в фактах — не рисуй. "
-        "В конце вызови sketch_note: два-четыре предложения, понятных человеку."
-    )
-    messages: list[dict[str, Any]] = [
-        {"role": "system", "content": system},
-        {
-            "role": "user",
-            "content": (
-                "Собери схему. Сейчас на доске:\n"
-                f"{picture}\n\n"
-                "Посмотри принтеры, компьютеры и сводку парка. Если в библиотеке есть документы, загляни и туда."
-            ),
-        },
-    ]
-    warning = ""
-    try:
-        await _rounds(messages, board, rounds=6, base_url=lm, model=model, db=db, documents=documents)
-        messages.append(
-            {
-                "role": "user",
-                "content": (
-                    "Сразу перепроверь схему по уже полученным фактам. "
-                    "Убери блоки и стрелки, которых в фактах нет. Подписи поправь. "
-                    "Потом снова вызови sketch_note."
-                ),
-            }
-        )
-        await _rounds(messages, board, rounds=4, base_url=lm, model=model, db=db, documents=documents)
-    except Exception as exc:
-        warning = str(exc).splitlines()[0][:240]
-    _store(row, board, checked=not warning)
+    if lm and board["blocks"]:
+        await _model_note(board, facts, base_url=lm, model=model)
+    warning = "" if board["blocks"] else "В снимке парка не нашлось принтеров и компьютеров для схемы."
+    _store(row, board, checked=bool(board["blocks"]))
     await db.commit()
     await db.refresh(row)
     return board_from_row(row, warning)
