@@ -20,6 +20,10 @@ describe('parseAgentExtras', () => {
           temperature_c: 38,
           wear_percent: 4,
           power_on_hours: 12000,
+          power_cycle_count: 840,
+          available_spare: 100,
+          pending_sectors: 2,
+          serial_number: 'S3EVNX0K',
         },
       ],
       tpm: { present: true },
@@ -64,6 +68,10 @@ describe('parseAgentExtras', () => {
       temperatureC: 38,
       wearPercent: 4,
       powerOnHours: 12000,
+      powerCycles: 840,
+      sparePercent: 100,
+      pending: 2,
+      serial: 'S3EVNX0K',
     })
     const summary = parseAgentExtras({
       physical_disks: [

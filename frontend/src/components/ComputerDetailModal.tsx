@@ -944,12 +944,9 @@ export function ComputerDetailModal({
                           bad: t('computerDetail.diskHealth.bad'),
                           unknown: t('computerDetail.diskHealth.unknown'),
                         } as const
-                        const bits = [
-                          pd.sizeGb != null ? t('computerDetail.gb', { n: pd.sizeGb }) : '',
-                          pd.temperatureC != null ? `${pd.temperatureC}°C` : '',
-                          pd.powerOnHours != null ? t('computerDetail.diskPowerOnHours', { n: pd.powerOnHours }) : '',
-                          pd.reallocated != null ? t('computerDetail.diskReallocated', { n: pd.reallocated }) : '',
-                        ].filter(Boolean)
+                        const mediaLine = [pd.media, pd.sizeGb != null ? t('computerDetail.gb', { n: pd.sizeGb }) : '']
+                          .filter(Boolean)
+                          .join(' · ')
                         return (
                           <article key={`${pd.name}-${i}`} className={`pc-media-card pc-media-card-${tone}`}>
                             <div className="pc-media-head">
@@ -957,7 +954,7 @@ export function ComputerDetailModal({
                                 <span className="pc-media-name" title={pd.name}>
                                   {pd.name}
                                 </span>
-                                {pd.media ? <span className="pc-media-type">{pd.media}</span> : null}
+                                {mediaLine ? <span className="pc-media-type">{mediaLine}</span> : null}
                               </div>
                               <div className="pc-media-state">
                                 <span className="pc-media-kicker">{t('computerDetail.diskState')}</span>
@@ -968,7 +965,7 @@ export function ComputerDetailModal({
                               <div className="pc-media-meter">
                                 <div className="pc-media-meter-meta">
                                   <span>{t('computerDetail.diskLifeCaption')}</span>
-                                  <span>{remaining}%</span>
+                                  <span className={`pc-media-health pc-media-health-${meterTone}`}>{remaining}%</span>
                                 </div>
                                 <div
                                   className={`pc-disk-bar pc-disk-bar-${meterTone}`}
@@ -982,7 +979,22 @@ export function ComputerDetailModal({
                                 </div>
                               </div>
                             ) : null}
-                            {bits.length ? <div className="pc-media-bits">{bits.join(' · ')}</div> : null}
+                            {pd.temperatureC != null || pd.powerOnHours != null ? (
+                              <dl className="pc-media-stats">
+                                {pd.temperatureC != null ? (
+                                  <div>
+                                    <dt>{t('computerDetail.diskTemp')}</dt>
+                                    <dd>{pd.temperatureC}°C</dd>
+                                  </div>
+                                ) : null}
+                                {pd.powerOnHours != null ? (
+                                  <div>
+                                    <dt>{t('computerDetail.diskHours')}</dt>
+                                    <dd>{t('computerDetail.diskHoursValue', { n: pd.powerOnHours })}</dd>
+                                  </div>
+                                ) : null}
+                              </dl>
+                            ) : null}
                           </article>
                         )
                       })}

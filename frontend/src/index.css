@@ -1783,25 +1783,8 @@ span.wikirag-source-link {
   min-width: 0;
   padding: 0.55rem 0.65rem 0.6rem;
   border: 1px solid var(--color-border);
-  border-left-width: 3px;
   border-radius: 0.85rem;
   background: var(--color-surface);
-}
-
-.pc-media-card-good {
-  border-left-color: var(--color-success-fg);
-}
-
-.pc-media-card-caution {
-  border-left-color: var(--color-warning-fg);
-}
-
-.pc-media-card-bad {
-  border-left-color: var(--color-error-fg);
-}
-
-.pc-media-card-unknown {
-  border-left-color: var(--color-border-strong);
 }
 
 .pc-media-head {
@@ -1910,6 +1893,60 @@ span.wikirag-source-link {
   text-transform: uppercase;
 }
 
+.pc-media-health {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.pc-media-health-good {
+  color: var(--color-success-fg);
+}
+
+.pc-media-health-caution {
+  color: var(--color-warning-fg);
+}
+
+.pc-media-health-bad {
+  color: var(--color-error-fg);
+}
+
+.pc-media-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+  margin: 0.5rem 0 0;
+}
+
+.pc-media-stats > div {
+  min-width: 0;
+  padding: 0.32rem 0.45rem 0.36rem;
+  border-radius: 0.55rem;
+  background: var(--color-surface-muted);
+}
+
+.pc-media-stats dt {
+  color: var(--color-fg-subtle);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.pc-media-stats dd {
+  margin: 0.12rem 0 0;
+  overflow: hidden;
+  color: var(--color-fg);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .pc-media-card .pc-disk-bar-good .pc-disk-bar-fill {
   background: var(--color-success-fg);
 }
@@ -1924,13 +1961,6 @@ span.wikirag-source-link {
 
 .pc-media-card .pc-disk-bar-unknown .pc-disk-bar-fill {
   background: color-mix(in srgb, var(--color-fg) 32%, transparent);
-}
-
-.pc-media-bits {
-  margin-top: 0.35rem;
-  color: var(--color-fg-muted);
-  font-size: 11px;
-  line-height: 1.35;
 }
 
 .pc-kind-scroll {

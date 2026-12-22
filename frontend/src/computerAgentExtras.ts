@@ -12,6 +12,10 @@ export type PhysicalDiskRow = {
   healthPercent: number | null
   powerOnHours: number | null
   reallocated: number | null
+  pending: number | null
+  powerCycles: number | null
+  sparePercent: number | null
+  serial: string | null
 }
 
 export type ExpiringCert = {
@@ -165,6 +169,10 @@ export function parseAgentExtras(ext: Record<string, unknown> | null | undefined
       healthPercent: band(r.health_percent, 0, 100),
       powerOnHours: typeof r.power_on_hours === 'number' && r.power_on_hours > 0 ? r.power_on_hours : null,
       reallocated: band(r.reallocated_sectors, 1, 1_000_000),
+      pending: band(r.pending_sectors, 1, 1_000_000),
+      powerCycles: band(r.power_cycle_count, 1, 1_000_000),
+      sparePercent: band(r.available_spare, 0, 100),
+      serial: s(r.serial_number),
     }
   }).filter((x): x is PhysicalDiskRow => x != null)
 
