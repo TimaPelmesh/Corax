@@ -812,6 +812,87 @@ def _message_text_from_lm(msg: dict[str, Any]) -> str:
     return ""
 
 
+_REASONING_KEYS = ("reasoning_content", "reasoning", "thinking")
+_THINK_INNER_RE = re.compile(r"<\s*think\b[^>]*>([\s\S]*?)<\s*/\s*think\s*>", re.IGNORECASE)
+_THINKING_MODEL_RE = re.compile(r"(?:^|[^a-z0-9])(?:r1|qwq|qwen3|reason|think|marco-o)", re.IGNORECASE)
+
+
+def reasoning_from_message(msg: dict[str, Any] | None) -> str:
+    """Reasoning text only. The visible answer stays in content."""
+    if not isinstance(msg, dict):
+        return ""
+    parts: list[str] = []
+    for key in _REASONING_KEYS:
+        value = msg.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(value.strip())
+    content = msg.get("content")
+    if isinstance(content, str) and re.search(r"<\s*think\b", content, re.IGNORECASE):
+        for match in _THINK_INNER_RE.finditer(content):
+            inner = (match.group(1) or "").strip()
+            if inner:
+                parts.append(inner)
+        open_at = re.search(r"<\s*think\b[^>]*>", content, re.IGNORECASE)
+        if open_at and not re.search(r"<\s*/\s*think\s*>", content[open_at.end() :], re.IGNORECASE):
+            tail = content[open_at.end() :].strip()
+            if tail:
+                parts.append(tail)
+    text = "\n\n".join(dict.fromkeys(parts)).strip()
+    return text[:6000]
+
+
+def _split_stream_think(buf: str, in_think: bool) -> tuple[str, str, str, bool]:
+    """Split a stream buffer into visible answer and think text. Holds an unfinished tag."""
+    visible: list[str] = []
+    hidden: list[str] = []
+    text = buf or ""
+    while text:
+        if in_think:
+            close = re.search(r"<\s*/\s*think\s*>", text, re.IGNORECASE)
+            if not close:
+                hold = 16 if len(text) > 16 else 0
+                hidden.append(text[:-hold] if hold else text)
+                return "".join(visible), "".join(hidden), text[-hold:] if hold else "", True
+            hidden.append(text[: close.start()])
+            text = text[close.end() :]
+            in_think = False
+            continue
+        open_at = re.search(r"<\s*think\b[^>]*>", text, re.IGNORECASE)
+        if not open_at:
+            partial = re.search(r"<[^>]*$", text)
+            if partial and "<" in partial.group(0):
+                visible.append(text[: partial.start()])
+                return "".join(visible), "".join(hidden), text[partial.start() :], False
+            visible.append(text)
+            break
+        visible.append(text[: open_at.start()])
+        text = text[open_at.end() :]
+        in_think = True
+    return "".join(visible), "".join(hidden), "", in_think
+
+
+def reasoning_from_delta(delta: dict[str, Any] | None) -> str:
+    if not isinstance(delta, dict):
+        return ""
+    parts: list[str] = []
+    for key in _REASONING_KEYS:
+        value = delta.get(key)
+        if isinstance(value, str) and value:
+            parts.append(value)
+    return "".join(parts)
+
+
+def model_may_think(model: str | None) -> bool:
+    return bool(_THINKING_MODEL_RE.search(model or ""))
+
+
+def clip_reasoning(text: str, limit: int = 4000) -> str:
+    body = (text or "").strip()
+    if len(body) <= limit:
+        return body
+    return body[: limit - 1].rstrip() + "…"
+
+
 def _has_reasoning_only(msg: dict[str, Any]) -> bool:
     """True if LM filled reasoning_* but left content empty (typical for thinking models)."""
     if not isinstance(msg, dict):
@@ -825,7 +906,7 @@ def _has_reasoning_only(msg: dict[str, Any]) -> bool:
                 t = block.get("text") or block.get("content")
                 if isinstance(t, str) and t.strip():
                     return False
-    for key in ("reasoning_content", "reasoning"):
+    for key in _REASONING_KEYS:
         v = msg.get(key)
         if isinstance(v, str) and v.strip():
             return True
@@ -836,6 +917,22 @@ _EMPTY_LENGTH_HINT = (
     "\n\n[Служебно: ответь сразу по-русски финальным текстом. "
     "Без thinking process, без плана, без английских рассуждений.]"
 )
+
+
+_FINISH_ANSWER_HINT = (
+    "\n\n[Служебно: рассуждение уже есть. Теперь напиши только готовый ответ по-русски.]"
+)
+
+
+def _append_finish_answer_hint(messages: list[dict[str, str]]) -> list[dict[str, str]]:
+    out = [dict(m) for m in messages]
+    for i in range(len(out) - 1, -1, -1):
+        if out[i].get("role") == "user":
+            body = (out[i].get("content") or "").rstrip()
+            if _FINISH_ANSWER_HINT.strip() not in body:
+                out[i]["content"] = body + _FINISH_ANSWER_HINT
+            break
+    return out
 
 
 def _append_no_think_hint(messages: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -983,6 +1080,7 @@ class LmChatResult:
     tool_calls: list[dict[str, Any]]
     finish_reason: str
     raw_message: dict[str, Any]
+    reasoning: str = ""
 
 
 async def lm_studio_chat_raw(
@@ -1013,6 +1111,7 @@ async def lm_studio_chat_raw(
     role_fallback_applied = False
     length_retry_done = False
     tools_stripped = False
+    think_disabled = False
     _MAX_OUT_TOKENS = 4096
     picked_model = preferred or configured or None
 
@@ -1030,6 +1129,8 @@ async def lm_studio_chat_raw(
                 payload["seed"] = 42
             if provider == "ollama":
                 payload["options"] = _ollama_options(max_tokens=max_tokens, mode=mode)
+                if model_may_think(picked_model) and not think_disabled:
+                    payload["think"] = True
             if picked_model:
                 payload["model"] = picked_model
             if tools and not tools_stripped:
@@ -1069,6 +1170,7 @@ async def lm_studio_chat_raw(
                     msg = {}
                 tool_calls = _parse_tool_calls(msg)
                 content = _message_text_from_lm(msg)
+                reasoning = reasoning_from_message(msg)
                 fr = str(choice0.get("finish_reason") or data.get("finish_reason") or "").lower()
                 used_model = data.get("model") or picked_model
                 if tool_calls:
@@ -1078,6 +1180,7 @@ async def lm_studio_chat_raw(
                         tool_calls=tool_calls,
                         finish_reason=fr or "tool_calls",
                         raw_message=msg,
+                        reasoning=reasoning,
                     )
                 if content:
                     return LmChatResult(
@@ -1086,15 +1189,17 @@ async def lm_studio_chat_raw(
                         tool_calls=[],
                         finish_reason=fr or "stop",
                         raw_message=msg,
+                        reasoning=reasoning,
                     )
                 if (
                     not length_retry_done
                     and attempt < 3
-                    and (fr in ("length", "max_tokens") or _has_reasoning_only(msg))
+                    and (fr in ("length", "max_tokens") or _has_reasoning_only(msg) or bool(reasoning))
                 ):
                     length_retry_done = True
                     max_tokens = min(_MAX_OUT_TOKENS, max(max_tokens * 2, 3072))
-                    attempt_messages = _append_no_think_hint(
+                    # Thinking already happened. Ask only for the finished answer and keep the reasoning.
+                    attempt_messages = _append_finish_answer_hint(
                         [{**m, "content": str(m.get("content") or "")} for m in attempt_messages]
                     )
                     continue
@@ -1110,6 +1215,14 @@ async def lm_studio_chat_raw(
                 body_json = None
             last_detail = parse_lm_error_body(body_text, body_json)
             low = (last_detail or "").lower()
+            if (
+                provider == "ollama"
+                and not think_disabled
+                and "think" in low
+                and res.status_code in (400, 422)
+            ):
+                think_disabled = True
+                continue
             if tools and not tools_stripped and (
                 "tool" in low or "function" in low or res.status_code in (400, 422)
             ):
@@ -1280,10 +1393,15 @@ async def lm_studio_chat_stream(
         payload["options"] = _ollama_options(max_tokens=max_tokens, mode=mode)
         # Финальный чанк тогда содержит usage.completion_tokens — из него считается ток/с.
         payload["stream_options"] = {"include_usage": True}
+        if model_may_think(picked_model):
+            payload["think"] = True
     if picked_model:
         payload["model"] = picked_model
 
     assembled: list[str] = []
+    reasoning_parts: list[str] = []
+    think_buf = ""
+    in_think = False
     finish_reason = ""
     used_model = picked_model
 
@@ -1296,6 +1414,10 @@ async def lm_studio_chat_stream(
                     if res.status_code == 400 and "stream_options" in body:
                         await res.aread()
                         body = {key: value for key, value in body.items() if key != "stream_options"}
+                        continue
+                    if res.status_code in (400, 422) and body.get("think"):
+                        await res.aread()
+                        body = {key: value for key, value in body.items() if key != "think"}
                         continue
                     if res.status_code != 200:
                         detail = await res.aread()
@@ -1334,18 +1456,31 @@ async def lm_studio_chat_stream(
                         delta = choice.get("delta") or {}
                         if not isinstance(delta, dict):
                             continue
+                        thought = reasoning_from_delta(delta)
+                        if thought:
+                            reasoning_parts.append(thought)
+                            yield "", used_model, {"reasoning_delta": thought}
                         pieces: list[str] = []
-                        # Do not stream reasoning_* — thinking models dump English CoT for minutes
-                        # and the UI shows gibberish before the real answer.
                         content = delta.get("content")
+                        raw_piece = ""
                         if isinstance(content, str) and content:
-                            pieces.append(content)
+                            raw_piece = content
                         elif isinstance(content, list):
+                            bits: list[str] = []
                             for block in content:
                                 if isinstance(block, dict):
                                     t = block.get("text") or block.get("content")
                                     if isinstance(t, str) and t:
-                                        pieces.append(t)
+                                        bits.append(t)
+                            raw_piece = "".join(bits)
+                        if raw_piece:
+                            think_buf += raw_piece
+                            visible, hidden, think_buf, in_think = _split_stream_think(think_buf, in_think)
+                            if hidden:
+                                reasoning_parts.append(hidden)
+                                yield "", used_model, {"reasoning_delta": hidden}
+                            if visible:
+                                pieces.append(visible)
                         if pieces:
                             now = time.perf_counter()
                             if gen_start is None:
@@ -1355,6 +1490,16 @@ async def lm_studio_chat_stream(
                         for piece in pieces:
                             assembled.append(piece)
                             yield piece, used_model, None
+                    if think_buf and in_think:
+                        reasoning_parts.append(think_buf)
+                        yield "", used_model, {"reasoning_delta": think_buf}
+                        think_buf = ""
+                    elif think_buf:
+                        assembled.append(think_buf)
+                        yield think_buf, used_model, None
+                        think_buf = ""
+                    if reasoning_parts:
+                        yield "", used_model, {"reasoning_done": True, "reasoning": clip_reasoning("".join(reasoning_parts))}
                     if provider == "ollama":
                         tokens = usage_tokens or chunk_count
                         elapsed = (gen_end - gen_start) if gen_start is not None and gen_end is not None else None
@@ -1403,6 +1548,11 @@ async def lm_studio_chat_stream(
             max_tokens_override=cont_budget,
         )
         extra = (result.content or "").strip()
+        if (result.reasoning or "").strip():
+            yield "", result.model or used_model, {
+                "reasoning_done": True,
+                "reasoning": clip_reasoning(result.reasoning),
+            }
         if not extra:
             return
         # If first pass was empty/weak — replace by yielding only continuation

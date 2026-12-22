@@ -855,6 +855,34 @@ body {
   padding: 0.28rem 0.2rem;
   animation: wikirag-thought-in 420ms ease both;
 }
+.wikirag-reasoning {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0.4rem 0 0;
+}
+.wikirag-reasoning-card {
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  padding: 0.35rem 0.65rem 0.45rem;
+}
+.wikirag-reasoning-card summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-fg-muted);
+}
+.wikirag-reasoning-card pre {
+  margin: 0.4rem 0 0.15rem;
+  max-height: 11rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--color-fg-muted);
+}
 .wikirag-thoughts {
   margin: 0.35rem 0 0;
   padding: 0;

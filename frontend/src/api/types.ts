@@ -25,7 +25,7 @@ export type WikiRagProgress = {
 
 export type WikiRagAgentStep = {
   id: string
-  kind: 'goal' | 'plan' | 'tool' | 'observe' | 'critique' | 'answer' | string
+  kind: 'goal' | 'plan' | 'tool' | 'observe' | 'critique' | 'answer' | 'thought' | string
   title: string
   detail?: string
   status?: 'running' | 'done' | 'failed' | string

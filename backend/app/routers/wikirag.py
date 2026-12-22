@@ -966,6 +966,42 @@ def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+def _thought_step(thought_acc: list[str], stats: dict[str, Any] | None) -> dict[str, Any] | None:
+    """One live reasoning step. Empty when this chunk has no thought."""
+    if not stats:
+        return None
+    delta = str(stats.get("reasoning_delta") or "")
+    full = str(stats.get("reasoning") or "").strip() if stats.get("reasoning_done") else ""
+    if not delta and not full and not stats.get("reasoning_done"):
+        return None
+    if delta:
+        thought_acc.append(delta)
+    if full:
+        joined = "".join(thought_acc).strip()
+        if not joined:
+            thought_acc.append(full)
+        elif full.rstrip("…") not in joined and joined[-240:] not in full:
+            thought_acc.append("\n\n" + full)
+    detail = "".join(thought_acc).strip()[-4000:]
+    if not detail:
+        return None
+    return {
+        "id": "thought-live",
+        "kind": "thought",
+        "title": "Рассуждение модели",
+        "detail": detail,
+        "status": "done" if stats.get("reasoning_done") else "running",
+    }
+
+
+def _upsert_trace(trace: list[dict[str, Any]], step: dict[str, Any]) -> None:
+    for i, row in enumerate(trace):
+        if row.get("id") == step.get("id"):
+            trace[i] = {**row, **step}
+            return
+    trace.append(step)
+
+
 def _attach_rag_sources(parsed: dict[str, Any], rag_sources: list[dict[str, Any]]) -> dict[str, Any]:
     """Merge tool/retrieval sources into parsed.sources for UI transparency."""
     if not rag_sources:
@@ -1318,6 +1354,7 @@ async def wiki_rag_chat_stream(
 
     async def event_stream() -> AsyncIterator[str]:
         raw_parts: list[str] = []
+        thought_acc: list[str] = []
         first_token_at: float | None = None
         model: str | None = None
         yield _sse("meta", meta)
@@ -1330,7 +1367,10 @@ async def wiki_rag_chat_stream(
                 response_mode=body.response_mode,
                 question=q,
             ):
-                if stats:
+                thought = _thought_step(thought_acc, stats if isinstance(stats, dict) else None)
+                if thought:
+                    yield _sse("step", thought)
+                if stats and not stats.get("reasoning_delta") and not stats.get("reasoning_done"):
                     meta["llm"] = stats
                 if not delta:
                     continue
@@ -1339,6 +1379,17 @@ async def wiki_rag_chat_stream(
                 raw_parts.append(delta)
                 model = used_model or model
                 yield _sse("delta", {"text": delta})
+
+            if thought_acc:
+                done_thought = {
+                    "id": "thought-live",
+                    "kind": "thought",
+                    "title": "Рассуждение модели",
+                    "detail": "".join(thought_acc).strip()[-4000:],
+                    "status": "done",
+                }
+                meta["trace"] = [done_thought]
+                yield _sse("step", done_thought)
 
             raw = "".join(raw_parts)
             parsed = _attach_rag_sources(coerce_parsed(raw), rag_sources)
@@ -1373,6 +1424,7 @@ async def wiki_rag_research_stream(
 
     async def event_stream() -> AsyncIterator[str]:
         raw_parts: list[str] = []
+        thought_acc: list[str] = []
         model: str | None = None
         pages: list[dict[str, str]] = []
         sources: list[dict[str, Any]] = []
@@ -1502,13 +1554,27 @@ async def wiki_rag_research_stream(
                 response_mode="detailed",
                 question=q,
             ):
-                if stats:
+                thought = _thought_step(thought_acc, stats if isinstance(stats, dict) else None)
+                if thought:
+                    _upsert_trace(research_trace, thought)
+                    yield _sse("step", thought)
+                if stats and not stats.get("reasoning_delta") and not stats.get("reasoning_done"):
                     meta["llm"] = stats
                 if not delta:
                     continue
                 raw_parts.append(delta)
                 model = used_model or model
                 yield _sse("delta", {"text": delta})
+            if thought_acc:
+                done_thought = {
+                    "id": "thought-live",
+                    "kind": "thought",
+                    "title": "Рассуждение модели",
+                    "detail": "".join(thought_acc).strip()[-4000:],
+                    "status": "done",
+                }
+                _upsert_trace(research_trace, done_thought)
+                yield _sse("step", done_thought)
             raw = "".join(raw_parts)
             parsed = _attach_rag_sources(research_parsed_answer(raw, pages), sources)
             if not str(parsed.get("answer") or "").strip():

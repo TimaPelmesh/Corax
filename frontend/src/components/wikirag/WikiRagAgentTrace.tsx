@@ -46,7 +46,8 @@ export function WikiRagAgentTrace({
     const checks = byIteration(steps, 'critique')
     const goal = steps.find((s) => s.kind === 'goal')
     const thoughts = steps.filter((s) => s.kind === 'critique' && (s.iteration || 0) >= 100)
-    return { goal, plans, tools, notes, checks, thoughts }
+    const reasoning = steps.filter((s) => s.kind === 'thought')
+    return { goal, plans, tools, notes, checks, thoughts, reasoning }
   }, [steps])
 
   if (!steps.length) return null
@@ -101,10 +102,20 @@ export function WikiRagAgentTrace({
             )
           })}
         </ol>
-      ) : (
+      ) : steps.some(
+          (step) =>
+            step.kind !== 'goal' &&
+            step.kind !== 'thought' &&
+            !((step.kind === 'critique') && (step.iteration || 0) >= 100),
+        ) ? (
         <ol className="wikirag-trace-plan">
           {steps
-            .filter((step) => step.kind !== 'goal' && !((step.kind === 'critique') && (step.iteration || 0) >= 100))
+            .filter(
+              (step) =>
+                step.kind !== 'goal' &&
+                step.kind !== 'thought' &&
+                !((step.kind === 'critique') && (step.iteration || 0) >= 100),
+            )
             .map((step, index) => {
               const status =
                 step.status === 'failed' ? 'fail' : step.status === 'skipped' ? 'skip' : step.status === 'pending' ? 'wait' : step.status === 'running' ? 'run' : 'done'
@@ -131,7 +142,18 @@ export function WikiRagAgentTrace({
               )
             })}
         </ol>
-      )}
+      ) : null}
+
+      {view.reasoning.length ? (
+        <div className="wikirag-reasoning">
+          {view.reasoning.map((step) => (
+            <details key={step.id} className="wikirag-reasoning-card" open={step.status === 'running'}>
+              <summary>{step.title || t('wikirag.chat.traceReason')}</summary>
+              <pre>{(step.detail || '').trim()}</pre>
+            </details>
+          ))}
+        </div>
+      ) : null}
 
       {view.thoughts.length ? (
         <ol className="wikirag-thoughts" aria-label={t('wikirag.chat.traceCheck')}>

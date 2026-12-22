@@ -1996,6 +1996,7 @@ export const en: MessageTree = {
       traceSkip: 'Skipped',
       traceMore: 'Details',
       traceCheck: 'Self-check',
+      traceReason: 'Model reasoning',
       traceHide: 'Hide',
       deliverFile: 'Download',
       deliverPreview: 'Preview',

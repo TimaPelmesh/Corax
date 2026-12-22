@@ -1995,6 +1995,7 @@ export const ru = {
       traceSkip: 'Пропущен',
       traceMore: 'Подробнее',
       traceCheck: 'Перепроверка',
+      traceReason: 'Рассуждение модели',
       traceHide: 'Скрыть',
       deliverFile: 'Скачать',
       deliverPreview: 'Предпросмотр',

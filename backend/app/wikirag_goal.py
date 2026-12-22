@@ -18,12 +18,13 @@ from app.wikirag_lm import (
     QuestionFocus,
     classify_wikirag_question,
     is_weak_or_truncated_answer,
+    clip_reasoning,
     lm_studio_chat_raw,
     retrieval_question,
 )
 from app.wikirag_tools import RagSource, library_question, needs_live_inventory_tools
 
-StepKind = Literal["goal", "plan", "tool", "observe", "critique", "answer"]
+StepKind = Literal["goal", "plan", "tool", "observe", "critique", "answer", "thought"]
 StepStatus = Literal["running", "done", "failed"]
 
 _MAX_ASK_ITERS = 6
@@ -580,6 +581,7 @@ async def _generate_and_improve_answer(
     messages = build_scratchpad_messages(goal, observations, system_prompt=system_prompt)
     content = ""
     last_model: str | None = None
+    reasoning = ""
     try:
         final = await lm_studio_chat_raw(
             messages,
@@ -591,6 +593,9 @@ async def _generate_and_improve_answer(
         )
         content = final.content or ""
         last_model = final.model
+        reasoning = (final.reasoning or "").strip()
+        if reasoning:
+            await emit_step("thought", "Рассуждение модели", clip_reasoning(reasoning), 1)
     except Exception:
         return compose_checked_answer(goal, observations), last_model
 
@@ -617,17 +622,19 @@ async def _generate_and_improve_answer(
             iteration=len(observations),
         )
         messages.append({"role": "assistant", "content": content[:4000]})
-        messages.append(
-            {
-                "role": "user",
-                "content": (
-                    "Это черновик, не ответ. Перепиши его как вывод.\n"
-                    "Запрещено писать «в контексте нет» и копировать строки ключ=значение.\n"
-                    "Первое предложение отвечает на вопрос. Имена и числа — только из «Факты», внутри фраз.\n"
-                    "В конце одна строка «Проверено по: …»."
-                ),
-            }
+        check_note = (
+            "Это черновик, не ответ. Перепиши его как вывод.\n"
+            "Запрещено писать «в контексте нет» и копировать строки ключ=значение.\n"
+            "Первое предложение отвечает на вопрос. Имена и числа — только из «Факты», внутри фраз.\n"
+            "В конце одна строка «Проверено по: …»."
         )
+        if reasoning.strip():
+            check_note += (
+                "\n\nТвоё рассуждение к черновику:\n"
+                + clip_reasoning(reasoning, 2500)
+                + "\nСверь это рассуждение с фактами. Если оно ошиблось, исправь ответ."
+            )
+        messages.append({"role": "user", "content": check_note})
         try:
             improved = await lm_studio_chat_raw(
                 messages,
@@ -637,6 +644,8 @@ async def _generate_and_improve_answer(
                 response_mode=response_mode,
                 tools=None,
             )
+            if (improved.reasoning or "").strip():
+                await emit_step("thought", "Перепроверка: рассуждение", clip_reasoning(improved.reasoning), 2)
             if (improved.content or "").strip():
                 content = improved.content
                 last_model = improved.model or last_model

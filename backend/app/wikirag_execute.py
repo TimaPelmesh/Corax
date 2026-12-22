@@ -1980,12 +1980,13 @@ async def _review_draft(
     steps: _Steps,
 ) -> AsyncIterator[tuple[str, dict[str, Any] | None]]:
     """Up to three local-model passes. A pass replaces the draft only when it stays on the facts."""
-    from app.wikirag_lm import lm_studio_chat_raw
+    from app.wikirag_lm import clip_reasoning, lm_studio_chat_raw
 
     pack = _review_pack(ran)
     if not pack.strip():
         return
     accepted = ""
+    prior_reasoning = ""
     for n in range(1, 4):
         row = steps.add(
             "critique",
@@ -2015,7 +2016,13 @@ async def _review_draft(
                             f"Вопрос:\n{question.strip()[:800]}\n\n"
                             f"Факты:\n{pack}\n\n"
                             f"Черновик:\n{seed[:3500]}\n\n"
-                            "Перепиши ответ короче и оставь только то, что есть в фактах."
+                            + (
+                                f"Рассуждение прошлого прохода:\n{prior_reasoning[:2000]}\n"
+                                "Сверь это рассуждение с фактами. Если оно ошиблось, исправь ответ.\n\n"
+                                if prior_reasoning
+                                else ""
+                            )
+                            + "Перепиши ответ короче и оставь только то, что есть в фактах."
                         ),
                     },
                 ],
@@ -2030,6 +2037,16 @@ async def _review_draft(
             row["detail"] = "проверка не прошла, оставляю предыдущий текст"
             yield ("step", _snap(row))
             break
+        prior_reasoning = (result.reasoning or "").strip()
+        if prior_reasoning:
+            thought = steps.add(
+                "thought",
+                f"Проверка {n}: рассуждение",
+                detail=clip_reasoning(prior_reasoning),
+                status="done",
+                iteration=200 + n,
+            )
+            yield ("step", _snap(thought))
         text = re.sub(r"^(ответ|проверено)\s*:\s*", "", (result.content or "").strip(), flags=re.I).strip()
         if "не закрываю" in draft and "не закрыв" not in text:
             text = text.rstrip() + "\n\nЗаявку не закрываю. Статус не меняю."
