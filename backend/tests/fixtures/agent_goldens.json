@@ -18,7 +18,7 @@
       "id": "park",
       "playbook": "park",
       "tools": ["search_printers"],
-      "phrases": ["## Справка"],
+      "phrases": ["HP"],
       "absent": ["не закрываю"]
     }
   ]

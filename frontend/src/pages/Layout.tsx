@@ -279,7 +279,7 @@ export function Layout() {
           <div
             className={
               lockPageScroll
-                ? location.pathname.startsWith('/network-map')
+                ? location.pathname.startsWith('/network-map') || location.pathname.startsWith('/knowledge-base/wikirag')
                   ? 'app-page-pad--flush flex min-h-0 flex-1 flex-col overflow-hidden'
                   : 'app-page-pad flex min-h-0 flex-1 flex-col overflow-hidden'
                 : 'app-page-pad pb-[max(var(--space-page-y),env(safe-area-inset-bottom))] lg:pb-[var(--space-6)]'

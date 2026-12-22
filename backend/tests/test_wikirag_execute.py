@@ -192,9 +192,6 @@ async def test_generic_agent_plans_then_reads_only_the_park():
     async def fake_tool(name, args, **kwargs):
         seen.append(name)
         assert name != "search_wiki"
-        if name == "query_corax":
-            assert args.get("scope") == "park"
-            return "### tool:query_corax\n- ПК: 3", []
         if name == "search_computers":
             return "### tool:search_computers\n- PC-1 Windows 10", []
         raise AssertionError(name)
@@ -216,12 +213,11 @@ async def test_generic_agent_plans_then_reads_only_the_park():
             documents=[],
         )
 
-    assert seen == ["query_corax", "search_computers"]
+    assert seen == ["search_computers"]
     assert "search_wiki" not in result.tools_used
-    assert "## План" in result.content
-    assert "## Перепроверка" in result.content
+    assert "## План" not in result.content
+    assert "## Справка" not in result.content
     assert "PC-1" in result.content
-    assert "не языковая модель" in result.content
     kinds = [step["kind"] for step in result.stats["trace"]]
     assert kinds.index("plan") < kinds.index("tool")
     assert "critique" in kinds
@@ -424,13 +420,11 @@ def test_nudge_stitches_the_previous_task():
 @pytest.mark.asyncio
 async def test_plan_starts_pending_and_sources_reach_the_result():
     async def fake_tool(name, args, **kwargs):
-        if name == "query_corax":
-            return (
-                "### tool:query_corax\n- ПК: 3",
-                [RagSource(kind="corax_tool", label="Парк", source_table="computers", excerpt="ПК: 3")],
-            )
         if name == "search_computers":
-            return "### tool:search_computers\n- PC-1 Windows 10", []
+            return (
+                "### tool:search_computers\n- PC-1 Windows 10",
+                [RagSource(kind="corax_tool", label="Парк", source_table="computers", excerpt="PC-1")],
+            )
         raise AssertionError(name)
 
     async def no_sleep(*_a, **_k):
@@ -486,7 +480,7 @@ async def test_empty_park_is_not_a_finished_task():
     assert "Решение собрано" not in result.content
     assert "Решение предложено" not in result.content
     assert "Чего не хватает" in result.content
-    assert "query_corax" in result.content
+    assert "search_computers" in result.content
     assert acceptance_hides_success(result.content, acceptance)
 
 
@@ -535,8 +529,8 @@ async def test_followup_run_still_reads_the_same_ticket():
 
 
 def test_route_table_prefers_the_delegate_marker():
-    assert [row["id"] for row in ROUTE_PRIORITY] == ["ticket", "consumables", "park"]
-    assert set(PLAYBOOKS) == {"ticket", "consumables", "park"}
+    assert [row["id"] for row in ROUTE_PRIORITY] == ["ticket", "consumables", "park", "wiki"]
+    assert set(PLAYBOOKS) == {"ticket", "consumables", "park", "wiki"}
     phrase = "Заявка: не печатает принтер"
     assert is_consumables_request(phrase) is False
     assert route_playbook(phrase) == "park"
@@ -703,7 +697,7 @@ async def test_printer_fault_without_the_marker_is_a_park_lookup():
     assert result.stats["goal"]["playbook"] == "park"
     assert result.stats["acceptance"]["evidence"]["kind"] == "park_lookup"
     assert result.stats["acceptance"]["passed"] is True
-    assert "## Справка" in result.content
+    assert "## Справка" not in result.content
     assert "не закрываю" not in result.content
     assert "HP" in result.content
 
@@ -784,8 +778,6 @@ async def test_answer_keeps_the_full_selection_and_the_trace_stays_short():
     facts = f"### tool:search_computers\n{rows}\nещё 3"
 
     async def fake_tool(name, args, **kwargs):
-        if name == "query_corax":
-            return "### tool:query_corax\n- ПК: 45", []
         if name == "search_computers":
             return facts, []
         raise AssertionError(name)
@@ -1122,8 +1114,6 @@ async def test_full_list_request_stays_incomplete_when_clipped():
     async def fake_tool(name, args, **kwargs):
         if name == "search_computers":
             return "### tool:search_computers\nВсего: 10. Показано: 2.\n- hostname=PC-1\n- … ещё 8", []
-        if name == "query_corax":
-            return "### tool:query_corax\n- ПК: 10", []
         raise AssertionError(name)
 
     async def no_sleep(*_a, **_k):

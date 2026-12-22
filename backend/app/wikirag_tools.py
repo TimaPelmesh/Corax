@@ -390,7 +390,12 @@ def needs_live_inventory_tools(question: str, focus: QuestionFocus | str) -> boo
     """Park-wide / filter / ticket / network / printers — RAG top-k alone is too narrow."""
     if focus in {"os_hardware", "software", "tickets", "network", "printers", "risks"}:
         return True
-    return bool(_PARK_WIDE_RE.search(question or ""))
+    low = (question or "").lower()
+    if any(word in low for word in ("компьютер", "парк", " ноут", "hostname", "пк ", " пк", "пк?", "пк.")):
+        return True
+    if low.strip() in {"пк", "парк"} or low.startswith("пк ") or low.endswith(" пк"):
+        return True
+    return False
 
 
 def _printer_toner_intent(question: str) -> dict[str, Any]:

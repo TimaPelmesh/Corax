@@ -303,11 +303,11 @@ export function WikiRagChat({
       ) : null}
 
       <aside
-        className={`absolute inset-y-0 left-0 z-30 flex w-[min(17rem,86vw)] shrink-0 flex-col border-r border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_96%,transparent)] p-3.5 backdrop-blur-md transition-transform lg:static lg:z-auto lg:w-[15.5rem] lg:translate-x-0 lg:rounded-bl-[1.35rem] ${
+        className={`absolute inset-y-0 left-0 z-30 flex w-[min(17rem,86vw)] shrink-0 flex-col border-r border-[var(--color-border)]/80 bg-[color-mix(in_srgb,var(--color-surface)_96%,transparent)] px-1.5 py-1.5 backdrop-blur-md transition-transform lg:static lg:z-auto lg:w-[15.5rem] lg:translate-x-0 ${
           sessionsOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex items-center gap-2 pb-2">
+        <div className="flex items-center gap-1.5 px-1 pb-1">
           <button
             type="button"
             onClick={addSession}
@@ -327,7 +327,7 @@ export function WikiRagChat({
             <IconClose className="h-4 w-4" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto py-1 [scrollbar-gutter:stable]">
+        <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto py-0.5 [scrollbar-gutter:stable]">
           {sessions
             .slice()
             .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -340,7 +340,7 @@ export function WikiRagChat({
                   setInput('')
                   setSessionsOpen(false)
                 }}
-                className={`group flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left transition ${
+                className={`group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition ${
                   s.id === activeId
                     ? 'bg-[var(--color-primary-muted)] text-[var(--color-primary)]'
                     : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-fg)]'

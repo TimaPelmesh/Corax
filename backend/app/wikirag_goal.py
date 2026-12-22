@@ -294,17 +294,17 @@ def decide_next_action(
             return once("search_wiki", "Wiki по сети")
         return None
 
-    # general — roam park then wiki
-    if needs_live_inventory_tools(q, focus) and "query_corax" not in used:
-        return once("query_corax", "Живой снимок CORAX")
+    # general: park only when the question is about the park, otherwise the knowledge base
+    if needs_live_inventory_tools(q, focus):
+        if "search_computers" not in used:
+            return once("search_computers", "Выборка компьютеров по вопросу")
+        if "query_corax" not in used:
+            return once("query_corax", "Сводка парка")
+        return None
     if library_question(q) and "survey_wiki" not in used:
         return once("survey_wiki", "Смотрю, что лежит в библиотеке")
     if "search_wiki" not in used:
         return once("search_wiki", "База знаний: смысл и точные слова")
-    if "search_computers" not in used and iteration >= 1:
-        return once("search_computers", "Выборка ПК на всякий случай")
-    if "get_risk_overview" not in used and iteration >= 2:
-        return once("get_risk_overview", "Контрольный обзор рисков")
     return None
 
 

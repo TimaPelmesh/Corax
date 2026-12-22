@@ -742,6 +742,8 @@ class ExecuteGoal:
             return f"Заявка {self.ticket_id}"
         if self.intent == _INTENT_ORDER:
             return "Расчёт расходников"
+        if self.playbook == "wiki":
+            return "Ищу ответ в базе знаний"
         return "Разбираю вопрос по парку CORAX"
 
     def trace_detail(self) -> str:
@@ -753,7 +755,7 @@ class ExecuteGoal:
         label = {
             _INTENT_ORDER: "расчёт расходников",
             _INTENT_DRAFT: "черновик, статус не меняю",
-            _INTENT_PARK: "только парк CORAX",
+            _INTENT_PARK: "парк CORAX" if self.playbook == "park" else "база знаний",
         }.get(self.intent, self.intent)
         parts.append(label)
         parts.append("сеть не открываю")
@@ -793,11 +795,12 @@ def build_execute_goal(question: str) -> ExecuteGoal:
             question=q,
         )
     card = re.search(r"^Компьютер:\s*(\S+)", q, re.MULTILINE)
+    playbook = "park" if park_question(q) else "wiki"
     return ExecuteGoal(
         ticket_id="",
         hostname=card.group(1) if card else "",
         intent=_INTENT_PARK,
-        playbook="park",
+        playbook=playbook,
         question=q,
     )
 
@@ -878,6 +881,9 @@ def build_acceptance(goal: ExecuteGoal, runs: list[tuple[str, str, str, bool, st
     elif goal.playbook == "ticket":
         passed = "get_ticket" in useful or "search_tickets" in useful
         predicate = "execute.ticket.ready"
+    elif goal.playbook == "wiki":
+        passed = bool(useful)
+        predicate = "execute.wiki.ready"
     else:
         passed = bool(useful)
         predicate = "execute.park.ready"
@@ -903,6 +909,8 @@ def build_acceptance(goal: ExecuteGoal, runs: list[tuple[str, str, str, bool, st
         )
     if goal.playbook == "park" and not useful:
         blocked_reason = blocked_reason or "в парке нет строк"
+    if goal.playbook == "wiki" and not useful:
+        blocked_reason = blocked_reason or "в базе знаний нет строк"
     return {
         "predicate_id": predicate,
         "passed": passed,
@@ -915,7 +923,7 @@ def build_acceptance(goal: ExecuteGoal, runs: list[tuple[str, str, str, bool, st
             "useful_tools": useful,
             "missing": missing,
             "prohibitions": list(goal.prohibitions),
-            "kind": "park_lookup" if goal.playbook == "park" else goal.playbook,
+            "kind": "wiki_lookup" if goal.playbook == "wiki" else ("park_lookup" if goal.playbook == "park" else goal.playbook),
             "blocked_reason": blocked_reason,
             "exact": not any("не точное попадание" in (facts or "") or "Чужие номера не показаны" in (facts or "") for _t, _tool, facts, _ok, _f in runs),
         },
@@ -930,8 +938,9 @@ def render_gap(question: str, acceptance: dict[str, Any]) -> str:
     if ticket_id:
         lines.append(f"Заявку {ticket_id} не закрываю. Статус не меняю. Заявка остаётся открытой.")
         lines.append("")
+    where = "в базе знаний" if evidence.get("playbook") == "wiki" else "в парке"
     lines.append(
-        f"По вопросу «{(question or '').strip()[:160]}» в парке нет строк, на которых можно закончить задачу."
+        f"По вопросу «{(question or '').strip()[:160]}» {where} нет строк, на которых можно закончить задачу."
     )
     lines.append("")
     reason = str(evidence.get("blocked_reason") or "").strip()
@@ -1226,14 +1235,13 @@ def park_steps(question: str) -> list[tuple[str, str, dict[str, Any]]]:
         ]
     if focus == "network":
         ips = re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", q)
-        steps = [("Смотрю сеть парка", "query_corax", {"query": q, "scope": "park"})]
+        steps = [("Смотрю сеть парка", "query_corax", {"query": q})]
         if ips:
             steps.append(("Открываю устройство по адресу", "get_network_device", {"needles": ips[:8]}))
         return steps
-    return [
-        ("Читаю снимок парка", "query_corax", {"query": q, "scope": "park"}),
-        ("Выбираю компьютеры по вопросу", "search_computers", {"query": q, "limit": 20}),
-    ]
+    if focus == "os_hardware" or any(word in low for word in ("компьютер", "парк", "пк", "windows", "ноут", "hostname")):
+        return [("Выбираю компьютеры по вопросу", "search_computers", {"query": q, "limit": 20})]
+    return [("Ищу в базе знаний", "search_wiki", {"query": q, "top_k": 6})]
 
 
 def _evidence_lines(pairs: list[tuple[str, str]]) -> str:
@@ -1298,41 +1306,46 @@ def _facts_markdown(text: str, limit: int = 420) -> str:
     return body[:limit].rstrip() + "…"
 
 
-def render_park_answer(
-    question: str,
-    plan_titles: list[str],
-    runs: list[tuple[str, str, str]],
-) -> str:
-    """Readable answer: plan, facts, self-check. Built from tool text, not a model."""
-    lines = [
-        "## Справка",
-        "",
-        f"По вопросу «{question.strip()[:160]}» это справка по парку CORAX. Заявка не заводилась.",
-        "",
-        "## План",
-        "",
-    ]
-    for index, title in enumerate(plan_titles, start=1):
-        lines.append(f"{index}. {title}")
-    lines.extend(["", "## Что нашёл в парке", ""])
-    for title, _tool, facts in runs:
+def _wiki_answer(facts: str) -> str:
+    lines = []
+    for raw in (facts or "").splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("### "):
+            continue
+        lines.append(stripped)
+    return "\n".join(lines).strip()
+
+
+def render_lookup_answer(runs: list[tuple[str, str, str]], *, wiki: bool) -> str:
+    """Answer the question from the tools that ran. The plan stays in the trace."""
+    blocks: list[str] = []
+    wiki_body = ""
+    survey_body = ""
+    for _title, tool, facts in runs:
+        if tool == "search_wiki":
+            wiki_body = _wiki_answer(facts)
+            continue
+        if tool == "survey_wiki":
+            survey_body = _wiki_answer(facts)
+            continue
+    if wiki_body and "записей нет" not in wiki_body and wiki_body != "(пусто)":
+        blocks.append(wiki_body)
+    elif survey_body and survey_body != "(пусто)":
+        blocks.append(survey_body)
+    for _title, tool, facts in runs:
+        if tool in {"search_wiki", "survey_wiki"}:
+            continue
         facts_md, note = _facts_answer(facts)
         if "записей нет" in facts_md:
             continue
-        lines.extend([f"### {title}", "", facts_md, ""])
+        blocks.append(facts_md)
         if note:
-            lines.extend([note, ""])
-    if not any(line.startswith("### ") for line in lines):
-        lines.extend(["По этому вопросу в парке мало записей.", ""])
-    lines.extend(
-        [
-            "## Перепроверка",
-            "",
-            "Сверил ответ с фактами шагов и убрал пустые выборки.",
-            "Цифры и списки взяты из парка, не языковая модель.",
-        ]
-    )
-    return "\n".join(lines).strip()
+            blocks.append(note)
+    if blocks:
+        return "\n\n".join(blocks).strip()
+    if wiki:
+        return "В базе знаний по этому вопросу записей нет."
+    return "По этому вопросу в парке записей нет."
 
 
 
@@ -1387,8 +1400,13 @@ ROUTE_PRIORITY: tuple[dict[str, str], ...] = (
     },
     {
         "id": "park",
-        "when": "Любой другой вопрос",
+        "when": "Вопрос про парк: компьютеры, принтеры, сеть, ПО, заявки или риски",
         "over": "справка по парку, заявка не заводится",
+    },
+    {
+        "id": "wiki",
+        "when": "Любой другой вопрос",
+        "over": "поиск по базе знаний",
     },
 )
 
@@ -1402,9 +1420,11 @@ def route_playbook(question: str) -> str:
             return "ticket"
         if playbook_id == "consumables" and is_consumables_request(q) and not is_ticket_delegate(q):
             return "consumables"
-        if playbook_id == "park":
+        if playbook_id == "park" and park_question(q):
             return "park"
-    return "park"
+        if playbook_id == "wiki":
+            return "wiki"
+    return "wiki"
 
 
 def _ticket_subject(fields: dict[str, str], fallback: str) -> str:
@@ -1474,6 +1494,34 @@ def _wiki_lookup(question: str) -> Action:
     )
 
 
+def park_question(question: str) -> bool:
+    """Park tools only when the question is about inventory, a card, or a named host."""
+    from app.wikirag_lm import classify_wikirag_question
+    from app.wikirag_tools import library_question
+
+    q = (question or "").strip()
+    low = q.lower()
+    if re.search(r"^Компьютер:\s*\S+", q, re.MULTILINE) or "карточ" in low:
+        return True
+    if library_question(q) and classify_wikirag_question(q) == "general":
+        return False
+    focus = classify_wikirag_question(q)
+    if focus != "general":
+        return True
+    return any(
+        word in low
+        for word in ("компьютер", "парк", "пк", "ноут", "hostname", "хост", "сервер", "монитор")
+    )
+
+
+def wiki_steps(question: str) -> list[tuple[str, str, dict[str, Any]]]:
+    q = (question or "").strip()
+    return [
+        ("Смотрю состав библиотеки", "survey_wiki", {"query": q}),
+        ("Ищу в базе знаний", "search_wiki", {"query": q, "top_k": 6}),
+    ]
+
+
 def plan_for(goal: ExecuteGoal, today: date, *, allow_writes: bool = False, wiki: bool = False) -> list[Action]:
     q = goal.question
     if goal.playbook == "consumables":
@@ -1504,14 +1552,21 @@ def plan_for(goal: ExecuteGoal, today: date, *, allow_writes: bool = False, wiki
         if wiki:
             actions.insert(-1, _wiki_lookup(q))
         return actions
+    if goal.playbook == "wiki":
+        return [
+            Action(title, name, tool=name, args=dict(args), question=q)
+            for title, name, args in wiki_steps(q)
+        ]
     if goal.playbook == "park":
         actions = [
             Action(title, name, tool=name, args=dict(args), question=q)
             for title, name, args in park_steps(q)
         ]
         if wiki:
-            actions.append(_wiki_lookup(q))
-        actions.append(Action("Перепроверяю себя по фактам парка", "перепроверка"))
+            from app.wikirag_tools import library_question
+
+            if library_question(q):
+                actions.append(_wiki_lookup(q))
         return actions
     fields = parse_delegate(q)
     host = delegate_hostname(fields)
@@ -1644,7 +1699,13 @@ PLAYBOOKS: dict[str, Playbook] = {
         "park",
         forbidden=_PROHIBITIONS,
         predicate_id="execute.park.ready",
-        success_title="Справка по парку",
+        success_title="Ответ по парку",
+    ),
+    "wiki": Playbook(
+        "wiki",
+        forbidden=_PROHIBITIONS,
+        predicate_id="execute.wiki.ready",
+        success_title="Ответ по базе знаний",
     ),
 }
 
@@ -1737,10 +1798,9 @@ def _render_success(
     today: date,
     with_file: bool,
 ) -> tuple[str, dict[str, Any] | None]:
-    if goal.playbook == "park":
-        plan_titles = [action.title for action in plan_for(goal, today)]
-        runs = [(title, name, ran[name].facts) for title, name, _args in park_steps(goal.question) if name in ran]
-        return render_park_answer(goal.question, plan_titles, runs), None
+    if goal.playbook in {"park", "wiki"}:
+        runs = [(name, name, run.facts) for name, run in ran.items() if run is not None]
+        return render_lookup_answer(runs, wiki=goal.playbook == "wiki"), None
     if goal.playbook == "consumables" or goal.intent == _INTENT_ORDER:
         body = render_consumables_request(
             goal.question,
@@ -2044,7 +2104,7 @@ async def _run_playbook(
             row["detail"] = "остановлено после ошибки предыдущего шага"
             yield ("step", _snap(row))
             continue
-        blocked = bool(action.tool) and action.tool != "search_wiki" and not include_corax
+        blocked = bool(action.tool) and action.tool not in {"search_wiki", "survey_wiki"} and not include_corax
         if blocked:
             row["status"] = "skipped"
             row["detail"] = "парк CORAX выключен"
@@ -2088,7 +2148,7 @@ async def _run_playbook(
                 db=db,
                 documents=documents,
                 question=item.question or goal.question,
-                include_corax=include_corax or item.tool == "search_wiki",
+                include_corax=include_corax or item.tool in {"search_wiki", "survey_wiki"},
                 iteration=index + offset + 1,
                 with_plan=False,
             )
