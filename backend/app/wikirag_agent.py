@@ -58,6 +58,7 @@ AGENT_READ_TOOLS = frozenset(
         "get_network_device",
         "query_corax",
         "get_ticket",
+        "query_board",
     }
 )
 AGENT_WRITE_TOOLS = frozenset({"append_ticket_note"})
@@ -83,15 +84,19 @@ WIKIRAG_AGENT_SYSTEM = """Ты помощник CORAX. Отвечаешь по-�
 - сеть и адрес → get_network_device или query_corax;
 - заявки → search_tickets;
 - риски → get_risk_overview;
-- склад расходников → search_warehouse.
+- склад расходников → search_warehouse;
+- сводка хостов, конфликтов и источников с карты знаний → query_board.
 
 Парк компьютеров не открывай, если вопрос не про компьютеры. Не вызывай инструмент «на всякий случай».
+Сначала query_board: это каноническое состояние карты. Затем search_wiki. Живой парк открывай только если доски и базы мало.
+Доску не редактируй и не проси модель переписать файл. Факты уже лежат в состоянии.
 
 Правила:
 1) Факты бери только из результатов инструментов. Не выдумывай.
 2) Ответь на вопрос. Не пиши план, справку и не пересказывай всё, что нашлось.
 3) Если инструмент ничего не нашёл, скажи, что записей нет.
-4) Список — только если позиций больше пяти. В конце одна строка: «Проверено по: …».
+4) Список — только если позиций больше пяти. Имена файлов пиши как есть, без выдуманных URL.
+5) В конце одна строка: «Проверено по: …». Если просят продолжить, допиши только недостающее.
 """
 
 
@@ -126,6 +131,24 @@ def wikirag_tool_schemas() -> list[dict[str, Any]]:
                             "type": "string",
                             "description": "О чём библиотека: имя файла, папка или тема. Можно пустым.",
                         },
+                    },
+                    "required": [],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "query_board",
+                "description": (
+                    "Доска знаний: канонические хосты, сеть, конфликты и источники. "
+                    "Короткий снимок без полного текста документов. "
+                    "Вызывай, когда нужен состав инфраструктуры или сверка имён."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "Имя хоста, отдела, файла или тема"},
                     },
                     "required": [],
                 },
@@ -382,6 +405,11 @@ async def execute_wikirag_tool(
         catalog = await library_catalog(db)
         return tool_survey_wiki(catalog or documents, query=q)
 
+    if n == "query_board":
+        from app.wikirag_board import query_board
+
+        return await query_board(db, q)
+
     if n == "search_wiki":
         return await tool_search_wiki(
             db,
@@ -391,7 +419,7 @@ async def execute_wikirag_tool(
             max_chars=int(args.get("max_chars") or 6000),
         )
 
-    if not include_corax and n not in {"search_wiki", "survey_wiki"}:
+    if not include_corax and n not in {"search_wiki", "survey_wiki", "query_board"}:
         return "### tool:denied\nCORAX отключён в настройках чата.", []
 
     if n == "search_computers":
@@ -516,11 +544,11 @@ def build_agent_seed_messages(
             messages.append({"role": role, "content": content})
     focus = classify_wikirag_question(question)
     tool_hint = {
-        "os_hardware": "Предпочти: query_corax и/или search_computers с os/ram фильтрами.",
+        "os_hardware": "Сначала query_board, затем query_corax и/или search_computers с os/ram фильтрами.",
         "software": "Предпочти: search_software_catalog, затем search_computers; не тащи весь парк.",
         "risks": "Обязательно: get_risk_overview; при необходимости search_computers по hostname из findings.",
         "tickets": "Предпочти: search_tickets, при необходимости query_corax.",
-        "network": "Предпочти: get_network_device или query_corax focus=network.",
+        "network": "Сначала query_board, затем get_network_device или query_corax focus=network.",
         "printers": "Обязательно: search_printers (toner_lt=5 для «без тонера», 15 для «мало»).",
         "general": "Выбери минимальный набор тулов под вопрос.",
     }.get(focus, "Выбери минимальный набор тулов под вопрос.")

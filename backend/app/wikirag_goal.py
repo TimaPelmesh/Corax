@@ -143,6 +143,7 @@ def _obs_summary(tool: str, facts: str) -> tuple[str, bool]:
         or ("ОС в парке" in body)
         or ("Fleet health=" in body)
         or ("tool:search_software_catalog" in body and "Совпадений нет" not in body)
+        or ("tool:query_board" in body and "совпадений нет" not in body)
         or len(body) > 120
     )
     if head:
@@ -171,7 +172,9 @@ def critique_enough(goal: AgentGoal, observations: list[AgentObservation]) -> tu
         if "query_corax" in called:
             return True, "Выборка принтеров сверена со снимком."
         return False, "Принтеры найдены — сверю число со снимком парка."
-    if focus == "os_hardware" and ("search_computers" in tools or "query_corax" in tools):
+    if focus == "os_hardware" and ("search_computers" in tools or "query_corax" in tools or "query_board" in tools):
+        if "query_board" in called and ("search_computers" in called or "query_corax" in called):
+            return True, "Доска знаний сверена с парком."
         if "search_computers" in called and "query_corax" in called:
             return True, "Сводка и выборка ПК сверены."
         return False, "Есть первая выборка — сверю вторым запросом."
@@ -187,7 +190,11 @@ def critique_enough(goal: AgentGoal, observations: list[AgentObservation]) -> tu
         if "query_corax" in called:
             return True, "Заявки сверены со снимком."
         return False, "Заявки найдены — сверю итог со снимком."
-    if focus == "network" and ("get_network_device" in tools or "query_corax" in tools or "search_wiki" in tools):
+    if focus == "network" and (
+        "get_network_device" in tools or "query_corax" in tools or "search_wiki" in tools or "query_board" in tools
+    ):
+        if "query_board" in called and ("query_corax" in called or "get_network_device" in called):
+            return True, "Доска знаний сверена с сетью."
         if "query_corax" in called and ("search_wiki" in called or "get_network_device" in called):
             return True, "Сеть сверена со вторым источником."
         if "get_network_device" in called and "query_corax" in called:
@@ -239,6 +246,8 @@ def decide_next_action(
         return None
 
     if focus == "os_hardware":
+        if "query_board" not in used:
+            return once("query_board", "Сверяю доску знаний")
         if "query_corax" not in used:
             return once("query_corax", "Сводка парка (ОС / железо)")
         if "search_computers" not in used:
@@ -287,6 +296,8 @@ def decide_next_action(
         return None
 
     if focus == "network":
+        if "query_board" not in used:
+            return once("query_board", "Сверяю доску знаний")
         if "query_corax" not in used:
             return once("query_corax", "Сетевой снимок")
         if library_question(q) and "survey_wiki" not in used:
@@ -319,6 +330,7 @@ _TOOL_RU = {
     "search_tickets": "заявки",
     "search_wiki": "Wiki",
     "survey_wiki": "состав библиотеки",
+    "query_board": "доска знаний",
     "query_corax": "снимок CORAX",
 }
 

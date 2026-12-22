@@ -6,6 +6,7 @@ import {
   loadWikiRagChats,
   newWikiRagSession,
   saveWikiRagChats,
+  continueWikiRagAnswer,
   sendWikiRagChatMessage,
   subscribeWikiRagChats,
   type WikiRagChatMode,
@@ -73,7 +74,6 @@ function sourceLinkName(
 ): string {
   const fullPath = (source.filename || source.label || '').replace(/\\/g, '/')
   const baseName = fullPath.split('/').filter(Boolean).pop() || fallback
-  if (source.chunk_index != null && source.document_id) return `${baseName} · ${source.chunk_index + 1}`
   if (source.hostname) return source.hostname
   return baseName
 }
@@ -89,7 +89,13 @@ function WikiRagSources({
 
   return (
     <div className="wikirag-source-links">
-      {sources.slice(0, 8).map((source, index) => {
+      {sources
+        .filter((source, index, rows) => {
+          const key = source.document_id || source.hostname || source.filename || source.label
+          return rows.findIndex((row) => (row.document_id || row.hostname || row.filename || row.label) === key) === index
+        })
+        .slice(0, 8)
+        .map((source, index) => {
         const name = sourceLinkName(source, t('wikirag.chat.sourceFallback'))
         const docId = source.document_id || 0
         if (!docId) {
@@ -525,7 +531,30 @@ export function WikiRagChat({
                           )}
                         </div>
                       ) : null}
-                      {!streamingThis && display.trim() ? <WikiRagMessageCopy text={display} /> : null}
+                      {!streamingThis && display.trim() ? (
+                        <div className="wikirag-answer-actions">
+                          <WikiRagMessageCopy text={display} />
+                          {turnIdx === lastAssistantIdx ? (
+                            <button
+                              type="button"
+                              className="wikirag-continue"
+                              onClick={() => {
+                                if (!active) return
+                                continueWikiRagAnswer({
+                                  sessionId: active.id,
+                                  fallbackTitle,
+                                  emptyModelResponse,
+                                  errorFallback,
+                                  chatMode,
+                                })
+                                setPendingTick((n) => n + 1)
+                              }}
+                            >
+                              {t('wikirag.chat.continueAnswer')}
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
                       {offersFile ? (
                         <div className="wikirag-deliver">
                           <button type="button" className="is-primary" onClick={() => downloadAgentFile(display, attached)}>

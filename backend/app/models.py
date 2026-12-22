@@ -507,6 +507,64 @@ class WikiRagChunk(Base):
     document: Mapped["WikiRagDocument"] = relationship("WikiRagDocument", back_populates="chunks")
 
 
+class WikiRagBoardEntity(Base):
+    """Canonical fact row for the knowledge board. The model does not edit this table."""
+
+    __tablename__ = "wiki_rag_board_entities"
+    __table_args__ = (UniqueConstraint("canon_id", name="uq_wiki_rag_board_canon"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    canon_id: Mapped[str] = mapped_column(String(160), index=True)
+    kind: Mapped[str] = mapped_column(String(32), index=True)
+    section: Mapped[str] = mapped_column(String(32), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    source_tier: Mapped[int] = mapped_column(Integer, default=3)
+    fields_json: Mapped[str] = mapped_column(Text, default="{}")
+    history_json: Mapped[str] = mapped_column(Text, default="[]")
+    doc_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class WikiRagBoardConflict(Base):
+    __tablename__ = "wiki_rag_board_conflicts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    canon_id: Mapped[str] = mapped_column(String(160), index=True)
+    field: Mapped[str] = mapped_column(String(64))
+    variants_json: Mapped[str] = mapped_column(Text, default="[]")
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class WikiRagBoardChange(Base):
+    __tablename__ = "wiki_rag_board_changes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    canon_id: Mapped[str] = mapped_column(String(160), index=True)
+    field: Mapped[str] = mapped_column(String(64))
+    before: Mapped[str] = mapped_column(Text, default="")
+    after: Mapped[str] = mapped_column(Text, default="")
+    doc_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WikiRagBoardSource(Base):
+    __tablename__ = "wiki_rag_board_sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    doc_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    filename: Mapped[str] = mapped_column(String(512), default="")
+    sha256: Mapped[str] = mapped_column(String(64), default="", index=True)
+    source_tier: Mapped[int] = mapped_column(Integer, default=3)
+    facts_accepted: Mapped[int] = mapped_column(Integer, default=0)
+    uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class WikiRagSketch(Base):
     """One block diagram the assistant keeps on the knowledge map."""
 

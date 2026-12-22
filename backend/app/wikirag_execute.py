@@ -1321,6 +1321,7 @@ def render_lookup_answer(runs: list[tuple[str, str, str]], *, wiki: bool) -> str
     blocks: list[str] = []
     wiki_body = ""
     survey_body = ""
+    board_body = ""
     for _title, tool, facts in runs:
         if tool == "search_wiki":
             wiki_body = _wiki_answer(facts)
@@ -1328,12 +1329,17 @@ def render_lookup_answer(runs: list[tuple[str, str, str]], *, wiki: bool) -> str
         if tool == "survey_wiki":
             survey_body = _wiki_answer(facts)
             continue
+        if tool == "query_board":
+            board_body = _wiki_answer(facts)
+            continue
     if wiki_body and "записей нет" not in wiki_body and wiki_body != "(пусто)":
         blocks.append(wiki_body)
     elif survey_body and survey_body != "(пусто)":
         blocks.append(survey_body)
+    if board_body and "совпадений нет" not in board_body and board_body != "(пусто)":
+        blocks.append(board_body)
     for _title, tool, facts in runs:
-        if tool in {"search_wiki", "survey_wiki"}:
+        if tool in {"search_wiki", "survey_wiki", "query_board"}:
             continue
         facts_md, note = _facts_answer(facts)
         if "записей нет" in facts_md:
@@ -1517,6 +1523,7 @@ def park_question(question: str) -> bool:
 def wiki_steps(question: str) -> list[tuple[str, str, dict[str, Any]]]:
     q = (question or "").strip()
     return [
+        ("Сверяю доску знаний", "query_board", {"query": q}),
         ("Смотрю состав библиотеки", "survey_wiki", {"query": q}),
         ("Ищу в базе знаний", "search_wiki", {"query": q, "top_k": 6}),
     ]
@@ -2121,7 +2128,7 @@ async def _run_playbook(
             row["detail"] = "остановлено после ошибки предыдущего шага"
             yield ("step", _snap(row))
             continue
-        blocked = bool(action.tool) and action.tool not in {"search_wiki", "survey_wiki"} and not include_corax
+        blocked = bool(action.tool) and action.tool not in {"search_wiki", "survey_wiki", "query_board"} and not include_corax
         if blocked:
             row["status"] = "skipped"
             row["detail"] = "парк CORAX выключен"
@@ -2165,7 +2172,7 @@ async def _run_playbook(
                 db=db,
                 documents=documents,
                 question=item.question or goal.question,
-                include_corax=include_corax or item.tool in {"search_wiki", "survey_wiki"},
+                include_corax=include_corax or item.tool in {"search_wiki", "survey_wiki", "query_board"},
                 iteration=index + offset + 1,
                 with_plan=False,
             )

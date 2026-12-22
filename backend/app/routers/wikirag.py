@@ -46,6 +46,7 @@ from app.schemas import (
     WikiRagResearchRequest,
     WikiRagSketchBuild,
     WikiRagSketchOut,
+    WikiRagBoardOut,
 )
 from app.wikirag_corax import (
     CORAX_BUNDLE_FILENAMES,
@@ -1211,6 +1212,67 @@ async def wiki_rag_chat_stream(
     q = body.message.strip()
     lm_base, lm_model = await _resolve_chat_lm(body.lm_base_url, body.lm_model)
     history = sanitize_chat_history([{"role": m.role, "content": m.content} for m in body.history])
+    if body.continue_answer and (body.continue_from or "").strip():
+        prefix = body.continue_from.strip()
+
+        async def continue_stream() -> AsyncIterator[str]:
+            meta: dict[str, Any] = {
+                "mode": "rag",
+                "path": "continue",
+                "chat_mode": body.chat_mode,
+                "lm_base_url": lm_base or settings.lm_studio_base_url,
+                "proxy_bypass": True,
+            }
+            yield _sse("meta", meta)
+            messages = [
+                {
+                    "role": "system",
+                    "content": (
+                        "Ты продолжаешь уже начатый ответ. Пиши по-русски. "
+                        "Не повторяй текст, который уже есть. Допиши только недостающее. "
+                        "Имена файлов пиши как есть. "
+                        "Если ответ уже полный, добавь только строку «Проверено по: …», если её нет."
+                    ),
+                },
+                {"role": "user", "content": q[:4000]},
+                {"role": "assistant", "content": prefix[-16000:]},
+                {
+                    "role": "user",
+                    "content": "Продолжи ровно с места обрыва. Не начинай ответ заново и не повторяй уже написанное.",
+                },
+            ]
+            raw_parts: list[str] = []
+            model: str | None = None
+            try:
+                async for delta, used_model, stats in lm_studio_chat_stream(
+                    messages,
+                    base_url=lm_base,
+                    model=lm_model,
+                    mode="rag",
+                    response_mode=body.response_mode,
+                    question=q,
+                ):
+                    if stats and not delta:
+                        if stats.get("finish_reason"):
+                            meta["llm"] = stats
+                        continue
+                    if not delta:
+                        continue
+                    raw_parts.append(delta)
+                    model = used_model or model
+                    yield _sse("delta", {"text": delta})
+                raw = "".join(raw_parts)
+                parsed = coerce_parsed(raw)
+                meta["model"] = model or lm_model
+                yield _sse("done", {"raw": raw, "parsed": parsed, "model": model, "meta": meta})
+            except Exception as e:
+                yield _sse("error", {"error": str(e), "meta": meta})
+
+        return StreamingResponse(
+            continue_stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
     use_agent = body.chat_mode == "agent" or (
         bool(getattr(settings, "wiki_rag_use_tools", True)) and not is_small_talk(q)
     )
@@ -1696,6 +1758,33 @@ async def wiki_sketch_build(
     lm_base, lm_model = await _resolve_chat_lm(body.lm_base_url, body.lm_model)
     docs = await _load_chat_documents(db, None, include_corax=True, question="серверы принтеры сеть")
     return await assemble_sketch(db, base_url=lm_base, model=lm_model, documents=docs)
+
+
+@router.get("/board", response_model=WikiRagBoardOut)
+async def wiki_board(
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.wikirag_board import board_payload, rebuild_board, sync_park
+
+    payload = await board_payload(db)
+    if not payload.get("counts", {}).get("entities"):
+        payload = await rebuild_board(db)
+    else:
+        await sync_park(db)
+        payload = await board_payload(db)
+    return payload
+
+
+@router.post("/board/rebuild", response_model=WikiRagBoardOut)
+async def wiki_board_rebuild(
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.wikirag_board import rebuild_board
+
+    lm_base, lm_model = await _resolve_chat_lm(None, None)
+    return await rebuild_board(db, lm_base=lm_base, lm_model=lm_model)
 
 
 @router.get("/map", response_model=WikiRagMapOut)

@@ -1721,6 +1721,27 @@ export type WikiRagSketchLink = {
   label: string
 }
 
+export type WikiRagBoardCard = {
+  id: string
+  title: string
+  kind: string
+  section: string
+  status: string
+  tier: number
+  detail: string
+  fields?: Record<string, string>
+  doc_id?: number | null
+  last_change?: string
+}
+
+export type WikiRagBoard = {
+  built_at?: string | null
+  counts: { entities?: number; active?: number; changed?: number; conflicts?: number; sources?: number }
+  mermaid?: string
+  map?: { id: string; title: string; nodes: { id: string; title: string; status: string; kind: string }[] }[]
+  columns: { id: string; cards: WikiRagBoardCard[] }[]
+}
+
 export type WikiRagSketch = {
   title: string
   note: string
@@ -1831,6 +1852,7 @@ export type WikiRagChatResponse = {
       provider?: string
       completion_tokens?: number
       tokens_per_second?: number
+      finish_reason?: string | null
     } | null
     goal?: {
       text?: string

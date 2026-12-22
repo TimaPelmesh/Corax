@@ -87,6 +87,8 @@ export function streamWikiRagChat(
     response_mode?: 'fast' | 'detailed'
     chat_mode?: 'ask' | 'agent'
     allow_writes?: boolean
+    continue_answer?: boolean
+    continue_from?: string
     agent_state?: {
       last_ticket_id?: string
       last_hostname?: string

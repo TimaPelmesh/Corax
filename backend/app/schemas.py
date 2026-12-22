@@ -1250,6 +1250,45 @@ class WikiRagSketchBuild(BaseModel):
     lm_model: str | None = None
 
 
+class WikiRagBoardCard(BaseModel):
+    id: str
+    title: str
+    kind: str = ""
+    section: str = ""
+    status: str = "active"
+    tier: int = 0
+    detail: str = ""
+    fields: dict[str, str] = Field(default_factory=dict)
+    doc_id: int | None = None
+    last_change: str = ""
+
+
+class WikiRagBoardColumn(BaseModel):
+    id: str
+    cards: list[WikiRagBoardCard] = Field(default_factory=list)
+
+
+class WikiRagBoardNode(BaseModel):
+    id: str
+    title: str
+    status: str = "active"
+    kind: str = ""
+
+
+class WikiRagBoardGroup(BaseModel):
+    id: str
+    title: str
+    nodes: list[WikiRagBoardNode] = Field(default_factory=list)
+
+
+class WikiRagBoardOut(BaseModel):
+    built_at: str | None = None
+    counts: dict[str, int] = Field(default_factory=dict)
+    mermaid: str = ""
+    map: list[WikiRagBoardGroup] = Field(default_factory=list)
+    columns: list[WikiRagBoardColumn] = Field(default_factory=list)
+
+
 class WikiRagReindexOut(BaseModel):
     ok: bool = True
     document_id: int | None = None
@@ -1364,6 +1403,8 @@ class WikiRagChatRequest(BaseModel):
     chat_mode: str = Field(default="ask", pattern="^(ask|agent)$")
     allow_writes: bool = False
     agent_state: WikiRagAgentState | None = None
+    continue_answer: bool = False
+    continue_from: str = Field(default="", max_length=32000)
 
 
 class WikiRagResearchRequest(BaseModel):

@@ -8,6 +8,7 @@ import { useT } from '../i18n/LocaleContext'
 import { useToast } from '../ToastContext'
 import { filesFromDrop, isFileDrag, isWikiFile, mapLimit, WIKI_DROP_ACCEPT } from './knowledge-map/dropFiles'
 import { graphDocuments, graphLinks, linkedIds, type GraphDoc } from './knowledge-map/knowledgeGraph'
+import { KnowledgeBoard } from './knowledge-map/KnowledgeBoard'
 import { KnowledgeSketch } from './knowledge-map/KnowledgeSketch'
 import { connector, fitBoxes, layoutPoster, type PosterBlock, type PosterLane } from './knowledge-map/posterLayout'
 
@@ -72,6 +73,7 @@ export function KnowledgeMapPage({
   const [lanes, setLanes] = useState<PosterLane[]>([])
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, k: 1 })
   const [sketch, setSketch] = useState(false)
+  const [board, setBoard] = useState(false)
   const [dropOver, setDropOver] = useState(false)
   const [uploading, setUploading] = useState(0)
   const frameRef = useRef<HTMLDivElement>(null)
@@ -295,6 +297,7 @@ export function KnowledgeMapPage({
   }
 
   function openDocument(doc: GraphDoc) {
+    setSelectedId(doc.id)
     const next = new URLSearchParams(searchParams)
     next.set('pane', 'map')
     next.set('doc', String(doc.documentId))
@@ -544,12 +547,35 @@ export function KnowledgeMapPage({
         <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)] px-3 py-1.5">
           <button
             type="button"
-            className={`app-btn !min-h-8 !px-2.5 !py-1 text-[11px] ${sketch ? 'app-btn-primary' : 'app-btn-secondary'}`}
-            onClick={() => setSketch((value) => !value)}
+            className={`app-btn !min-h-8 !px-2.5 !py-1 text-[11px] ${!sketch && !board ? 'app-btn-primary' : 'app-btn-secondary'}`}
+            onClick={() => {
+              setSketch(false)
+              setBoard(false)
+            }}
           >
-            {sketch ? t('knowledgeMap.libraryMode') : t('knowledgeMap.sketchMode')}
+            {t('knowledgeMap.libraryMode')}
           </button>
-          {sketch ? null : (
+          <button
+            type="button"
+            className={`app-btn !min-h-8 !px-2.5 !py-1 text-[11px] ${board ? 'app-btn-primary' : 'app-btn-secondary'}`}
+            onClick={() => {
+              setBoard(true)
+              setSketch(false)
+            }}
+          >
+            {t('knowledgeMap.boardMode')}
+          </button>
+          <button
+            type="button"
+            className={`app-btn !min-h-8 !px-2.5 !py-1 text-[11px] ${sketch ? 'app-btn-primary' : 'app-btn-secondary'}`}
+            onClick={() => {
+              setSketch(true)
+              setBoard(false)
+            }}
+          >
+            {t('knowledgeMap.sketchMode')}
+          </button>
+          {sketch || board ? null : (
           <>
           <input
             className="app-input min-w-[10rem] flex-1 !min-h-8 text-xs"
@@ -649,7 +675,23 @@ export function KnowledgeMapPage({
           </>
           )}
         </header>
-        {sketch ? (
+        {board ? (
+          <KnowledgeBoard
+            onOpenDocument={(id) => {
+              const doc = docs.find((row) => row.documentId === id)
+              setBoard(false)
+              if (doc) {
+                openDocument(doc)
+                return
+              }
+              setSelectedId(`d:${id}`)
+              const next = new URLSearchParams(searchParams)
+              next.set('pane', 'map')
+              next.set('doc', String(id))
+              setSearchParams(next)
+            }}
+          />
+        ) : sketch ? (
           <KnowledgeSketch />
         ) : (
         <>

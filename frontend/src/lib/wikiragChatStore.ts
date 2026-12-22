@@ -250,6 +250,20 @@ function answerFromResponse(res: WikiRagChatResponse, streamedFallback = ''): st
   return streamedFallback.trim() || parsedAns || ''
 }
 
+function joinContinuedAnswer(prefix: string, extra: string): string {
+  const head = prefix.trimEnd()
+  const tail = extra.trim()
+  if (!tail) return head
+  if (tail.startsWith(head)) return tail
+  if (head.endsWith(tail)) return head
+  const max = Math.min(head.length, tail.length, 120)
+  for (let n = max; n >= 12; n -= 1) {
+    if (head.slice(-n) === tail.slice(0, n)) return `${head}${tail.slice(n)}`
+  }
+  const gap = /[\s\n]$/.test(head) || /^[\s.,;:!?)]/.test(tail) ? '' : ' '
+  return `${head}${gap}${tail}`
+}
+
 function historyForLm(turns: WikiRagChatTurn[]): { role: 'user' | 'assistant'; content: string }[] {
   const out: { role: 'user' | 'assistant'; content: string }[] = []
   let pendingUser: { role: 'user'; content: string } | null = null
@@ -322,10 +336,12 @@ export function sendWikiRagChatMessage(opts: {
   errorFallback: string
   chatMode?: WikiRagChatMode
   allowWrites?: boolean
+  continueFrom?: string
 }): boolean {
   const { sessionId, message, fallbackTitle, emptyModelResponse, errorFallback } = opts
   const chatMode: WikiRagChatMode = opts.chatMode === 'agent' ? 'agent' : 'ask'
   const q = message.trim()
+  const continueFrom = (opts.continueFrom || '').trim()
   if (!q || pending.has(sessionId)) return false
 
   const before = loadWikiRagChats(fallbackTitle)
@@ -333,10 +349,20 @@ export function sendWikiRagChatMessage(opts: {
   if (!session) return false
 
   const history = historyForLm(session.turns)
-  patchSession(fallbackTitle, sessionId, (s) => ({
-    ...s,
-    turns: [...s.turns, { role: 'user', content: q, mode: chatMode }, { role: 'assistant', content: '' }],
-  }))
+  if (continueFrom) {
+    patchSession(fallbackTitle, sessionId, (s) => {
+      const turns = [...s.turns]
+      const last = turns[turns.length - 1]
+      if (!last || last.role !== 'assistant') return s
+      turns[turns.length - 1] = { ...last, error: false, reveal: false }
+      return { ...s, turns }
+    })
+  } else {
+    patchSession(fallbackTitle, sessionId, (s) => ({
+      ...s,
+      turns: [...s.turns, { role: 'user', content: q, mode: chatMode }, { role: 'assistant', content: '' }],
+    }))
+  }
 
   const lm = loadWikiRagLmSettings()
   const job = (async () => {
@@ -354,6 +380,8 @@ export function sendWikiRagChatMessage(opts: {
           chat_mode: chatMode,
           allow_writes: opts.allowWrites === true,
           agent_state: chatMode === 'agent' ? loadAgentSession() : null,
+          continue_answer: Boolean(continueFrom),
+          continue_from: continueFrom || undefined,
         },
         {
           onMeta: (meta) => {
@@ -438,15 +466,23 @@ export function sendWikiRagChatMessage(opts: {
               const current = turns[last]
               if (!current || current.role !== 'assistant') return s
               const streamed = current.content || ''
-              const text = answerFromResponse(res, streamed) || emptyModelResponse
+              const incoming = answerFromResponse(res, continueFrom ? streamed.slice(continueFrom.length) : streamed)
+              const text = continueFrom
+                ? joinContinuedAnswer(continueFrom, incoming || streamed.slice(continueFrom.length))
+                : incoming || emptyModelResponse
               const metaSources = Array.isArray(res.meta?.sources) ? res.meta.sources : []
               const parsedSources = res.parsed?.sources ?? []
-              const sources = parsedSources.length ? parsedSources : (metaSources as typeof parsedSources)
+              const keptSources = continueFrom ? current.parsed?.sources ?? [] : []
+              const sources = parsedSources.length
+                ? parsedSources
+                : metaSources.length
+                  ? (metaSources as typeof parsedSources)
+                  : keptSources
               const parsed = res.parsed
                 ? { ...res.parsed, sources: sources.length ? sources : res.parsed.sources }
                 : sources.length
                   ? { answer: text, sources }
-                  : res.parsed
+                  : current.parsed ?? res.parsed
               const tokensPerSecond = settledTokenRate(
                 res.meta,
                 measuredTokenRate(current.streamTokens, current.streamStartedAt, Date.now(), current.streamChars),
@@ -456,7 +492,7 @@ export function sendWikiRagChatMessage(opts: {
                 ...current,
                 content: text,
                 parsed,
-                meta: res.meta,
+                meta: continueFrom ? { ...current.meta, ...res.meta, sources } : res.meta,
                 reveal: false,
                 progressLabel: undefined,
                 trace: metaTrace.length ? metaTrace : current.trace,
@@ -472,20 +508,33 @@ export function sendWikiRagChatMessage(opts: {
       )
       if (!receivedDone) {
         const msg = errorFallback
-        patchSession(fallbackTitle, sessionId, (s) => ({
-          ...s,
-          turns: [
-            ...s.turns.slice(0, -1),
-            { role: 'assistant', content: msg, error: true },
-          ],
-        }))
+        patchSession(fallbackTitle, sessionId, (s) => {
+          const turns = [...s.turns]
+          const last = turns[turns.length - 1]
+          if (continueFrom && last?.role === 'assistant') {
+            turns[turns.length - 1] = { ...last, content: last.content || continueFrom }
+            return { ...s, turns }
+          }
+          return {
+            ...s,
+            turns: [...s.turns.slice(0, -1), { role: 'assistant', content: msg, error: true }],
+          }
+        })
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : errorFallback
-      patchSession(fallbackTitle, sessionId, (s) => ({
-        ...s,
-        turns: [...s.turns.slice(0, -1), { role: 'assistant', content: msg, error: true }],
-      }))
+      patchSession(fallbackTitle, sessionId, (s) => {
+        const turns = [...s.turns]
+        const last = turns[turns.length - 1]
+        if (continueFrom && last?.role === 'assistant') {
+          turns[turns.length - 1] = { ...last, content: last.content || continueFrom }
+          return { ...s, turns }
+        }
+        return {
+          ...s,
+          turns: [...turns.slice(0, -1), { role: 'assistant', content: msg, error: true }],
+        }
+      })
     } finally {
       pending.delete(sessionId)
       flushLiveChats()
@@ -496,6 +545,32 @@ export function sendWikiRagChatMessage(opts: {
   pending.set(sessionId, job)
   emitChange()
   return true
+}
+
+/** Continues the last assistant answer in the same bubble. */
+export function continueWikiRagAnswer(opts: {
+  sessionId: string
+  fallbackTitle: string
+  emptyModelResponse: string
+  errorFallback: string
+  chatMode?: WikiRagChatMode
+}): boolean {
+  const state = loadWikiRagChats(opts.fallbackTitle)
+  const session = state.sessions.find((s) => s.id === opts.sessionId)
+  if (!session) return false
+  const lastUser = [...session.turns].reverse().find((turn) => turn.role === 'user' && turn.content.trim())
+  const lastAssistant = [...session.turns].reverse().find((turn) => turn.role === 'assistant' && !turn.error)
+  const prefix = (lastAssistant?.content || '').trim()
+  if (!lastUser || !prefix) return false
+  return sendWikiRagChatMessage({
+    sessionId: opts.sessionId,
+    message: lastUser.content,
+    fallbackTitle: opts.fallbackTitle,
+    emptyModelResponse: opts.emptyModelResponse,
+    errorFallback: opts.errorFallback,
+    chatMode: opts.chatMode,
+    continueFrom: prefix,
+  })
 }
 
 /** Opens a fresh agent chat and starts the job. The ticket itself is not changed. */

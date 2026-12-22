@@ -1375,6 +1375,12 @@ async def index_document(db: AsyncSession, doc_id: int) -> WikiRagDocument:
         row.indexed_at = datetime.now(timezone.utc)
         await db.commit()
         await db.refresh(row)
+        try:
+            from app.wikirag_board import ingest_document_id
+
+            await ingest_document_id(db, doc_id)
+        except Exception as board_err:
+            log.warning("wikirag_board_ingest_failed", extra={"document_id": doc_id, "error": str(board_err)[:400]})
         return row
     except Exception as e:
         log.warning("wikirag_index_failed", extra={"document_id": doc_id, "error": str(e)})
@@ -1478,6 +1484,12 @@ async def index_document_keyword_only(db: AsyncSession, doc_id: int) -> WikiRagD
         row.indexed_at = datetime.now(timezone.utc)
         await db.commit()
         await db.refresh(row)
+        try:
+            from app.wikirag_board import ingest_document_id
+
+            await ingest_document_id(db, doc_id)
+        except Exception as board_err:
+            log.warning("wikirag_board_ingest_failed", extra={"document_id": doc_id, "error": str(board_err)[:400]})
         return row
     except Exception as e:
         log.warning("wikirag_index_keyword_failed", extra={"document_id": doc_id, "error": str(e)})

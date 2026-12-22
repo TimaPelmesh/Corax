@@ -143,6 +143,7 @@ import type {
   WikiRagDocumentRow,
   WikiRagMap,
   WikiRagSketch,
+  WikiRagBoard,
   WikiRagPassages,
   WikiRagIndexSettings,
   WikiRagIndexStatus,
@@ -1763,6 +1764,14 @@ export const api = {
   wikiRagDocuments: () => request<WikiRagDocumentRow[]>(`${API_PREFIX}/wiki-rag`),
 
   wikiRagMap: () => request<WikiRagMap>(`${API_PREFIX}/wiki-rag/map`),
+
+  wikiRagBoard: () => request<WikiRagBoard>(`${API_PREFIX}/wiki-rag/board`),
+
+  wikiRagBoardRebuild: () =>
+    request<WikiRagBoard>(`${API_PREFIX}/wiki-rag/board/rebuild`, {
+      method: 'POST',
+      timeout_ms: WIKIRAG_LM_TIMEOUT_MS,
+    }),
 
   wikiRagSketch: () => request<WikiRagSketch>(`${API_PREFIX}/wiki-rag/sketch`),
 
