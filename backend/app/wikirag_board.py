@@ -21,6 +21,7 @@ from app.models import (
     Computer,
     NetworkDevice,
     Printer,
+    ServiceRequest,
     WikiRagBoardChange,
     WikiRagBoardConflict,
     WikiRagBoardEntity,
@@ -36,6 +37,7 @@ SECTIONS = (
     "summary",
     "departments",
     "hosts",
+    "tickets",
     "services",
     "network",
     "storage",
@@ -56,6 +58,7 @@ KIND_SECTION = {
     "storage": "storage",
     "external": "external",
     "alias": "aliases",
+    "ticket": "tickets",
 }
 
 _HOST_RE = re.compile(r"\b([a-z][a-z0-9-]{1,30}\d[a-z0-9-]{0,20})\b", re.I)
@@ -586,6 +589,40 @@ async def sync_park(db: AsyncSession) -> None:
                 },
             },
         )
+    computers_by_id = {pc.id: pc.hostname for pc in computers}
+    tickets = (
+        await db.execute(select(ServiceRequest).order_by(ServiceRequest.id.desc()).limit(120))
+    ).scalars().all()
+    for ticket in tickets:
+        canon = f"ticket:{ticket.id}"
+        seen.add(canon)
+        host = computers_by_id.get(ticket.computer_id) if ticket.computer_id else ""
+        closed = (ticket.status or "").lower() in {"closed", "done", "resolved", "cancelled"}
+        await apply_claim(
+            db,
+            {
+                "canon_id": canon,
+                "kind": "ticket",
+                "section": "tickets",
+                "title": f"#{ticket.ticket_no or ticket.id} {ticket.title}".strip(),
+                "tier": 1,
+                "event": "deprecate" if closed else "upsert",
+                "fields": {
+                    "status": ticket.status or "",
+                    "priority": ticket.priority or "",
+                    "category": ticket.category or "",
+                    "location": ticket.location or "",
+                    "host": host or "",
+                    "requester": ticket.requester_name or "",
+                },
+            },
+        )
+        row = await _entity(db, canon)
+        if row is not None:
+            if closed:
+                row.status = "retired"
+            elif row.status == "retired":
+                row.status = "active"
     rows = (await db.execute(select(WikiRagBoardEntity).where(WikiRagBoardEntity.source_tier == 1))).scalars().all()
     for row in rows:
         if row.canon_id not in seen and row.status != "retired":
@@ -654,7 +691,7 @@ def _map_groups(entities: list[WikiRagBoardEntity]) -> list[dict[str, Any]]:
     for row in entities:
         if row.status in {"stale", "retired"}:
             continue
-        if row.section not in {"hosts", "network", "services"}:
+        if row.section not in {"hosts", "network", "services", "tickets"}:
             continue
         fields = _loads(row.fields_json, {})
         title = _clip(fields.get("location") or "Парк", 80) or "Парк"

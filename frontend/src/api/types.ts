@@ -1742,6 +1742,28 @@ export type WikiRagBoard = {
   columns: { id: string; cards: WikiRagBoardCard[] }[]
 }
 
+export type WikiRagAtlasNode = {
+  id: string
+  title: string
+  kind: string
+  section: string
+  group: string
+  status: string
+  detail: string
+  doc_id?: number | null
+  fields?: Record<string, string>
+  last_change?: string
+}
+
+export type WikiRagAtlas = WikiRagBoard & {
+  markdown?: string
+  documents?: { id: number; filename: string; index_status?: string; chunk_count?: number; group?: string }[]
+  graph?: {
+    nodes: WikiRagAtlasNode[]
+    edges: { source: string; target: string; label?: string }[]
+  }
+}
+
 export type WikiRagSketch = {
   title: string
   note: string

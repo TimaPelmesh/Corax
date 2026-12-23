@@ -1289,6 +1289,31 @@ class WikiRagBoardOut(BaseModel):
     columns: list[WikiRagBoardColumn] = Field(default_factory=list)
 
 
+class WikiRagAtlasNode(BaseModel):
+    id: str
+    title: str
+    kind: str = ""
+    section: str = ""
+    group: str = ""
+    status: str = ""
+    detail: str = ""
+    doc_id: int | None = None
+    fields: dict[str, str] = Field(default_factory=dict)
+    last_change: str = ""
+
+
+class WikiRagAtlasEdge(BaseModel):
+    source: str
+    target: str
+    label: str = ""
+
+
+class WikiRagAtlasOut(WikiRagBoardOut):
+    markdown: str = ""
+    documents: list[dict[str, Any]] = Field(default_factory=list)
+    graph: dict[str, Any] = Field(default_factory=dict)
+
+
 class WikiRagReindexOut(BaseModel):
     ok: bool = True
     document_id: int | None = None

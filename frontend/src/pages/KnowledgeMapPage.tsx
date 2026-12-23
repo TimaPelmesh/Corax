@@ -1,6 +1,6 @@
 import { type DragEvent as ReactDragEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, type WikiRagMapLink, type WikiRagMapNode, type WikiRagPassage } from '../api'
+import { api, type WikiRagAtlas, type WikiRagMapLink, type WikiRagMapNode, type WikiRagPassage } from '../api'
 import { WikiRagMarkdown } from '../components/wikirag/WikiRagMarkdown'
 import { PageHeader } from '../components/PageHeader'
 import { StatusPill, type StatusPillTone } from '../components/ui/StatusPill'
@@ -8,9 +8,21 @@ import { useT } from '../i18n/LocaleContext'
 import { useToast } from '../ToastContext'
 import { filesFromDrop, isFileDrag, isWikiFile, mapLimit, WIKI_DROP_ACCEPT } from './knowledge-map/dropFiles'
 import { graphDocuments, graphLinks, linkedIds, type GraphDoc } from './knowledge-map/knowledgeGraph'
-import { KnowledgeBoard } from './knowledge-map/KnowledgeBoard'
-import { KnowledgeSketch } from './knowledge-map/KnowledgeSketch'
 import { connector, fitBoxes, layoutPoster, type PosterBlock, type PosterLane } from './knowledge-map/posterLayout'
+
+const ATLAS_ORDER = [
+  'tickets',
+  'departments',
+  'hosts',
+  'services',
+  'network',
+  'storage',
+  'external',
+  'changelog',
+  'conflicts',
+  'retired',
+  'aliases',
+]
 
 type Camera = { x: number; y: number; k: number }
 
@@ -72,8 +84,8 @@ export function KnowledgeMapPage({
   const [blocks, setBlocks] = useState<PosterBlock[]>([])
   const [lanes, setLanes] = useState<PosterLane[]>([])
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, k: 1 })
-  const [sketch, setSketch] = useState(false)
-  const [board, setBoard] = useState(false)
+  const [atlas, setAtlas] = useState<WikiRagAtlas | null>(null)
+  const [exporting, setExporting] = useState(false)
   const [dropOver, setDropOver] = useState(false)
   const [uploading, setUploading] = useState(0)
   const frameRef = useRef<HTMLDivElement>(null)
@@ -86,12 +98,12 @@ export function KnowledgeMapPage({
   const load = useCallback(() => {
     setLoading(true)
     setFailed(false)
-    void api
-      .wikiRagMap()
-      .then((map) => {
+    void Promise.all([api.wikiRagMap(), api.wikiRagAtlas()])
+      .then(([map, nextAtlas]) => {
         setNodes(map.nodes)
         setRawLinks(map.links ?? [])
         setTruncated(Boolean(map.truncated))
+        setAtlas(nextAtlas)
       })
       .catch(() => setFailed(true))
       .finally(() => setLoading(false))
@@ -117,7 +129,17 @@ export function KnowledgeMapPage({
   }, [])
 
   const docs = useMemo(() => graphDocuments(nodes), [nodes])
-  const links = useMemo(() => graphLinks(rawLinks, docs), [docs, rawLinks])
+  const infraNodes = useMemo(
+    () => (atlas?.graph?.nodes ?? []).filter((node) => node.kind !== 'document'),
+    [atlas],
+  )
+  const infraById = useMemo(() => new Map(infraNodes.map((node) => [node.id, node])), [infraNodes])
+  const links = useMemo(() => {
+    const base = graphLinks(rawLinks, docs)
+    const ids = new Set([...docs.map((doc) => doc.id), ...infraNodes.map((node) => node.id)])
+    const extra = (atlas?.graph?.edges ?? []).filter((edge) => ids.has(edge.source) && ids.has(edge.target))
+    return [...base, ...extra]
+  }, [atlas, docs, infraNodes, rawLinks])
   const groups = useMemo(() => [...new Set(docs.map((doc) => doc.group))].sort(), [docs])
 
   const visible = useMemo(() => {
@@ -134,10 +156,22 @@ export function KnowledgeMapPage({
       const keep = new Set(rows.map((doc) => doc.id))
       edges = edges.filter((edge) => keep.has(edge.source) && keep.has(edge.target))
     }
-    return { rows, edges }
-  }, [docs, folder, links, showOrphans])
+    const extraIds = new Set(infraNodes.map((node) => node.id))
+    const extraEdges = links.filter((edge) => extraIds.has(edge.source) || extraIds.has(edge.target))
+    return { rows, edges: [...edges, ...extraEdges] }
+  }, [docs, folder, infraNodes, links, showOrphans])
 
-  const laidOut = useMemo(() => layoutPoster(visible.rows), [visible.rows])
+  const posterRows = useMemo(
+    () => [
+      ...visible.rows.map((doc) => ({ id: doc.id, group: doc.group })),
+      ...infraNodes.map((node) => ({ id: node.id, group: node.group || node.section })),
+    ],
+    [infraNodes, visible.rows],
+  )
+  const laidOut = useMemo(
+    () => layoutPoster(posterRows, [...groups, ...ATLAS_ORDER]),
+    [groups, posterRows],
+  )
   const fittedLayout = useRef<PosterBlock[] | null>(null)
 
   useEffect(() => {
@@ -170,6 +204,7 @@ export function KnowledgeMapPage({
   const blockById = useMemo(() => new Map(blocks.map((block) => [block.id, block])), [blocks])
   const root = nodes.find((node) => node.kind === 'root')
   const selected = selectedId ? byId.get(selectedId) ?? null : null
+  const selectedNode = selectedId ? infraById.get(selectedId) ?? null : null
   const dirty = editable && body !== baseline.current
 
   useEffect(() => {
@@ -224,12 +259,14 @@ export function KnowledgeMapPage({
   const needle = query.trim().toLowerCase()
   const matches = useMemo(() => {
     if (!needle) return null
-    return new Set(
-      visible.rows
-        .filter((doc) => `${doc.label} ${doc.path}`.toLowerCase().includes(needle))
-        .map((doc) => doc.id),
-    )
-  }, [needle, visible.rows])
+    const ids = visible.rows
+      .filter((doc) => `${doc.label} ${doc.path}`.toLowerCase().includes(needle))
+      .map((doc) => doc.id)
+    for (const node of infraNodes) {
+      if (`${node.title} ${node.detail} ${node.section}`.toLowerCase().includes(needle)) ids.push(node.id)
+    }
+    return new Set(ids)
+  }, [infraNodes, needle, visible.rows])
   const focusId = hoverId || selectedId
   const highlight = focusId ? linkedIds(focusId, links) : matches
 
@@ -253,7 +290,11 @@ export function KnowledgeMapPage({
   }, [])
 
   function groupLabel(group: string) {
-    return group || t('knowledgeMap.root')
+    if (!group) return t('knowledgeMap.root')
+    if ((ATLAS_ORDER as readonly string[]).includes(group)) {
+      return t(`knowledgeMap.board.${group}` as 'knowledgeMap.board.hosts')
+    }
+    return group
   }
 
   async function saveNote() {
@@ -373,7 +414,38 @@ export function KnowledgeMapPage({
   const outgoing = selected ? links.filter((link) => link.source === selected.id) : []
   const incoming = selected ? links.filter((link) => link.target === selected.id) : []
 
-  const inspector = selected ? (
+  const inspector = selectedNode ? (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <div>
+        <h2 className="truncate text-sm font-semibold text-[var(--color-fg)]">{selectedNode.title}</h2>
+        <p className="mt-1 text-xs text-[var(--color-fg-muted)]">{selectedNode.id}</p>
+        <p className="mt-2 text-xs text-[var(--color-fg-muted)]">{selectedNode.detail}</p>
+        {selectedNode.fields && Object.keys(selectedNode.fields).length ? (
+          <ul className="mt-2 space-y-0.5">
+            {Object.entries(selectedNode.fields).map(([key, value]) => (
+              <li key={key} className="text-xs text-[var(--color-fg)]">
+                <span className="text-[var(--color-fg-subtle)]">{key}: </span>
+                {value}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {selectedNode.last_change ? <p className="mt-2 text-xs text-[var(--color-fg-muted)]">{selectedNode.last_change}</p> : null}
+      </div>
+      {selectedNode.doc_id ? (
+        <button
+          type="button"
+          className="app-btn app-btn-secondary !min-h-8 !px-2.5 !py-1 text-xs"
+          onClick={() => {
+            const doc = docs.find((row) => row.documentId === selectedNode.doc_id)
+            if (doc) openDocument(doc)
+          }}
+        >
+          {t('knowledgeMap.openDoc')}
+        </button>
+      ) : null}
+    </div>
+  ) : selected ? (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div>
         <h2 className="truncate text-sm font-semibold text-[var(--color-fg)]">{selected.label}</h2>
@@ -545,37 +617,6 @@ export function KnowledgeMapPage({
       {embedded ? <h1 className="sr-only">{t('knowledgeMap.title')}</h1> : <PageHeader title={t('knowledgeMap.title')} />}
       <section className="flex min-h-0 flex-1 flex-col" aria-label={t('knowledgeMap.title')}>
         <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)] px-3 py-1.5">
-          <button
-            type="button"
-            className={`app-btn !min-h-8 !px-2.5 !py-1 text-[11px] ${!sketch && !board ? 'app-btn-primary' : 'app-btn-secondary'}`}
-            onClick={() => {
-              setSketch(false)
-              setBoard(false)
-            }}
-          >
-            {t('knowledgeMap.libraryMode')}
-          </button>
-          <button
-            type="button"
-            className={`app-btn !min-h-8 !px-2.5 !py-1 text-[11px] ${board ? 'app-btn-primary' : 'app-btn-secondary'}`}
-            onClick={() => {
-              setBoard(true)
-              setSketch(false)
-            }}
-          >
-            {t('knowledgeMap.boardMode')}
-          </button>
-          <button
-            type="button"
-            className={`app-btn !min-h-8 !px-2.5 !py-1 text-[11px] ${sketch ? 'app-btn-primary' : 'app-btn-secondary'}`}
-            onClick={() => {
-              setSketch(true)
-              setBoard(false)
-            }}
-          >
-            {t('knowledgeMap.sketchMode')}
-          </button>
-          {sketch || board ? null : (
           <>
           <input
             className="app-input min-w-[10rem] flex-1 !min-h-8 text-xs"
@@ -672,28 +713,52 @@ export function KnowledgeMapPage({
               {t('knowledgeMap.addDocs')}
             </button>
           ) : null}
-          </>
-          )}
-        </header>
-        {board ? (
-          <KnowledgeBoard
-            onOpenDocument={(id) => {
-              const doc = docs.find((row) => row.documentId === id)
-              setBoard(false)
-              if (doc) {
-                openDocument(doc)
-                return
-              }
-              setSelectedId(`d:${id}`)
-              const next = new URLSearchParams(searchParams)
-              next.set('pane', 'map')
-              next.set('doc', String(id))
-              setSearchParams(next)
+          <button
+            type="button"
+            className="app-btn app-btn-secondary !min-h-8 !px-2.5 !py-1 text-[11px]"
+            disabled={exporting}
+            onClick={() => {
+              setExporting(true)
+              void api
+                .wikiRagBoardRebuild()
+                .then(() => api.wikiRagAtlas())
+                .then(setAtlas)
+                .catch(() => toast.error(t('knowledgeMap.loadError')))
+                .finally(() => setExporting(false))
             }}
-          />
-        ) : sketch ? (
-          <KnowledgeSketch />
-        ) : (
+          >
+            {exporting ? t('knowledgeMap.boardBusy') : t('knowledgeMap.boardRebuild')}
+          </button>
+          <button
+            type="button"
+            className="app-btn app-btn-secondary !min-h-8 !px-2.5 !py-1 text-[11px]"
+            disabled={exporting}
+            onClick={() => {
+              setExporting(true)
+              void api
+                .exportWikiRagAtlas('md')
+                .catch(() => toast.error(t('knowledgeMap.loadError')))
+                .finally(() => setExporting(false))
+            }}
+          >
+            {t('knowledgeMap.exportMd')}
+          </button>
+          <button
+            type="button"
+            className="app-btn app-btn-secondary !min-h-8 !px-2.5 !py-1 text-[11px]"
+            disabled={exporting}
+            onClick={() => {
+              setExporting(true)
+              void api
+                .exportWikiRagAtlas('docx')
+                .catch(() => toast.error(t('knowledgeMap.loadError')))
+                .finally(() => setExporting(false))
+            }}
+          >
+            {t('knowledgeMap.exportDocx')}
+          </button>
+          </>
+        </header>
         <>
         <p className="shrink-0 border-b border-[var(--color-border)] px-3 py-1.5 text-[11px] leading-snug text-[var(--color-fg-muted)]">
           {t('knowledgeMap.hint')}
@@ -719,7 +784,7 @@ export function KnowledgeMapPage({
             {failed ? (
               <p className="absolute left-3 top-3 z-10 text-xs text-[var(--color-error-fg)]">{t('knowledgeMap.loadError')}</p>
             ) : null}
-            {!loading && !failed && docs.length === 0 && !dropOver ? (
+            {!loading && !failed && docs.length === 0 && infraNodes.length === 0 && !dropOver ? (
               <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 px-6 text-center">
                 <p className="max-w-sm text-sm text-[var(--color-fg-muted)]">{t('knowledgeMap.emptyLibrary')}</p>
                 <p className="max-w-sm text-xs text-[var(--color-fg-subtle)]">{t('knowledgeMap.dropHint')}</p>
@@ -811,10 +876,15 @@ export function KnowledgeMapPage({
                 })}
                 {blocks.map((block) => {
                   const doc = byId.get(block.id)
-                  if (!doc) return null
+                  const node = infraById.get(block.id)
+                  if (!doc && !node) return null
                   const on = selectedId === block.id
                   const hot = !highlight || highlight.has(block.id)
-                  const tone = statusOf(doc.status, t)
+                  const title = doc ? doc.label : node?.title || block.id
+                  const line2 = doc
+                    ? `${statusOf(doc.status, t).label} · ${t('knowledgeMap.chunksOnCard', { n: doc.chunkCount })}`
+                    : node?.status || ''
+                  const line3 = doc ? doc.sections[0] || doc.path : node?.detail || ''
                   return (
                     <g
                       key={block.id}
@@ -836,15 +906,15 @@ export function KnowledgeMapPage({
                       />
                       <rect x={block.x} y={block.y + 10} width={3} height={block.h - 20} rx={1.5} fill="var(--color-primary)" />
                       <text x={block.x + 14} y={block.y + 22} fill="var(--color-fg)" fontSize={12} fontWeight={600}>
-                        {clip(doc.label, 22)}
+                        {clip(title, 22)}
                       </text>
                       <text x={block.x + 14} y={block.y + 40} fill="var(--color-fg-muted)" fontSize={10}>
-                        {clip(`${tone.label} · ${t('knowledgeMap.chunksOnCard', { n: doc.chunkCount })}`, 30)}
+                        {clip(line2, 30)}
                       </text>
                       <text x={block.x + 14} y={block.y + 56} fill="var(--color-fg-subtle)" fontSize={10}>
-                        {clip(doc.sections[0] || doc.path, 28)}
+                        {clip(line3, 28)}
                       </text>
-                      <title>{doc.path || doc.label}</title>
+                      <title>{doc ? doc.path || doc.label : node?.detail || title}</title>
                     </g>
                   )
                 })}
@@ -855,9 +925,8 @@ export function KnowledgeMapPage({
             <div className="flex min-h-0 flex-1 flex-col px-3 py-3">{inspector}</div>
           </aside>
         </div>
-        {selected ? <div className="shrink-0 border-t border-[var(--color-border)] px-3 py-3 md:hidden">{inspector}</div> : null}
+        {selected || selectedNode ? <div className="shrink-0 border-t border-[var(--color-border)] px-3 py-3 md:hidden">{inspector}</div> : null}
         </>
-        )}
       </section>
     </div>
   )

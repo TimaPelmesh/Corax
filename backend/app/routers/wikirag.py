@@ -46,6 +46,7 @@ from app.schemas import (
     WikiRagResearchRequest,
     WikiRagSketchBuild,
     WikiRagSketchOut,
+    WikiRagAtlasOut,
     WikiRagBoardOut,
 )
 from app.wikirag_corax import (
@@ -1785,6 +1786,48 @@ async def wiki_board_rebuild(
 
     lm_base, lm_model = await _resolve_chat_lm(None, None)
     return await rebuild_board(db, lm_base=lm_base, lm_model=lm_model)
+
+
+@router.get("/atlas", response_model=WikiRagAtlasOut)
+async def wiki_atlas(
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.wikirag_atlas import atlas_payload
+
+    return await atlas_payload(db)
+
+
+@router.get("/atlas.md")
+async def wiki_atlas_markdown(
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.wikirag_atlas import atlas_payload
+
+    payload = await atlas_payload(db)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    return Response(
+        content=payload.get("markdown") or "",
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="corax-knowledge-map_{stamp}.md"'},
+    )
+
+
+@router.get("/atlas.docx")
+async def wiki_atlas_docx(
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.wikirag_atlas import atlas_payload, markdown_to_docx
+
+    payload = await atlas_payload(db)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    return Response(
+        content=markdown_to_docx(str(payload.get("markdown") or "")),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="corax-knowledge-map_{stamp}.docx"'},
+    )
 
 
 @router.get("/map", response_model=WikiRagMapOut)

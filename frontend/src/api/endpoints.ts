@@ -143,6 +143,7 @@ import type {
   WikiRagDocumentRow,
   WikiRagMap,
   WikiRagSketch,
+  WikiRagAtlas,
   WikiRagBoard,
   WikiRagPassages,
   WikiRagIndexSettings,
@@ -1766,6 +1767,33 @@ export const api = {
   wikiRagMap: () => request<WikiRagMap>(`${API_PREFIX}/wiki-rag/map`),
 
   wikiRagBoard: () => request<WikiRagBoard>(`${API_PREFIX}/wiki-rag/board`),
+
+  wikiRagAtlas: () => request<WikiRagAtlas>(`${API_PREFIX}/wiki-rag/atlas`),
+
+  exportWikiRagAtlas: async (kind: 'md' | 'docx'): Promise<void> => {
+    const headers = new Headers()
+    const csrf = getCookie('csrf_token')
+    if (csrf) headers.set('X-CSRF-Token', csrf)
+    const res = await fetch(apiUrl(`${API_PREFIX}/wiki-rag/atlas.${kind}`), {
+      credentials: 'include',
+      headers,
+    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      const detail = (err as { detail?: string }).detail ?? res.statusText
+      throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail))
+    }
+    const blob = await res.blob()
+    const cd = res.headers.get('Content-Disposition') || ''
+    const m = /filename="?([^";]+)"?/i.exec(cd)
+    const filename = m?.[1] || `corax-knowledge-map.${kind}`
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.click()
+    URL.revokeObjectURL(url)
+  },
 
   wikiRagBoardRebuild: () =>
     request<WikiRagBoard>(`${API_PREFIX}/wiki-rag/board/rebuild`, {
