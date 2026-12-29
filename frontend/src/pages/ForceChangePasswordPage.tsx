@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../AuthContext'
-import { CoraxLogo } from '../components/CoraxLogo'
+import { LoginSplash } from '../components/LoginSplash'
 import { IconLock } from '../components/icons'
 import { useLocale } from '../i18n/LocaleContext'
 
@@ -56,13 +56,9 @@ export function ForceChangePasswordPage() {
       </div>
 
       <div className="relative z-10 flex w-full max-w-5xl flex-col items-center gap-8 sm:gap-10">
-        <div className="login-wordmark-row login-logo-mark">
-          <CoraxLogo variant="wordmark" alt="Corax" className="login-wordmark" />
-        </div>
-
         <div className="flex w-full flex-col items-center gap-6 lg:flex-row lg:items-stretch lg:justify-center lg:gap-8">
-          <div className="login-card-enter login-glass login-bird-shell login-logo-mark">
-            <CoraxLogo variant="bird" alt="" />
+          <div className="login-card-enter login-glass w-full max-w-[24rem] shrink-0">
+            <LoginSplash />
           </div>
 
           <div className={`login-card-enter login-glass login-panel w-full max-w-[24rem] shrink-0 ${error ? 'login-glass-error' : ''}`}>

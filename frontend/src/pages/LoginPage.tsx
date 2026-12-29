@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../AuthContext'
-import { CoraxLogo } from '../components/CoraxLogo'
+import { LoginSplash } from '../components/LoginSplash'
 import { useLocale } from '../i18n/LocaleContext'
 import { markLoginArrival, markLoginGreeting } from '../loginGreeting'
+import { resolveInitialTheme } from '../theme'
 
 const LS_KEY_REMEMBER = 'inventory.remember_login'
 const LS_KEY_USERNAME = 'inventory.saved_username'
@@ -71,6 +72,23 @@ export function LoginPage() {
   const leavingRef = useRef(false)
   const [errorPhase, setErrorPhase] = useState<ErrorPhase>('hidden')
   const [pending, setPending] = useState(false)
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const applyBrowserTheme = () => {
+      const mode = media.matches ? 'dark' : 'light'
+      document.documentElement.setAttribute('data-theme', mode)
+      document.documentElement.style.colorScheme = mode
+    }
+    applyBrowserTheme()
+    media.addEventListener('change', applyBrowserTheme)
+    return () => {
+      media.removeEventListener('change', applyBrowserTheme)
+      const mode = resolveInitialTheme()
+      document.documentElement.setAttribute('data-theme', mode)
+      document.documentElement.style.colorScheme = mode
+    }
+  }, [])
 
   useEffect(() => {
     let savedUser = ''
@@ -173,7 +191,11 @@ export function LoginPage() {
 
   return (
     <main className={leaving ? 'login-page login-page--leave' : 'login-page'} aria-busy={leaving || undefined}>
-      <div className="login-scene" aria-hidden />
+      <div className="login-scene" aria-hidden>
+        <span className="login-glow login-glow-a" />
+        <span className="login-glow login-glow-b" />
+        <span className="login-glow login-glow-c" />
+      </div>
 
       {error ? (
         <div className="login-error-wrap">
@@ -195,18 +217,7 @@ export function LoginPage() {
 
       <section className="login-shell" aria-label={t('login.title')}>
         <div className="login-brand-panel login-card-enter">
-          <div className="login-brand-intro">
-            <div className="login-wordmark-row login-logo-mark">
-              <CoraxLogo variant="wordmark" alt="Corax" className="login-wordmark" />
-            </div>
-          </div>
-
-          <div className="login-bird-shell login-logo-mark">
-            <span className="login-bird-orbit" aria-hidden />
-            <span className="login-bird-orbit login-bird-orbit-slow" aria-hidden />
-            <span className="login-bird-glass" aria-hidden />
-            <CoraxLogo variant="bird" alt="" />
-          </div>
+          <LoginSplash />
         </div>
 
         <div

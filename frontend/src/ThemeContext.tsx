@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { THEME_STORAGE_KEY, type ThemeMode } from './theme'
+import { resolveInitialTheme, THEME_STORAGE_KEY, type ThemeMode } from './theme'
 
 type ThemeContextValue = {
   theme: ThemeMode
@@ -16,11 +16,12 @@ function applyTheme(mode: ThemeMode) {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>(
-    () => (document.documentElement.getAttribute('data-theme') as ThemeMode | null) ?? 'light',
+  const [theme, setThemeState] = useState<ThemeMode>(() =>
+    typeof window === 'undefined' ? 'light' : resolveInitialTheme(),
   )
 
   useEffect(() => {
+    if (window.location.pathname === '/login') return
     applyTheme(theme)
     try {
       localStorage.setItem(THEME_STORAGE_KEY, theme)

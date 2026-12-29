@@ -160,6 +160,13 @@ export const ru = {
   },
   login: {
     title: 'Вход в панель',
+    welcome: 'Добро пожаловать в Corax',
+    splashComputers: 'Компьютеры',
+    splashNetwork: 'Сеть',
+    splashTickets: 'Заявки',
+    splashKnowledge: 'Знания',
+    splashPrinters: 'Принтеры',
+    splashAgents: 'Агенты',
     username: 'Логин',
     usernamePh: 'Введите логин',
     password: 'Пароль',

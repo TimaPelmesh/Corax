@@ -162,6 +162,13 @@ export const en: MessageTree = {
   },
   login: {
     title: 'Sign in',
+    welcome: 'Welcome to Corax',
+    splashComputers: 'Computers',
+    splashNetwork: 'Network',
+    splashTickets: 'Tickets',
+    splashKnowledge: 'Knowledge',
+    splashPrinters: 'Printers',
+    splashAgents: 'Agents',
     username: 'Username',
     usernamePh: 'Enter username',
     password: 'Password',

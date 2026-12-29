@@ -9,26 +9,12 @@
    ╚═════╝ ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝
 ```
 
-<p align="center">
-  <strong>Самостоятельная панель эксплуатации для доверенной локальной сети.</strong><br/>
-  Парк ПК, заявная, склад, сеть, принтеры, серверы, знания и удалённая помощь — в одном месте.
-</p>
+**Самостоятельная панель эксплуатации для доверенной локальной сети.**  
+Парк ПК, заявная, склад, сеть, принтеры, серверы, знания и удалённая помощь — в одном месте.
 
-<p align="center">
-  <a href="https://github.com/TimaPelmesh/Corax/actions/workflows/ci.yml"><img src="https://github.com/TimaPelmesh/Corax/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-1f6feb?style=flat-square" alt="License GPLv3" /></a>
-  <img src="https://img.shields.io/badge/version-1.5.0-0e7a3c?style=flat-square" alt="Version 1.5.0" />
-  <img src="https://img.shields.io/badge/целевая%20сеть-доверенная%20LAN-6e7781?style=flat-square" alt="Trusted LAN" />
-</p>
+[![CI](https://github.com/TimaPelmesh/Corax/actions/workflows/ci.yml/badge.svg)![License GPLv3](https://img.shields.io/badge/License-GPLv3-1f6feb?style=flat-square)](https://github.com/TimaPelmesh/Corax/actions/workflows/ci.yml)![Version 1.5.0](https://img.shields.io/badge/version-1.5.0-0e7a3c?style=flat-square)![Trusted LAN](https://img.shields.io/badge/целевая%20сеть-доверенная%20LAN-6e7781?style=flat-square)
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python" />
-  <img src="https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" />
-  <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React" />
-  <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" />
-</p>
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square&logo=fastapi&logoColor=white)![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white)![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
 
 ---
 
@@ -60,7 +46,7 @@
 - Не антивирус и не EDR  
 - Не полная замена GLPI / NetBox / MeshCentral  
 - Не HA-кластер: один процесс API, realtime в памяти процесса  
-- Не продукт для публикации в интернет  
+- Не продукт для публикации в интернет
 
 Честная модель угроз: [docs/threat-model.md](docs/threat-model.md) · [SECURITY.md](SECURITY.md).
 
@@ -249,7 +235,7 @@ npm run docker:up
 - Данные в томах `corax_pgdata`, `corax_data`, `corax_backups` (`docker:down` их не удаляет)  
 - `/api/v1/health` — живость процесса, `/api/v1/health/ready` — готовность Postgres  
 - Снимки БД: **Настройки → База данных**; перед `update.sh` сделайте бэкап  
-- UI повторяет идемпотентные GET при кратком обрыве и показывает баннер, если API недоступен  
+- UI повторяет идемпотентные GET при кратком обрыве и показывает баннер, если API недоступен
 
 **Про год без правок:** замороженный образ на LAN обычно живёт. Пересборка «через год» и интеграции Bitrix/GLPI/LLM — уже зона сопровождения (дрейф base-образов и чужих API). Подробнее: [docs/docker.md](docs/docker.md).
 
@@ -262,7 +248,7 @@ npm run docker:up
 - CSRF для cookie-сессий; лимиты на логин и инвентарь агента; HTML в заметках санитизируется  
 - OpenAPI в production выключен, пока не задано `ENABLE_OPENAPI=true`  
 - Наблюдатель не получает SNMP community и клиентские секреты портала `/h`  
-- Windows-агент: токен в DPAPI, TLS ≥ 1.2  
+- Windows-агент: токен в DPAPI, TLS ≥ 1.2
 
 Подробнее: [SECURITY.md](SECURITY.md) · [docs/threat-model.md](docs/threat-model.md) · [docs/config.md](docs/config.md).
 
